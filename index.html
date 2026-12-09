@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#1b2119">
 <title>Marches Atlas — Great Britain</title>
-<script defer src="https://cdn.jsdelivr.net/npm/pixi.js@8.23.0/dist/pixi.min.js" crossorigin="anonymous" integrity="sha384-IGfYrdVH+mWT/lAfomOiw9gRIY0pOGCN3enQE3TBB6FWluTVVh4hlXDzNotZYUcv"></script>
+<script defer src="https://<scrubbed-url-domain>/npm/pixi.js@8.23.0/dist/pixi.min.js" crossorigin="anonymous" integrity="sha384-IGfYrdVH+mWT/lAfomOiw9gRIY0pOGCN3enQE3TBB6FWluTVVh4hlXDzNotZYUcv"></script>
 <link rel="stylesheet" href="./styles/atlas.css">
 <link rel="stylesheet" href="./styles.css">
 <script type="module" src="./src/main.js"></script>
@@ -173,7 +173,11 @@
   </section>
   <p id="road-demolish-status" role="status" hidden></p>
   <div class="field-tools">
-    <button id="field-designate" type="button" aria-pressed="false">🌾 Designate Field</button>
+    <button id="field-designate" type="button" aria-pressed="false" aria-label="Designate Field" title="Designate Field">
+      <svg class="icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <path d="M2 12 12 5l10 7-10 7L2 12Z M5.3 14.3l10-7 M8.7 16.7l10-7"/>
+      </svg>
+    </button>
     <button id="road-toggle" type="button" aria-expanded="false" aria-controls="road-options" aria-label="Road" title="Road"><canvas class="icon" data-icon="road" aria-hidden="true"></canvas></button>
     <button id="road-demolish" type="button" aria-pressed="false" aria-label="Demolish" title="Demolish"><canvas class="icon" data-icon="hammer" aria-hidden="true"></canvas></button>
     <button id="field-cancel" type="button" hidden>Cancel</button>
