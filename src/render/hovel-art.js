@@ -12,29 +12,49 @@ function line(ctx,a,b,color,width=1){ctx.beginPath();ctx.moveTo(...a);ctx.lineTo
 function random(seed,n){let x=Math.imul((seed|0)+n*127,1664525)+1013904223;x^=x>>>16;return (x>>>0)/4294967296;}
 export function hovelAppearance(id){const seed=Math.imul(id|0,2654435761)>>>0;return {variant:Math.floor(random(seed,1)*5),roof:Math.floor(random(seed,2)*ROOFS.length),wall:Math.floor(random(seed,3)*WALLS.length),timber:Math.floor(random(seed,4)*WOOD.length),detail:Math.floor(random(seed,5)*5),seed};}
 
+function castShadow(ctx,ground,height){
+  // Draw before the house so the shadow never darkens its walls or roof.
+  // Match the neighbouring building artwork's soft, down-right cast shadow.
+  const centre=at(ground[0],ground[2],.5);
+  const width=Math.max(5,Math.abs(ground[1][0]-ground[3][0])*.64);
+  ctx.save();
+  ctx.translate(centre[0]+height*.67,centre[1]+height*.24);
+  ctx.rotate(.19);
+  ctx.scale(width,width*.36);
+  const gradient=ctx.createRadialGradient(0,0,.30,0,0,1);
+  gradient.addColorStop(0,'rgba(23,33,26,.53)');
+  gradient.addColorStop(.57,'rgba(23,33,26,.35)');
+  gradient.addColorStop(1,'rgba(23,33,26,0)');
+  ctx.fillStyle=gradient;
+  ctx.fillRect(-1,-1,2,2);
+  ctx.restore();
+  // A small contact shadow anchors the walls to the ground.
+  ctx.save();
+  ctx.beginPath();ground.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));ctx.closePath();
+  ctx.fillStyle='rgba(25,29,21,.18)';ctx.fill();
+  ctx.restore();
+}
+
 export function makeHovelSurface(building,frozen,lod=0){
   const appearance=building.appearanceSeed??hovelAppearance(building.id??1),effects={};
   const surface=structureSurface(buildingBounds(building),ctx=>{
-    // Use exactly the same art scale and world projection as the other buildings.
     const scale=.5;ctx.scale(scale,scale);
     const u=(building.u1-building.u0)/scale,v=(building.v1-building.v0)/scale;
     const inset=Math.min(.09,Math.min(u,v)*.1);
     const ground=[project(inset,inset),project(u-inset,inset),project(u-inset,v-inset),project(inset,v-inset)];
     const height=12.5+appearance.variant*.35;
     const ridgeHeight=18+appearance.variant*.5;
+    if(!frozen)castShadow(ctx,ground,height);
     const eaves=ground.map(p=>lift(p,height));
     const ridgeAlongV=building.rotation%2!==0;
-    // Match the existing building-art ridge and roof face convention.
     const ridgeA=lift(at(eaves[0],eaves[ridgeAlongV?1:3],.5),ridgeHeight);
     const ridgeB=lift(at(eaves[2],eaves[ridgeAlongV?3:1],.5),ridgeHeight);
     const roofBase=ROOFS[appearance.roof],wallBase=WALLS[appearance.wall],wood=WOOD[appearance.timber];
-    // Solid timber walls, with the same fine outline and restrained shading as nearby structures.
     for(const [index,[a,b]] of [[3,2],[2,1]].entries()){
       const footingA=lift(ground[a],2),footingB=lift(ground[b],2);
       polygon(ctx,[footingA,footingB,ground[b],ground[a]],'#756b5b','#594b3d');
       polygon(ctx,[eaves[a],eaves[b],footingB,footingA],index?'#8e7d65':wallBase,'#594633');
       if(lod<2){
-        // Reuse the existing timber-wall renderer rather than oversized parallel log stripes.
         timberWall(ctx,eaves[a],eaves[b],footingA,footingB,false,false);
         for(let row=1;row<5;row++){
           const t=row/5;
@@ -49,7 +69,6 @@ export function makeHovelSurface(building,frozen,lod=0){
       line(ctx,gable[2],mid,wood,1.05);
       line(ctx,at(gable[0],mid,.2),at(gable[2],mid,.58),wood,.8);
     }
-    // Door is on the outward-facing wall, switching when the building rotates.
     const doorEdge=building.rotation%2===0?[3,2]:[2,1];
     const [da,db]=doorEdge.map(i=>ground[i]);
     const doorA=at(da,db,.39),doorB=at(da,db,.62);
@@ -77,7 +96,6 @@ export function makeHovelSurface(building,frozen,lod=0){
     }
     if(lod===0)line(ctx,ridgeA,ridgeB,frozen?'#edf0f0':'#bd9f6d',1.25);
     if(lod===0){
-      // Small vent and subtle smoke, similar in scale to the existing chimney details.
       const p=at(ridgeA,ridgeB,.4);
       polygon(ctx,[[p[0]-1.1,p[1]+2],[p[0]-1.1,p[1]-3],[p[0]+1.4,p[1]-3],[p[0]+1.4,p[1]+2]],'#746453','#493e34');
       line(ctx,[p[0]-1.5,p[1]-3],[p[0]+1.8,p[1]-3],'#b09a77',.7);
