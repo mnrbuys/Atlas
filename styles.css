@@ -131,3 +131,5 @@ body:has(#build-actions:not([hidden])) .legend{bottom:calc(var(--footer) + 124px
 #road-surface input{position:absolute;opacity:0;width:1px;height:1px}
 #road-surface canvas{display:block;width:100%;height:26px;border-radius:2px}
 #road-toggle,#road-demolish{display:grid;place-items:center;min-width:32px}
+
+#road-corner-options{margin-top:7px}

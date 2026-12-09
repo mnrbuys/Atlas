@@ -1,6 +1,6 @@
-import { paintRoadSample } from "../render/roads.js";
+import { paintRoadSample, roadWidth } from "../render/roads.js";
 import { drawIcon } from "./decoration.js";
-import { TERRAIN_FADE_END } from "../config.js";
+import { MAP_HEIGHT, MAP_WIDTH, TERRAIN_FADE_END } from "../config.js";
 import { clamp } from "../math.js";
 import { ROAD_SURFACES } from "../world/roads.js";
 import { PLACEMENT_CELL_SIZE, project, snapPlacementCell, unproject } from "../world/grid.js";
@@ -11,6 +11,7 @@ export function bindRoadTool(map, camera, roads, {focus,onStart}) {
   const panel=document.getElementById("road-options");
   const surface=document.getElementById("road-surface");
   const style=document.getElementById("road-corners");
+  const cornerOptions=document.getElementById("road-corner-options");
   const placement=document.getElementById("road-mode");
   const finish=document.getElementById("road-finish");
   const status=document.getElementById("road-status");
@@ -20,7 +21,7 @@ export function bindRoadTool(map, camera, roads, {focus,onStart}) {
   canvas.setAttribute("aria-hidden","true");
   map.appendChild(canvas);
   const ink=canvas.getContext("2d");
-  let mode="", pis=[], pointer=null, point=null, preview=null, target=null, ratio=1, dirty=true;
+  let mode="", pis=[], pointer=null, point=null, preview=null, target=null, anchored=false, ratio=1, dirty=true;
   const tier=()=>Number(surface.querySelector("input:checked").value);
   const grid=()=>placement.value==="grid";
   const rounded=()=>!grid() && style.value==="curved";
@@ -60,12 +61,17 @@ export function bindRoadTool(map, camera, roads, {focus,onStart}) {
     surface.append(label);
   }
   for (const tool of [button,demolish]) drawIcon(tool.querySelector("canvas"));
-  style.disabled=grid();
+  function syncCorners() {
+    style.disabled=grid();
+    cornerOptions.hidden=grid();
+  }
+  syncCorners();
 
   function setMode(next) {
     mode=next;
     pis=[];
     pointer=point=preview=target=null;
+    anchored=false;
     dirty=true;
     panel.hidden=mode!=="road";
     hammerStatus.hidden=mode!=="demolish";
@@ -96,9 +102,10 @@ export function bindRoadTool(map, camera, roads, {focus,onStart}) {
     }
     if (mode!=="road") return;
     const next=tileAt(x,y);
-    if (!force && point?.[0]===next[0] && point?.[1]===next[1]) return;
+    const near=nearLast(x,y);
+    if (!force && point?.[0]===next[0] && point?.[1]===next[1] && anchored===near) return;
     point=next;
-    const anchored=nearLast(x,y);
+    anchored=near;
     if (camera.zoom<TERRAIN_FADE_END) {
       point=preview=null;
       status.textContent="Zoom in to place road points.";
@@ -142,10 +149,11 @@ export function bindRoadTool(map, camera, roads, {focus,onStart}) {
   };
   surface.addEventListener("change",replan);
   style.addEventListener("change",replan);
-  placement.addEventListener("change",()=>{ style.disabled=grid(); replan(); });
+  placement.addEventListener("change",()=>{ syncCorners(); replan(); });
   map.addEventListener("pointermove",event=>{
     if (!mode || !event.isPrimary) return;
     pointer=[event.clientX,event.clientY];
+    if (mode==="road") dirty=true;
     update(...pointer);
   });
   map.addEventListener("pointerleave",()=>{
@@ -186,6 +194,75 @@ export function bindRoadTool(map, camera, roads, {focus,onStart}) {
     ink.strokeStyle=color;
     ink.lineCap="round";
     ink.stroke();
+  }
+
+  function guide() {
+    const focus=pointer ? unproject(...camera.worldAt(...pointer)) : pis.at(-1);
+    if (!focus) return;
+    const [u,v]=focus.map(snapPlacementCell);
+    const step=PLACEMENT_CELL_SIZE;
+    const west=Math.max(0,u-4*step), east=Math.min(MAP_WIDTH,u+5*step);
+    const north=Math.max(0,v-4*step), south=Math.min(MAP_HEIGHT,v+5*step);
+    if (east<=west || south<=north) return;
+    ink.beginPath();
+    for (let col=west;col<=east;col+=step) {
+      ink.moveTo(...screen([col,north]));
+      ink.lineTo(...screen([col,south]));
+    }
+    for (let row=north;row<=south;row+=step) {
+      ink.moveTo(...screen([west,row]));
+      ink.lineTo(...screen([east,row]));
+    }
+    ink.lineWidth=.8;
+    ink.strokeStyle="#f6ecc966";
+    ink.stroke();
+  }
+
+  function drawAlignment(color) {
+    if (!preview?.points || preview.points.length<2) return;
+    const segments=preview.prepared?.segments;
+    ink.save();
+    const [a,b,c,d]=camera.projection;
+    const [x,y]=camera.screenAt(0,0);
+    ink.transform(a*camera.zoom,b*camera.zoom,c*camera.zoom,d*camera.zoom,x,y);
+    if (segments) {
+      ink.beginPath();
+      for (const {corners} of preview.cells) {
+        ink.moveTo(...corners[0]);
+        for (const corner of corners.slice(1)) ink.lineTo(...corner);
+        ink.closePath();
+      }
+      ink.fillStyle=color+"35";
+      ink.fill();
+    }
+
+    // Use the renderer's world widths under the same camera transform as the map.
+    ink.strokeStyle=color+"88";
+    ink.lineCap="round";
+    const width=roadWidth(tier());
+    ink.lineWidth=width;
+    ink.beginPath();
+    if (segments) {
+      for (const {p,q,clearance} of segments) {
+        if (clearance!==undefined) continue;
+        ink.moveTo(...p);
+        ink.lineTo(...q);
+      }
+    } else {
+      ink.moveTo(...preview.points[0]);
+      for (const point of preview.points.slice(1)) ink.lineTo(...point);
+    }
+    ink.stroke();
+    for (const {p,q,clearance,lift=0} of segments ?? []) {
+      if (clearance===undefined) continue;
+      ink.beginPath();
+      ink.moveTo(p[0],p[1]-lift);
+      ink.lineTo(q[0],q[1]-lift);
+      ink.lineWidth=2*clearance;
+      ink.stroke();
+    }
+    ink.restore();
+    trace(preview.points,color,1.1);
   }
 
   return {
@@ -238,8 +315,8 @@ export function bindRoadTool(map, camera, roads, {focus,onStart}) {
         return;
       }
       const color=preview?.reason || (!pis.length && point && roads.startReason(point)) ? "#ffa091" : "#c4e69a";
-      trace(preview?.points,color+"88",clamp(ROAD_SURFACES[tier()].widthCells*4*camera.zoom,2,22));
-      trace(preview?.points,color,1.4);
+      guide();
+      drawAlignment(color);
       for (const anchor of [...pis,point]) {
         if (!anchor) continue;
         const [x,y]=screen(anchor);

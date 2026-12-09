@@ -115,9 +115,7 @@ export function makeRoadNetwork(terrain) {
     }
     smooth.push(points.at(-1));
     const from = towns[a].id, to = towns[b].id;
-    const northernExtension = from === "inverness" || to === "inverness";
-    const fenShortcut = !join && (from === "ely" || to === "ely");
-    const surface = fenShortcut ? Road.MUD : join && !northernExtension ? Road.STONE : Road.GRAVEL;
+    const surface = Road.GRAVEL;
     const pivots = points.slice(1,-1).filter((p,i) => {
       const a = points[i], b = points[i+2];
       return (p[0]-a[0])*(b[1]-p[1]) !== (p[1]-a[1])*(b[0]-p[0]);

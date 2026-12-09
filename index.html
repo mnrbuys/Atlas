@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#1b2119">
 <title>Marches Atlas — Great Britain</title>
-<script defer src="https://<scrubbed-url-domain>/npm/pixi.js@8.23.0/dist/pixi.min.js" crossorigin="anonymous" integrity="sha384-IGfYrdVH+mWT/lAfomOiw9gRIY0pOGCN3enQE3TBB6FWluTVVh4hlXDzNotZYUcv"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/pixi.js@8.23.0/dist/pixi.min.js" crossorigin="anonymous" integrity="sha384-IGfYrdVH+mWT/lAfomOiw9gRIY0pOGCN3enQE3TBB6FWluTVVh4hlXDzNotZYUcv"></script>
 <link rel="stylesheet" href="./styles/atlas.css">
 <link rel="stylesheet" href="./styles.css">
 <script type="module" src="./src/main.js"></script>
@@ -163,11 +163,13 @@
       <option value="freeform">Freeform</option>
       <option value="grid" selected>Grid</option>
     </select>
-    <label for="road-corners">Corners</label>
-    <select id="road-corners">
-      <option value="curved">Curved at PIs</option>
-      <option value="straight" selected>Straight PI to PI</option>
-    </select>
+    <div id="road-corner-options" hidden>
+      <label for="road-corners">PI corners</label>
+      <select id="road-corners" disabled>
+        <option value="straight" selected>Straight PI to PI</option>
+        <option value="curved">Curved at internal PIs</option>
+      </select>
+    </div>
     <p id="road-status" role="status"></p>
     <button id="road-finish" type="button" disabled>Build Road</button>
   </section>

@@ -6,7 +6,7 @@ import { path, polygon } from "./chunk-surface.js";
 // A cell's projected height sets the nominal width unit for road profiles.
 const cellWidth = TILE_HEIGHT * PLACEMENT_CELL_SIZE;
 const rampLength = cellWidth * 4;
-const roadWidth = surface => ROAD_SURFACES[surface].widthCells * cellWidth;
+export const roadWidth = surface => ROAD_SURFACES[surface].widthCells * cellWidth;
 const deckHalf = surface => ROAD_SURFACES[surface].deckCells * cellWidth / 2;
 
 const SURFACES = {

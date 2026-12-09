@@ -116,11 +116,13 @@ export class RoadManager extends EventTarget {
       if (![p,q,[x,y]].every(([sx,sy])=>landAt(sx,sy))) return blocked("Roads cannot cross open water.");
       if (!ramp && waterways.distance(x,y)<0) return blocked("Choose a crossing with room for a bridge.");
     }
-    for (const {u,v,size} of roadFootprintCells(segments)) {
-      const reason=obstacle(u,v,size);
+    const cells=[];
+    for (const cell of roadFootprintCells(segments)) {
+      const reason=obstacle(cell.u,cell.v,cell.size);
       if (reason) return blocked(reason);
+      cells.push(cell);
     }
-    return {reason:"",surface,points:prepared.points,pivots,prepared};
+    return {reason:"",surface,points:prepared.points,pivots,prepared,cells};
   }
 
   place(points, surface, rounded, grid = false) {
