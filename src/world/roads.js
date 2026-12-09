@@ -6,7 +6,7 @@ export const Road = Object.freeze({ STONE: 1, GRAVEL: 2, MUD: 3 });
 export const ROAD_SURFACES = {
   [Road.STONE]: { label: "Stone", speed: 5, bridge: "stone", widthCells: 2, deckCells: 2.5 },
   [Road.GRAVEL]: { label: "Gravel", speed: 4, bridge: "wood", widthCells: 1.75, deckCells: 2.125 },
-  [Road.MUD]: { label: "Muddy track", speed: 3, bridge: "wood", widthCells: 1.25, deckCells: 1.625 },
+  [Road.MUD]: { label: "Muddy track", speed: 3, bridge: "wood", widthCells: 1, deckCells: 1.625 },
 };
 
 // The rotated geographic grid spans about 84 original tiles per degree of latitude.
