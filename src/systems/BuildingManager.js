@@ -1,0 +1,245 @@
+import { Biome } from "../config.js";
+
+import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE } from "../world/grid.js";
+
+export const BUILD_CATEGORIES = Object.freeze([
+  {id: "food", name: "Farming & Food", icon: "🌾"},
+  {id: "livestock", name: "Livestock", icon: "🐑"},
+  {id: "wood", name: "Woodworks", icon: "🌲"},
+  {id: "gathering", name: "Gathering", icon: "🏹"},
+  {id: "mining", name: "Mines & Smithing", icon: "⛏️"},
+  {id: "storage", name: "Storage & Logistics", icon: "📦"},
+]);
+
+// Footprints are in construction cells. Recipes list the input and output of one batch.
+const catalog = [
+  ["farmhouse", "Farmhouse", "food", 8, 8, "cottage", "Agriculture"],
+  ["granary", "Granary", "food", 4, 4, "barn", "Storage"],
+  ["water-mill", "Water Mill", "food", 8, 8, "mill", "Mid Production", "water", {"Wheat Grain": 2}, {Flour: 2}],
+  ["bakery", "Bakery", "food", 4, 4, "workshop", "Food Production", null, {Flour: 2, Firewood: 1}, {Bread: 3}],
+  ["malthouse", "Malthouse", "food", 8, 8, "workshop", "Mid Production", null, {Barley: 2}, {Malt: 2}],
+  ["brew-house", "Brew House", "food", 8, 8, "workshop", "Food Production", null, {Malt: 2}, {Ale: 2}],
+  ["barn", "Barn", "livestock", 12, 8, "barn", "Storage"],
+  ["cow-pasture", "Cow Pasture", "livestock", 12, 8, "pasture", "Husbandry", null, {Fodder: 1}, {"Raw Milk": 2}],
+  ["sheep-pasture", "Sheep Pasture", "livestock", 12, 8, "pasture", "Husbandry", null, {Fodder: 1}, {Wool: 2}],
+  ["horse-pasture", "Horse Pasture", "livestock", 12, 8, "pasture", "Husbandry"],
+  ["dairy", "Dairy", "livestock", 4, 4, "cottage", "Food Production", null, {"Raw Milk": 2}, {Cheese: 1}],
+  ["butcher", "Butcher", "livestock", 4, 4, "workshop", "Food Production", null, {Livestock: 1}, {Meat: 2, Hides: 1}],
+  ["tannery", "Tannery", "livestock", 8, 8, "yard", "Mid Production", null, {Hides: 1}, {Leather: 1}],
+  ["logging-camp", "Logging Camp", "wood", 8, 8, "yard", "Extraction", "wood", {}, {Logs: 2}],
+  ["sawyer-yard", "Sawyer Yard", "wood", 12, 8, "yard", "Mid Production", null, {Logs: 2}, {Planks: 3}],
+  ["charcoal-burner", "Charcoal Burner", "wood", 8, 8, "kiln", "Mid Production", null, {Logs: 2}, {Charcoal: 2}],
+  ["woodworker", "Woodworker", "wood", 4, 4, "workshop", "Crafting", null, {Planks: 2}, {"Wooden Goods": 1}],
+  ["hunters-lodge", "Hunter's Lodge", "gathering", 4, 4, "cottage", "Gathering", null, {}, {Game: 1}],
+  ["fishery", "Fishery", "gathering", 8, 4, "yard", "Gathering", "water", {}, {Fish: 2}],
+  ["fish-pond", "Fish Pond", "gathering", 8, 8, "pond", "Husbandry", null, {}, {Fish: 1}],
+  ["salt-house", "Salt House", "gathering", 8, 8, "workshop", "Gathering", null, {Brine: 2}, {Salt: 1}],
+  ["smokehouse", "Smokehouse", "gathering", 4, 4, "kiln", "Food Production", null, {Fish: 2, Firewood: 1}, {"Smoked Fish": 2}],
+  ["surface-mine", "Surface Mine", "mining", 4, 4, "quarry", "Extraction", "rock", {}, {Ore: 1}],
+  ["deep-mine", "Deep Mine", "mining", 8, 8, "quarry", "Extraction", "rock", {}, {Ore: 2}],
+  ["mason", "Mason", "mining", 8, 8, "yard", "Crafting", null, {Stone: 2}, {"Cut Stone": 2}],
+  ["potters-workshop", "Potter's Workshop", "mining", 8, 8, "kiln", "Crafting", null, {Clay: 2, Firewood: 1}, {Pottery: 2}],
+  ["bloomery", "Bloomery", "mining", 8, 8, "kiln", "Mid Production", null, {Ore: 2, Charcoal: 1}, {"Iron Bloom": 1}],
+  ["blacksmith", "Blacksmith", "mining", 8, 8, "workshop", "Crafting", null, {"Iron Bloom": 1, Charcoal: 1}, {Tools: 1}],
+  ["storehouse", "Storehouse", "storage", 8, 8, "barn", "Storage"],
+  ["trade-house", "TradeHouse", "storage", 12, 8, "market", "Logistics"],
+];
+
+const ARCHITECTURE = {
+  "water-mill": "mill", blacksmith: "forge", bloomery: "forge",
+  farmhouse: "longhouse", granary: "longhouse", barn: "hip-barn",
+  bakery: "bakery", "sawyer-yard": "saw-shed", "deep-mine": "mine-headgear",
+};
+
+export const BUILDINGS = Object.freeze(Object.fromEntries(catalog.map(
+  ([id, name, category, width, height, appearance, role, constraint, inputs, outputs]) => [id, {
+    id, name, category, width, height, appearance, role, constraint,
+    architecture: ARCHITECTURE[id] ?? appearance,
+    recipe: outputs ? {inputs, outputs, days: constraint === "rock" ? 6 : 4} : null,
+    capacity: role === "Storage" || role === "Logistics" ? 60 : 20,
+  }])));
+
+export const buildings = [];
+const WOODLAND = new Set([Biome.OAK_WOODLAND, Biome.BEECH_WOODLAND, Biome.ROYAL_FOREST]);
+const ROCK = new Set([Biome.MOUNTAIN, Biome.CRAG, Biome.LIMESTONE_PAVEMENT]);
+const intersects = (a, b) => a.u0 < b.u1 && a.u1 > b.u0 && a.v0 < b.v1 && a.v1 > b.v0;
+const total = buffer => Object.values(buffer).reduce((sum, value) => sum + value, 0);
+const hasInputs = (buffer, items) => Object.entries(items).every(([name, count]) => (buffer[name] ?? 0) >= count);
+
+export function buildingFootprint(type, u, v, rotation) {
+  const {width, height} = BUILDINGS[type];
+  const sideways = rotation % 2 !== 0;
+  return {u0: u, v0: v, u1: u + (sideways ? height : width) * PLACEMENT_CELL_SIZE, v1: v + (sideways ? width : height) * PLACEMENT_CELL_SIZE};
+}
+
+export function productionStatus(building) {
+  const {recipe, capacity} = BUILDINGS[building.type];
+  if (!recipe) return "No production recipe";
+  if (total(building.inventory.output) + total(recipe.outputs) > capacity) return "Output buffer full";
+  if (!hasInputs(building.inventory.input, recipe.inputs)) return "Waiting for inputs";
+  return "Working · " + Math.floor(building.progress / recipe.days * 100) + "%";
+}
+
+export function placementHint(type) {
+  return ({
+    water: "Needs a footprint edge at the waterline.",
+    rock: "Needs mountain, crag, or limestone across its footprint.",
+    wood: "Needs ancient woodland on or beside the footprint.",
+  })[BUILDINGS[type].constraint] ?? "Needs clear, dry land.";
+}
+
+export class BuildingManager extends EventTarget {
+  buildings = buildings;
+  selected = null;
+  #nextId = 1;
+  #occupiedCell = null;
+  #waterAccess = null;
+
+  constructor(terrain, fieldManager, tick = 0) {
+    super();
+    this.terrain = terrain;
+    this.fieldManager = fieldManager;
+    this.tick = tick;
+  }
+
+  setObstacles(query, waterAccess) {
+    this.#occupiedCell = query;
+    this.#waterAccess = waterAccess;
+  }
+
+  overlaps(rect) {
+    return this.buildings.some(building => intersects(rect, building));
+  }
+
+  buildingAt(u, v) {
+    return this.buildings.find(building => u >= building.u0 && u < building.u1
+      && v >= building.v0 && v < building.v1) ?? null;
+  }
+
+  validate(type, u, v, rotation = 0) {
+    if (!Object.hasOwn(BUILDINGS, type) || !Number.isInteger(rotation) || rotation < 0 || rotation > 3) {
+      return {reason: "Choose a building and orientation."};
+    }
+    const rect = buildingFootprint(type, u, v, rotation);
+    const {u0, v0, u1, v1} = rect;
+    const {terrain} = this;
+    const {constraint} = BUILDINGS[type];
+    const blocked = reason => ({reason, rect});
+    if (![u, v].every(value => Number.isInteger(value * PLACEMENT_CELLS_PER_TILE))) {
+      return blocked("Snap the footprint to the construction grid.");
+    }
+    const firstU = Math.floor(u0), firstV = Math.floor(v0);
+    const lastU = Math.ceil(u1) - 1, lastV = Math.ceil(v1) - 1;
+    if (terrain.index(firstU, firstV) < 0 || terrain.index(lastU, lastV) < 0) return blocked("Build inside the map bounds.");
+    if (this.overlaps(rect)) return blocked("That site overlaps a building.");
+    if (this.fieldManager.fields.some(field => intersects(field, rect))) return blocked("That site overlaps a designated field.");
+
+    let woodland = false;
+    for (let y = firstV; y <= lastV; y++) {
+      for (let x = firstU; x <= lastU; x++) {
+        const index = terrain.index(x, y);
+        if (!terrain.land[index] || terrain.estuary[index] || (!this.#occupiedCell && terrain.channel[index])) {
+          return blocked("The footprint must be on dry land.");
+        }
+        if (constraint === "rock" && !ROCK.has(terrain.biome[index])) return blocked(placementHint(type));
+        woodland ||= WOODLAND.has(terrain.biome[index]);
+      }
+    }
+
+    const neighbors = [];
+    if ((constraint === "wood" && !woodland) || (constraint === "water" && !this.#waterAccess)) {
+      for (let x = firstU; x <= lastU; x++) {
+        if (v0 === firstV) neighbors.push(terrain.index(x, firstV - 1));
+        if (v1 === lastV + 1) neighbors.push(terrain.index(x, lastV + 1));
+      }
+      for (let y = firstV; y <= lastV; y++) {
+        if (u0 === firstU) neighbors.push(terrain.index(firstU - 1, y));
+        if (u1 === lastU + 1) neighbors.push(terrain.index(lastU + 1, y));
+      }
+    }
+    const touches = condition => neighbors.some(index => index >= 0 && condition(index));
+
+    let status = "Clear, dry land";
+    let waterEdge;
+    if (constraint === "water") {
+      const water = this.#waterAccess ? this.#waterAccess(rect)
+        : touches(index => terrain.channel[index]) ? "river"
+        : touches(index => terrain.estuary[index]) ? "estuary"
+        : touches(index => !terrain.land[index]) ? "sea" : null;
+      if (!water) return blocked(placementHint(type));
+      waterEdge = water.edge;
+      status = "Adjacent to " + (water.kind ?? water) + (type === "water-mill" ? " · 100% waterwheel efficiency" : " · Fishing access");
+    }
+
+    if (this.#occupiedCell) {
+      for (let y = v0; y < v1; y += PLACEMENT_CELL_SIZE) {
+        for (let x = u0; x < u1; x += PLACEMENT_CELL_SIZE) {
+          const index = terrain.index(Math.floor(x), Math.floor(y));
+          const reason = this.#occupiedCell(x, y, index, PLACEMENT_CELL_SIZE);
+          if (reason) return blocked(reason);
+        }
+      }
+    }
+    if (constraint === "rock") status = "Mountain, crag, or limestone · Mineral ground";
+    if (constraint === "wood") {
+      if (!woodland && !touches(index => WOODLAND.has(terrain.biome[index]))) return blocked(placementHint(type));
+      status = woodland ? "Within ancient woodland" : "Adjacent to ancient woodland";
+    }
+    return {reason: "", rect, status, waterEdge};
+  }
+
+  create(type, u, v, rotation = 0) {
+    const {reason, rect, status, waterEdge} = this.validate(type, u, v, rotation);
+    if (reason) return null;
+    while (this.buildings.some(building => building.id === this.#nextId)) this.#nextId++;
+    const building = {...rect, id: this.#nextId++, type, rotation, waterEdge, terrainStatus: status,
+      inventory: {input: {}, output: {}}, progress: 0};
+    this.buildings.push(building);
+    this.dispatchEvent(new CustomEvent("footprintchange", {detail: building}));
+    this.select(building);
+    return building;
+  }
+
+  select(building) {
+    if (building === this.selected || (building && !this.buildings.includes(building))) return;
+    this.selected = building;
+    this.dispatchEvent(new Event("selection"));
+  }
+
+  demolish(building) {
+    const index = this.buildings.indexOf(building);
+    if (index < 0) return;
+    this.buildings.splice(index, 1);
+    if (this.selected === building) this.select(null);
+    this.dispatchEvent(new CustomEvent("footprintchange", {detail: building}));
+  }
+
+  stockBatch(building) {
+    const {recipe, capacity} = BUILDINGS[building.type];
+    if (!recipe || total(recipe.inputs) + total(building.inventory.input) > capacity) return false;
+    for (const [item, amount] of Object.entries(recipe.inputs)) {
+      building.inventory.input[item] = (building.inventory.input[item] ?? 0) + amount;
+    }
+    return true;
+  }
+
+  advance(tick) {
+    if (tick <= this.tick) return;
+    const days = tick - this.tick;
+    this.tick = tick;
+    for (const building of this.buildings) {
+      const {recipe, capacity} = BUILDINGS[building.type];
+      if (!recipe) continue;
+      const {input, output} = building.inventory;
+      const room = () => total(output) + total(recipe.outputs) <= capacity;
+      if (!room() || !hasInputs(input, recipe.inputs)) continue;
+      building.progress += days;
+      while (building.progress >= recipe.days && room() && hasInputs(input, recipe.inputs)) {
+        building.progress -= recipe.days;
+        for (const [item, amount] of Object.entries(recipe.inputs)) input[item] -= amount;
+        for (const [item, amount] of Object.entries(recipe.outputs)) output[item] = (output[item] ?? 0) + amount;
+      }
+      if (!room() || !hasInputs(input, recipe.inputs)) building.progress = 0;
+    }
+  }
+}

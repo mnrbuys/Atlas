@@ -1,0 +1,186 @@
+import { Camera } from "./camera/camera.js";
+import { TERRAIN_FADE_END, TERRAIN_FADE_START } from "./config.js";
+import { TerrainGen } from "./TerrainGen.js";
+import { bindCameraControls } from "./camera/controls.js";
+import { approach, clamp, fade } from "./math.js";
+import { makeContours } from "./render/contours.js";
+import { makeClouds } from "./render/clouds.js";
+import { createMapRenderer } from "./render/map-renderer.js";
+import { makeCompass, makePaperGrain } from "./ui/decoration.js";
+import { createHud } from "./ui/hud.js";
+import { createCalendarHUD } from "./ui/CalendarHUD.js";
+import { FieldManager, bindFieldTool } from "./systems/FieldManager.js";
+import { RoadManager } from "./systems/RoadManager.js";
+import { bindRoadTool } from "./ui/RoadTool.js";
+import { BuildingManager } from "./systems/BuildingManager.js";
+import { createBuildMenu } from "./ui/BuildMenu.js";
+import { createBuildingInspector } from "./ui/BuildingInspector.js";
+import { createFieldInspector } from "./ui/FieldInspector.js";
+import { Calendar } from "./systems/Calendar.js";
+import { Weather, makeWeatherEffects } from "./systems/Weather.js";
+import { seasonalLayers } from "./render/seasonal.js";
+import { unproject } from "./world/grid.js";
+
+async function start() {
+  const map = document.getElementById("map");
+  const camera = new Camera(matchMedia("(max-width: 760px)"), matchMedia("(prefers-reduced-motion: reduce)"));
+  const terrain = new TerrainGen();
+  const query = new URLSearchParams(window.location.search);
+  const calendar = new Calendar({
+    year: Number(query.get("year") ?? 1066),
+    month: Number(query.get("month") ?? 1),
+    day: Number(query.get("day") ?? 1),
+    speed: Number(query.get("speed") ?? 1),
+  });
+  const fields = new FieldManager(terrain, calendar.tick);
+  const buildings = new BuildingManager(terrain, fields, calendar.tick);
+  fields.setBuildingOverlap(rect => buildings.overlaps(rect));
+  const roadManager = new RoadManager();
+  const renderer = await createMapRenderer(map, terrain, fields, buildings, roadManager);
+  const contourToggle = document.getElementById("contours-toggle");
+  contourToggle.checked = false;
+  const contours = makeContours(map, terrain, contourToggle, document.getElementById("contour-spacing"));
+
+  makePaperGrain();
+  makeCompass();
+  const clouds = makeClouds(document.getElementById("atmosphere"));
+  const weather = new Weather();
+  const weatherEffects = makeWeatherEffects(document.getElementById("weather-effects"));
+  const calendarHUD = createCalendarHUD(document.getElementById("calendar-hud"), calendar);
+  const hud = createHud(camera, renderer.roads);
+  roadManager.addEventListener("roaddemolished", hud.refreshRoads);
+  function focusPlacement() {
+    const minZoom = 2;
+    if (camera.zoom >= minZoom) return;
+    if (camera.zoom < TERRAIN_FADE_END) {
+      hud.focusPlace("winchester");
+      camera.snapToTarget();
+    }
+    camera.flyTo(camera.x, camera.y, Math.max(minZoom, camera.zoom));
+    camera.snapToTarget();
+    needsRender = true;
+  }
+
+  const buildMenu = createBuildMenu(document.querySelector(".build-toolbar"), map, camera, buildings, {
+    focus: focusPlacement,
+    onStart() {
+      roadTool.cancel();
+      fieldTool.cancel();
+      fields.select(null);
+      buildings.select(null);
+    },
+  });
+  const fieldTool = bindFieldTool(map, camera, fields, {
+    button: document.getElementById("field-designate"),
+    cancel: document.getElementById("field-cancel"),
+    status: document.getElementById("field-status"),
+    focus() {
+      roadTool.cancel();
+      buildMenu.cancel();
+      buildings.select(null);
+      focusPlacement();
+    },
+  });
+  const inspector = createFieldInspector(document.getElementById("field-inspector"), fields,
+    document.getElementById("field-signs"));
+  const buildingInspector = createBuildingInspector(document.getElementById("building-inspector"), buildings);
+  const roadTool = bindRoadTool(map, camera, roadManager, {
+    focus: focusPlacement,
+    onStart() {
+      fieldTool.cancel();
+      buildMenu.cancel();
+      fields.select(null);
+      buildings.select(null);
+    },
+  });
+  document.getElementById("build-toggle").addEventListener("click", () => {
+    fieldTool.cancel();
+    roadTool.cancel();
+  });
+  const controls = bindCameraControls(camera, map, hud, (x, y) => {
+    if (roadTool.placeAt(x, y) || buildMenu.placeAt(x, y)) return;
+    const building = renderer.buildingAt(...camera.worldAt(x, y));
+    buildings.select(building);
+    if (building) fields.select(null);
+    else fieldTool.selectAt(x, y);
+  });
+
+  let needsRender = true;
+  const opacityAt = zoom => fade(clamp((zoom - TERRAIN_FADE_START) / (TERRAIN_FADE_END - TERRAIN_FADE_START), 0, 1));
+
+  function resize() {
+    camera.resize(map.clientWidth, map.clientHeight);
+    renderer.resize(camera.width, camera.height);
+    clouds.resize(camera.width, camera.height);
+    contours.resize(camera.width, camera.height);
+    fieldTool.resize(camera.width, camera.height);
+    roadTool.resize(camera.width, camera.height);
+    weatherEffects.resize(camera.width, camera.height);
+    needsRender = true;
+  }
+  window.addEventListener("resize", resize);
+  resize();
+  const requestedPlace = query.get("place");
+  if (requestedPlace && hud.focusPlace(requestedPlace)) {
+    camera.snapToTarget();
+    const zoom = Number(query.get("zoom"));
+    if (Number.isFinite(zoom) && zoom > 0) {
+      camera.flyTo(camera.x, camera.y, zoom);
+      camera.snapToTarget();
+    }
+  }
+  let detailOpacity = opacityAt(camera.zoom);
+
+  let lastFrame = performance.now();
+  let wasAnimating = false;
+  let previousSeason = "";
+  function frame(now) {
+    const elapsed = Math.max(0, (now - lastFrame) / 1000);
+    const dt = clamp(elapsed, .001, .25);
+    lastFrame = now;
+
+    if (!document.hidden) calendar.advance(elapsed);
+    weather.update(calendar.tick, calendar.month);
+    fields.advance(calendar.tick);
+    buildings.advance(calendar.tick);
+    const recipe = seasonalLayers(calendar);
+    const seasonKey = recipe.map(({style, alpha}) => style + "/" + alpha).join(",");
+    const moved = controls.step(dt);
+    if (moved) buildMenu.update();
+    const buildingOverlayChanged = renderer.buildingOverlayChanged(buildMenu.placement);
+    const targetOpacity = opacityAt(camera.zoom);
+    const blend = 1 - Math.exp(-dt * 9.8);
+    const nextOpacity = camera.reducedMotion ? targetOpacity : approach(detailOpacity, targetOpacity, blend, .008);
+    const fieldsChanged = renderer.updateFields(camera, recipe, nextOpacity);
+    const animate = camera.zoom >= 3 && !camera.reducedMotion && !document.hidden;
+    if (needsRender || moved || fieldsChanged || buildingOverlayChanged || seasonKey !== previousSeason || nextOpacity !== detailOpacity || (animate && !wasAnimating)) {
+      detailOpacity = nextOpacity;
+      const { count, pending, tier } = renderer.draw(camera, detailOpacity, animate, recipe, buildMenu.placement, now);
+      map.dataset.lod = String(tier);
+      hud.update(count, detailOpacity);
+      needsRender = pending;
+    }
+    const local = weather.sample(...unproject(camera.x, camera.y));
+    calendarHUD.update(local);
+    weatherEffects.draw(local, now, dt, calendar.speed > 0 && !camera.reducedMotion && !document.hidden);
+    renderer.animate(camera, now, animate);
+    clouds.draw(camera, now, moved);
+    contours.draw(camera, now, moved);
+    fieldTool.draw(now, moved, renderer.fieldLod);
+    roadTool.draw(moved);
+    inspector.update(camera, renderer.fieldLod);
+    buildingInspector.update();
+    wasAnimating = animate;
+    previousSeason = seasonKey;
+    requestAnimationFrame(frame);
+  }
+
+  document.addEventListener("visibilitychange", () => { lastFrame = performance.now(); });
+  frame(lastFrame);
+  document.getElementById("notice").hidden = true;
+}
+
+start().catch(error => {
+  console.error(error);
+  document.getElementById("notice").textContent = "The atlas could not open in this browser.";
+});

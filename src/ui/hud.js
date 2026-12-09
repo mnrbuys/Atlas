@@ -1,0 +1,230 @@
+import { buildingLOD } from "../systems/BuildingRenderer.js";
+import { clamp } from "../math.js";
+import { COUNTRYSIDE_ZOOM, DETAIL_THRESHOLD, MAP_HEIGHT, MAP_SCALE, MAP_WIDTH, MAX_ZOOM, MIN_ZOOM, TERRAIN_FADE_END } from "../config.js";
+import { project, unproject } from "../world/grid.js";
+import { ROAD_SURFACES } from "../world/roads.js";
+import { features, places } from "../world/geography.js";
+import { drawIcon, icon } from "./decoration.js";
+
+const el = id => document.getElementById(id);
+
+export function createHud(camera, roads) {
+  const labels = el("labels");
+  const directory = el("places");
+  const regionalTab = el("regional");
+  const countrysideTab = el("countryside");
+  const settlementTab = el("settlement");
+  const helpToggle = el("help-toggle");
+  const controls = el("controls");
+  const placesToggle = el("places-toggle");
+  const zoomIn = el("zoom-in");
+  const zoomOut = el("zoom-out");
+  const tabs = [[regionalTab, "regional"], [countrysideTab, "countryside"], [settlementTab, "settlement"]];
+  let selected = places[0];
+  let activeHUD = "";
+  let previousMode = null;
+  let labelOpacity = -1;
+  const mapLabels = [];
+
+  function setupLabels() {
+    for (const place of places) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.place = place.id;
+      button.setAttribute("aria-pressed", String(place === selected));
+      const detail = document.createElement("span");
+      const name = document.createElement("strong");
+      name.textContent = place.name;
+      const kind = document.createElement("small");
+      kind.textContent = place.kind;
+      detail.append(name, kind);
+      button.append(icon(place.icon), detail, icon("chevron", "chevron"));
+      button.addEventListener("click", () => {
+        choosePlace(place);
+        placesToggle.setAttribute("aria-expanded", "false");
+      });
+      directory.append(button);
+      if (place.viewpoint) continue;
+
+      const label = document.createElement(place.region ? "div" : "button");
+      label.className = `map-label ${place.region ? "region" : "town"}`;
+      if (place.region) {
+        label.textContent = place.name;
+        const small = document.createElement("small");
+        small.textContent = place.kind;
+        label.append(small);
+      } else {
+        label.type = "button";
+        label.dataset.place = place.id;
+        label.setAttribute("aria-pressed", String(place === selected));
+        label.title = `Center on ${place.name}`;
+        const seal = document.createElement("span");
+        seal.className = "town-seal";
+        seal.append(icon(place.icon));
+        const nameLabel = document.createElement("span");
+        nameLabel.className = "town-name";
+        nameLabel.textContent = place.name;
+        const kindLabel = document.createElement("span");
+        kindLabel.className = "map-kind";
+        kindLabel.textContent = place.kind;
+        label.append(seal, nameLabel, kindLabel);
+        label.addEventListener("click", () => choosePlace(place));
+      }
+      mapLabels.push({label, ...place, town: !place.region});
+      labels.append(label);
+    }
+    for (const feature of features) {
+      const label = document.createElement("div");
+      label.className = "map-label " + feature.style;
+      label.textContent = feature.name;
+      mapLabels.push({label, ...feature, secondary: true});
+      labels.append(label);
+    }
+  }
+
+  function updateRoadTimes(place) {
+    const links = roads.filter(({from, to}) => from === place.id || to === place.id);
+    el("road-links").hidden = !links.length;
+    el("road-links-title").textContent = "Roads from " + place.name;
+    const rows = links.sort((a, b) => a.hours - b.hours).map(({from, to, surface, hours}) => {
+      const destination = places.find(item => item.id === (from === place.id ? to : from));
+      const {label} = ROAD_SURFACES[surface];
+      const row = document.createElement("li");
+      const name = document.createElement("strong");
+      name.textContent = destination.name + " · ~" + Math.round(hours) + " h on foot";
+      const detail = document.createElement("small");
+      detail.textContent = label;
+      row.append(name, detail);
+      return row;
+    });
+    el("road-times").replaceChildren(...rows);
+  }
+
+  function selectPlace(place) {
+    selected = place;
+    updateRoadTimes(place);
+    document.querySelectorAll("[data-place]").forEach(button => {
+      button.setAttribute("aria-pressed", String(button.dataset.place === selected.id));
+      button.querySelectorAll(".icon").forEach(drawIcon);
+    });
+  }
+
+  function choosePlace(place) {
+    selectPlace(place);
+    if (place.viewpoint) camera.flyTo(place.x, place.y, place.zoom ? place.zoom * (camera.narrow ? .79 : 1) : camera.narrow ? .9 : 1.11);
+    else if (place.region) camera.flyTo(place.x, place.y, .15 / MAP_SCALE);
+    else camera.flyTo(place.x - 62, place.y - 24, camera.settlementZoom);
+  }
+
+  function resetCamera() {
+    selectPlace(places[0]);
+    camera.fitIsland();
+  }
+
+  function centerDetailed() {
+    choosePlace(selected.region ? places[0] : selected);
+  }
+
+  function centerRegional() {
+    camera.fitIsland();
+  }
+
+  function update(chunkCount, detailOpacity) {
+    const [u, v] = unproject(camera.x, camera.y);
+    const coordinates = `${clamp(Math.floor(u), 0, MAP_WIDTH - 1)} / ${clamp(Math.floor(v), 0, MAP_HEIGHT - 1)}`;
+    const zoomText = `${camera.zoom.toFixed(2)}×`;
+    const nextHUD = coordinates + " " + zoomText + " " + chunkCount;
+    if (nextHUD !== activeHUD) {
+      el("coordinates").textContent = coordinates;
+      el("zoom-value").textContent = zoomText;
+      el("chunks").textContent = chunkCount;
+      activeHUD = nextHUD;
+    }
+    const mode = camera.zoom > DETAIL_THRESHOLD ? "settlement"
+      : camera.zoom >= TERRAIN_FADE_END ? "countryside" : "regional";
+    if (previousMode !== mode) {
+      for (const [tab, name] of tabs) {
+        tab.setAttribute("aria-pressed", String(name === mode));
+        tab.querySelectorAll(".icon").forEach(drawIcon);
+      }
+      el("current-view").textContent = {settlement:"Settlement", countryside:"Countryside", regional:"Regional atlas"}[mode];
+      document.body.dataset.view = mode;
+      previousMode = mode;
+    }
+    zoomIn.disabled = camera.targetZoom >= MAX_ZOOM;
+    zoomOut.disabled = camera.targetZoom <= MIN_ZOOM;
+    const [a, b, c, d] = camera.projection;
+    const [tileX, tileY] = project(1, 0);
+    const pixelsPerTile = Math.hypot(a * tileX + c * tileY, b * tileX + d * tileY) * camera.zoom;
+    const scaleInTiles = [1, 2, 3, 5, 10, 20, 30, 50, 75, 100, 150, 200, 300, 500, 750]
+      .filter(tiles => tiles * pixelsPerTile <= 121).at(-1) ?? 1;
+    el("scale-label").textContent = `${scaleInTiles} ${scaleInTiles === 1 ? "tile" : "tiles"}`;
+    el("scale-bar").style.width = `${scaleInTiles * pixelsPerTile}px`;
+    const paperOpacity = 1 - detailOpacity;
+    if (paperOpacity !== labelOpacity) {
+      el("paper").style.opacity = paperOpacity;
+      labelOpacity = paperOpacity;
+    }
+    el("compass").style.transform = "rotate(" + Math.atan2(a * tileX - c * tileY, d * tileY - b * tileX) + "rad)";
+    const labelScale = clamp(camera.zoom / .42, camera.narrow ? .68 : .80, 1.13);
+    const markers = [];
+    labels.classList.toggle("settlement-banners", buildingLOD(camera.zoom) === 2);
+    for (const item of mapLabels) {
+      const [x, y] = camera.screenAt(item.x, item.y);
+      const margin = camera.narrow ? 27 : 42;
+      const outside = x < margin || x > camera.width - margin || y < 73 || y > camera.height - 48;
+      const opacity = item.town ? clamp((.96 - camera.zoom) / .30, 0, 1)
+        : item.region ? clamp((.63 - camera.zoom) / .23, 0, 1) : paperOpacity;
+      const collides = item.town && camera.zoom < .18
+        && markers.some(([mx, my]) => Math.abs(x - mx) < 62 && Math.abs(y - my) < 20);
+      item.label.hidden = opacity < .025 || outside || collides || (item.secondary && camera.zoom > .18);
+      if (item.label.hidden) continue;
+      if (item.town) markers.push([x, y]);
+      item.label.style.opacity = opacity;
+      item.label.style.transform = `translate(${x}px,${y}px) translate(-50%,${item.town ? "-30px" : "-50%"}) scale(${labelScale}) rotate(${item.angle ?? 0}deg)`;
+    }
+  }
+
+  function closeHelp() {
+    controls.hidden = true;
+    helpToggle.setAttribute("aria-expanded", "false");
+  }
+
+
+  el("biome-legend").open = !camera.narrow;
+  setupLabels();
+  updateRoadTimes(selected);
+  document.querySelectorAll(".icon").forEach(drawIcon);
+  regionalTab.addEventListener("click", centerRegional);
+  countrysideTab.addEventListener("click", () => camera.flyTo(selected.x, selected.y, COUNTRYSIDE_ZOOM));
+  settlementTab.addEventListener("click", centerDetailed);
+  zoomIn.addEventListener("click", () => camera.aimZoom(camera.targetZoom * 1.28));
+  zoomOut.addEventListener("click", () => camera.aimZoom(camera.targetZoom / 1.28));
+  el("recenter").addEventListener("click", resetCamera);
+  placesToggle.addEventListener("click", () => {
+    const expanded = placesToggle.getAttribute("aria-expanded") === "true";
+    placesToggle.setAttribute("aria-expanded", String(!expanded));
+  });
+  helpToggle.addEventListener("click", () => {
+    controls.hidden = !controls.hidden;
+    helpToggle.setAttribute("aria-expanded", String(!controls.hidden));
+  });
+  document.addEventListener("pointerdown", event => {
+    if (!controls.hidden && !controls.contains(event.target) && !helpToggle.contains(event.target)) closeHelp();
+  });
+  window.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !controls.hidden) {
+      closeHelp();
+      helpToggle.focus();
+    }
+  });
+
+  function focusPlace(id) {
+    const place = id && places.find(entry => entry.id === id || entry.legacyId === id);
+    if (!place) return false;
+    choosePlace(place);
+    return true;
+  }
+
+  return {refreshRoads: () => updateRoadTimes(selected), labels, update, resetCamera, focusPlace };
+}

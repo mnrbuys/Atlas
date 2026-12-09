@@ -1,0 +1,48 @@
+import { CHUNK_SIZE, MAP_HEIGHT, MAP_WIDTH, TILE_HEIGHT, TILE_WIDTH } from "../config.js";
+
+export { CHUNK_SIZE, TILE_HEIGHT, TILE_WIDTH };
+
+export const PLACEMENT_CELLS_PER_TILE = 8;
+export const PLACEMENT_CELL_SIZE = 1 / PLACEMENT_CELLS_PER_TILE;
+
+export function terrainDetailTier(zoom, previous = 0) {
+  // Hysteresis lets both terrain and fields reuse textures near the zoom cutoffs.
+  return zoom >= (previous === 2 ? 2.40 : 2.66) ? 2
+    : zoom >= (previous > 0 ? .72 : .82) ? 1 : 0;
+}
+
+export function snapPlacementCell(value) {
+  return Math.floor(value * PLACEMENT_CELLS_PER_TILE) * PLACEMENT_CELL_SIZE;
+}
+
+export function project(u, v) {
+  return [(u - v) * TILE_WIDTH / 2, (u + v) * TILE_HEIGHT / 2];
+}
+
+export function unproject(x, y) {
+  return [x / TILE_WIDTH + y / TILE_HEIGHT, y / TILE_HEIGHT - x / TILE_WIDTH];
+}
+
+// A viewport rectangle and an isometric chunk diamond share four separating axes:
+// screen X/Y and tile U/V. Intersect their projection ranges before attaching a sprite.
+export function visibleChunks([left, top, right, bottom], chunkSize = CHUNK_SIZE) {
+  const [minU] = unproject(left, top);
+  const [maxU] = unproject(right, bottom);
+  const [, minV] = unproject(right, top);
+  const [, maxV] = unproject(left, bottom);
+  const halfWidth = chunkSize * TILE_WIDTH / 2;
+  const height = chunkSize * TILE_HEIGHT;
+  const chunks = new Map();
+  const startU = Math.max(0, Math.floor(minU / chunkSize));
+  const endU = Math.min(Math.ceil(MAP_WIDTH / chunkSize) - 1, Math.floor(maxU / chunkSize));
+  const startV = Math.max(0, Math.floor(minV / chunkSize));
+  const endV = Math.min(Math.ceil(MAP_HEIGHT / chunkSize) - 1, Math.floor(maxV / chunkSize));
+  for (let u = startU; u <= endU; u++) {
+    for (let v = startV; v <= endV; v++) {
+      const [x, y] = project(u * chunkSize, v * chunkSize);
+      if (x + halfWidth < left || x - halfWidth > right || y + height < top || y > bottom) continue;
+      chunks.set(`${u},${v}`, [u, v]);
+    }
+  }
+  return chunks;
+}

@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#1b2119">
+<title>Marches Atlas — Great Britain</title>
+<script defer src="https://cdn.jsdelivr.net/npm/pixi.js@8.23.0/dist/pixi.min.js" crossorigin="anonymous" integrity="sha384-IGfYrdVH+mWT/lAfomOiw9gRIY0pOGCN3enQE3TBB6FWluTVVh4hlXDzNotZYUcv"></script>
+<link rel="stylesheet" href="./styles/atlas.css">
+<link rel="stylesheet" href="./styles.css">
+<script type="module" src="./src/main.js"></script>
+</head>
+<body data-view="regional">
+<div id="map" role="region" aria-label="Interactive map of Great Britain"></div>
+<div id="paper" aria-hidden="true"></div>
+<div id="atmosphere" aria-hidden="true"></div>
+<div id="weather-effects" aria-hidden="true"></div>
+<div id="edge-blur" aria-hidden="true"></div>
+<div id="frame" aria-hidden="true"><i class="corner"></i><i class="corner"></i><i class="corner"></i><i class="corner"></i></div>
+<div id="labels" aria-label="Places on the map"></div>
+<div id="field-signs" aria-hidden="true"></div>
+
+<header>
+  <div class="brand">
+    <span class="brand-mark"><canvas class="icon" data-icon="rose" aria-hidden="true"></canvas></span>
+    <div><div class="brand-name">Marches Atlas</div><div class="brand-sub">Great Britain</div></div>
+  </div>
+  <nav class="modes" aria-label="Map view">
+    <button id="regional" type="button" aria-pressed="true"><canvas class="icon" data-icon="map" aria-hidden="true"></canvas>Atlas</button>
+    <button id="countryside" type="button" aria-pressed="false">Countryside</button>
+    <button id="settlement" type="button" aria-pressed="false"><canvas class="icon" data-icon="castle" aria-hidden="true"></canvas>Settlement</button>
+  </nav>
+  <section id="calendar-hud" aria-label="Calendar and weather">
+    <div id="calendar-date">Year 1066 — January (Mid Winter) · Day 1</div>
+    <div class="calendar-status" aria-live="polite">
+      <span id="weather-icon" aria-hidden="true">☀️</span>
+      <span id="calendar-weather">Clear Skies</span>
+    </div>
+    <div class="time-controls" role="group" aria-label="Time speed"></div>
+  </section>
+  <button id="help-toggle" class="help-toggle" type="button" aria-label="Map controls" aria-expanded="false" aria-controls="controls">
+    <canvas class="icon" data-icon="keyboard" aria-hidden="true"></canvas><span class="help-label">Controls</span>
+  </button>
+</header>
+
+<aside class="sidebar panel directory" aria-label="Map directory">
+  <dl class="hud" aria-label="Camera statistics">
+    <div><dt>Tile U / V</dt><dd id="coordinates">0 / 0</dd></div>
+    <div><dt>Zoom</dt><dd id="zoom-value">&mdash;</dd></div>
+    <div><dt>Chunks</dt><dd id="chunks">0</dd></div>
+  </dl>
+  <button type="button" class="mobile-directory" id="places-toggle" aria-expanded="false" aria-controls="directory-places">Places<canvas class="icon" data-icon="chevron" aria-hidden="true"></canvas></button>
+  <div id="directory-places" class="directory-places">
+    <h2>Places of interest</h2>
+    <details class="road-links" id="road-links">
+      <summary id="road-links-title">Road links</summary>
+      <ul id="road-times"></ul>
+    </details>
+    <nav id="places" class="places" aria-label="Places of interest"></nav>
+  </div>
+</aside>
+
+<aside class="panel legend" aria-label="Map legend">
+  <details id="biome-legend" open>
+  <summary>Map legend</summary>
+  <label class="contours-control">
+    <input type="checkbox" id="contours-toggle" autocomplete="off">
+    Elevation contours<span id="contour-spacing" hidden></span>
+  </label>
+  <ul>
+    <li><span class="swatch ocean"></span>Deep ocean</li>
+    <li><span class="swatch sea"></span>Sea</li>
+    <li><span class="swatch estuary"></span>Estuary</li>
+    <li><span class="swatch wetland"></span>Marsh &amp; fen</li>
+    <li><span class="swatch meadow"></span>Meadow</li>
+    <li><span class="swatch forest"></span>Woodland</li>
+    <li><span class="swatch heath"></span>Chalk &amp; heath</li>
+    <li><span class="swatch moor"></span>Moor &amp; bog</li>
+    <li><span class="swatch mountain"></span>Crags &amp; peaks</li>
+    <li><span class="swatch river"></span>River</li>
+    <li><span class="swatch sand"></span>Sand</li>
+    <li><span class="swatch shore-rock"></span>Rocky shore</li>
+    <li><span class="swatch road-stone"></span>Stone road</li>
+    <li><span class="swatch road-gravel"></span>Gravel road</li>
+    <li><span class="swatch road-mud"></span>Muddy track</li>
+  </ul>
+  </details>
+</aside>
+
+<div class="compass" id="compass" aria-hidden="true"><canvas width="260" height="260"></canvas></div>
+<div class="nav-tools" aria-label="Camera controls">
+  <button id="recenter" class="panel recenter" type="button" aria-label="Reset camera" title="Reset camera (R)"><canvas class="icon" data-icon="target" aria-hidden="true"></canvas></button>
+  <div class="panel zoom-stack">
+    <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in (+)"><canvas class="icon" data-icon="plus" aria-hidden="true"></canvas></button>
+    <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out (−)"><canvas class="icon" data-icon="minus" aria-hidden="true"></canvas></button>
+  </div>
+</div>
+<div class="scale" aria-label="Map scale"><span id="scale-label">10 tiles</span><span class="scale-bar" id="scale-bar"></span></div>
+
+<div class="build-toolbar" aria-label="Construction tools">
+  <section class="build-paper build-drawer" id="build-drawer" aria-labelledby="build-title" hidden>
+    <div class="build-heading">
+      <h2 id="build-title">Construct</h2>
+      <button type="button" id="build-close" class="build-close" aria-label="Close construction drawer">×</button>
+    </div>
+    <div class="build-tabs" id="build-tabs" role="tablist" aria-label="Building categories"></div>
+    <div class="build-list" id="build-list" role="tabpanel"></div>
+  </section>
+  <p id="build-status" role="status"></p>
+  <div class="build-actions" id="build-actions" hidden>
+    <button id="build-rotate" type="button" title="Rotate (Q)">↻ Rotate</button>
+    <button id="build-cancel" type="button">Cancel</button>
+  </div>
+  <button id="build-toggle" type="button" aria-expanded="false" aria-controls="build-drawer">🏛️ Construct</button>
+</div>
+
+<section class="build-paper" id="building-inspector" aria-labelledby="building-title" hidden>
+  <div class="build-heading">
+    <div>
+      <h2 id="building-title"></h2>
+      <p id="building-category"></p>
+    </div>
+    <button type="button" id="building-close" class="build-close" aria-label="Close building inspector">×</button>
+  </div>
+  <p id="building-terrain"></p>
+  <p id="building-coordinates"></p>
+  <div class="building-buffers">
+    <section aria-label="Input buffer">
+      <h3>Inputs <span id="building-input-capacity"></span></h3>
+      <ul id="building-input"></ul>
+    </section>
+    <section aria-label="Output buffer">
+      <h3>Outputs <span id="building-output-capacity"></span></h3>
+      <ul id="building-output"></ul>
+    </section>
+  </div>
+  <h3>Production</h3>
+  <p id="building-recipe"></p>
+  <p id="building-state"></p>
+  <div class="build-actions">
+    <button type="button" id="building-stock" title="Add one batch of inputs for this prototype">Stock one batch</button>
+    <button type="button" id="building-demolish">Demolish Building</button>
+  </div>
+  <div id="building-confirm" hidden>
+    <p>Remove this building and reclaim its site? Stored goods will be lost.</p>
+    <div class="build-actions">
+      <button type="button" id="building-keep">Keep Building</button>
+      <button type="button" id="building-remove">Confirm Demolition</button>
+    </div>
+  </div>
+</section>
+
+<div class="field-toolbar" role="group" aria-label="Land placement tools">
+  <span id="field-status" role="status"></span>
+  <section id="road-options" class="build-paper" aria-label="Road placement" hidden>
+    <fieldset class="road-surfaces">
+      <legend>Road surface</legend>
+      <div id="road-surface"></div>
+    </fieldset>
+    <label for="road-mode">Placement</label>
+    <select id="road-mode">
+      <option value="freeform">Freeform</option>
+      <option value="grid" selected>Grid</option>
+    </select>
+    <label for="road-corners">Corners</label>
+    <select id="road-corners">
+      <option value="curved">Curved at PIs</option>
+      <option value="straight" selected>Straight PI to PI</option>
+    </select>
+    <p id="road-status" role="status"></p>
+    <button id="road-finish" type="button" disabled>Build Road</button>
+  </section>
+  <p id="road-demolish-status" role="status" hidden></p>
+  <div class="field-tools">
+    <button id="field-designate" type="button" aria-pressed="false">🌾 Designate Field</button>
+    <button id="road-toggle" type="button" aria-expanded="false" aria-controls="road-options" aria-label="Road" title="Road"><canvas class="icon" data-icon="road" aria-hidden="true"></canvas></button>
+    <button id="road-demolish" type="button" aria-pressed="false" aria-label="Demolish" title="Demolish"><canvas class="icon" data-icon="hammer" aria-hidden="true"></canvas></button>
+    <button id="field-cancel" type="button" hidden>Cancel</button>
+  </div>
+</div>
+
+<section id="field-inspector" aria-label="Field Inspector" hidden>
+  <div class="field-heading">
+    <h2>Field Inspector</h2><span id="field-tile-count"></span>
+  </div>
+  <label for="field-name">Field name</label>
+  <input id="field-name" maxlength="48" autocomplete="off" type="text">
+  <label for="field-crop">Crop</label>
+  <select id="field-crop"></select>
+  <p id="field-crop-season"></p>
+  <dl class="field-data">
+    <div><dt>Growth stage</dt><dd id="field-growth"></dd></div>
+    <div><dt>Soil fertility</dt><dd id="field-fertility-value"></dd></div>
+  </dl>
+  <progress id="field-fertility" max="100" value="100" aria-label="Soil fertility"></progress>
+  <p id="field-message" role="status"></p>
+  <div class="field-actions">
+    <button id="field-replow" type="button">Re-plow Field</button>
+    <button id="field-demolish" type="button">Demolish Field</button>
+    <button id="field-close" type="button">Close Window</button>
+  </div>
+  <div id="field-confirm" hidden>
+    <p>Remove this field and restore the original ground?</p>
+    <div class="field-actions">
+      <button id="field-keep" type="button">Keep Field</button>
+      <button id="field-remove" type="button">Confirm Demolition</button>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="shortcuts">
+    <span><canvas class="icon" data-icon="mouse" aria-hidden="true"></canvas>Drag to pan</span>
+    <span class="desktop-hint"><canvas class="icon" data-icon="wheel" aria-hidden="true"></canvas>Scroll to zoom</span>
+    <span class="desktop-hint"><canvas class="icon" data-icon="keyboard" aria-hidden="true"></canvas>WASD to move</span>
+    <span class="touch-hint"><canvas class="icon" data-icon="target" aria-hidden="true"></canvas>Pinch to zoom</span>
+  </div>
+  <div class="projection"><b aria-hidden="true">◆</b><span id="current-view">Regional atlas</span></div>
+</footer>
+
+<section class="panel controls" id="controls" aria-labelledby="controls-title" hidden>
+  <h2 id="controls-title">Map controls</h2>
+  <dl>
+    <div><dt>Pan the map</dt><dd>Drag or use WASD</dd></div>
+    <div><dt>Zoom in and out</dt><dd>Scroll or use + / −</dd></div>
+    <div><dt>Zoom on touch</dt><dd>Pinch</dd></div>
+    <div><dt>Reset camera</dt><dd>R</dd></div>
+  </dl>
+</section>
+<div class="panel" id="notice" role="status">Opening the atlas…</div>
+<noscript><div class="panel" style="position:fixed;z-index:5;inset:45% auto auto 25%;padding:16px">Enable JavaScript to open the atlas.</div></noscript>
+</body>
+</html>

@@ -1,0 +1,68 @@
+# Marches Atlas
+
+An interactive Great Britain map built with native JavaScript modules and PixiJS. The island occupies a bounded 1,000 × 1,600 tile world with a north-up overview that tilts into the isometric view as you zoom.
+
+Serve this folder over HTTP, then open **http://localhost:8000**.
+
+\`\`\`sh
+python3 -m http.server 8000 --bind 127.0.0.1
+\`\`\`
+
+A static HTTP server is required for module imports. The project runs directly in the browser. The HTML loads PixiJS 8.23.0 from jsDelivr and falls back to the included ESM build when the CDN is unavailable.
+
+| Location | Responsibility |
+| --- | --- |
+| \`src/config.js\` | World dimensions, zoom limits, biome identifiers, and swatches |
+| \`src/TerrainGen.js\` | Seeded coastline, elevation, moisture, wetland and biome classification |
+| \`src/world/\` | Geographic coordinates, simplex noise, and drainage routing |
+| \`src/ChunkManager.js\` | Visible detail chunks, biome marks, and river drawing |
+| \`src/camera/\` | Bounded camera, overview projection, and navigation |
+| \`src/render/\` and \`src/ui/\` | PixiJS layers, labels, legend, and controls |
+
+The close views use textured ground, procedural woodland canopies, pebbled riverbanks, hedged fields, and drifting clouds. Select Woodland Valley or Winchester in Places to see the terrain up close. The same views open directly with ?place=woodland-valley or ?place=winchester.
+
+The water interfaces distinguish sand, rock, and reed marsh. At estuary mouths, the tidal tint fades into the sea. Southampton Water and Dorset Coast in Places open local examples. Higher ridges and deeper local folds are highlighted by directional light and longer terrain shadows. Elevation contours are off by default. Toggle them in the map legend to display successively finer intervals from 80 m in the atlas to 2 m at full zoom, with every fifth line emphasized in the closest views. Zoom runs from 0.01× to 5×, with a separate inspection tier for roof tiles, timber framing and shoreline props. The chunk renderer reuses cached lower-resolution terrain while the higher tier loads.
+
+At inspection zoom, woodland, shrubs, shaded grass tufts and individual rock faces gain a finer level of detail. River width follows upstream flow at every zoom level, so the largest channels read as broad stretches of open water and creeks remain small. Use Woodland Valley, Winchester or Highland Crags in Places to inspect these details. Place links can include a zoom, for example ?place=woodland-valley&zoom=5.
+
+Drag or use WASD to pan. Scroll or pinch to zoom. Use Places to visit settlements and regions. Press **R** to fit the whole island.
+
+Countryside detail stays fully visible down to 0.25×, then fades into the regional atlas by 0.20×.
+
+At 3× zoom and above, textured grass, reed beds, and leaves sway, while ripples drift downstream and along the coast. Clouds drift independently over the landscape and scale as the camera zooms. All motion respects the browser's reduced-motion preference. Tree canopies are set back from banks and roads, and building and field placement leaves the road network clear.
+
+Grass reaches the water along many river stretches, alongside longer stretches of sand and mud and occasional fine gravel. Road shoulders feather into the terrain, and curved approaches lead onto ramps at both ends of each raised bridge deck. Stone roads form the main route between towns, with gravel roads and muddy tracks for secondary connections. The Places panel lists estimated walking times at 5 km/h on stone, 4 km/h on gravel, and 3 km/h on mud. Stone roads cross rivers on masonry bridges. Gravel and muddy roads use wooden bridges. Road bends and farm-track control points use the shared 8 × 8 grid. Surface and deck widths use cell-based profiles, and placement uses road and track widths on the grid and checks the deck and ramp footprints at crossings.
+
+The coastline is adapted from Natural Earth 1:10m Admin 0 Countries and rotated 13° clockwise in the overview. Relief, hydrology, and historic biome placement are procedural approximations. Historic royal forest areas are represented by woodland patches near several known sites.
+
+[Public-domain coastline source](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-countries/)
+
+
+## Calendar and weather
+
+The simulation begins on 1 January 1066. Each month has 30 days. The parchment banner offers Pause, 1× (one day per second), 3×, and 10× and reports weather at the centre of the camera. Two to four weather fronts drift east in map coordinates. Winter frost covers land and structures while flowing rivers, estuaries, and seas remain liquid.
+
+For a paused seasonal view, open the atlas with a place, month, day, and speed in the URL. For example, `?place=winchester&zoom=2&month=1&day=14&speed=0` opens a winter scene. April (4) brings peak flowers, July (7) summer greens and dry chalk, October (10) peak autumn colour, and November (11) the leafless transition.
+
+
+## Cropland
+
+Choose **Designate Field** and click opposite grid corners or drag over the map. Each map tile has an 8 × 8 placement grid shared with construction. Use at least 2 × 2 small cells and up to 10 map tiles per side and avoid water, dense woodland, buildings, existing plots, and roads. Press Escape or Cancel to leave the tool.
+
+Designating a field clears natural vegetation from the plot. Constructed fields use the same zoom bands and atlas fade as the remnant fields. As you zoom in, broad furrows and simple hedges resolve into layered soil, individual crop clusters, and biome-matched vegetation. Demolishing the field restores the original vegetation.
+
+Select a designated field on the map to rename it, choose a crop, re-plow, or confirm removal. Crops wait for their calendar sowing window, then progress toward the August harvest window. Fallow soil gradually regains fertility. Designated fields survive pan, zoom, and chunk streaming in the current session.
+
+## Construction
+
+Open **Construct** to browse 30 structures across six categories. Choose a blueprint and place it with a click or tap. Each terrain tile has an 8 × 8 construction grid. Buildings range from 4 × 4 cells for a bakery to 12 × 8 for a barn. Green previews indicate a clear site and red previews give the blocking reason. Use **Rotate** or **Q** to turn the blueprint, and **Escape**, right-click, or **Cancel** to leave placement.
+
+Water mills and fisheries need a footprint edge at the waterline. Mines need mountain, crag, or limestone throughout their footprint. Logging camps need ancient woodland on or adjacent to the site. Roads, rivers, settlement buildings, farm plots, and designated fields are excluded.
+
+Select a building on the map to see its site, inputs, outputs, and production status or confirm demolition. Production uses the calendar, and **Stock one batch** supplies recipe inputs directly in the prototype. Buildings and their inventories persist through pan, zoom, and chunk streaming within the current session.
+
+Building detail follows the zoom. Above 1.1×, structures show timber bracing, roof texture, stone footings, and animated close-up effects. From 0.45× through 1.1×, they use simplified geometry. Below 0.45×, named settlement banners with heraldic shields mark towns. Construction and farming continue to use the shared 8 × 8 footprint grid.
+
+### Building roads
+
+Choose **Road**, select a surface, and click or tap to add points of intersection (PIs) to the draft. Use curved corners to round internal PIs, or straight corners to keep each turn sharp. Grid mode snaps each new PI to the 8 × 8 grid and locks the segment to the nearest grid axis. Freeform places the PI at the cursor. Right-click removes the latest PI. Double-click near the last PI or choose **Build Road** to construct the draft. Escape closes the tool. **Demolish** removes the road segment you click between PIs. Bridge decks and ramps are treated as one crossing.
