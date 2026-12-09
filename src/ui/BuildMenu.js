@@ -3,27 +3,39 @@ import { BUILD_CATEGORIES, BUILDINGS, placementHint } from "../systems/BuildingM
 import { PLACEMENT_CELLS_PER_TILE, snapPlacementCell, unproject } from "../world/grid.js";
 export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
   const button = root.querySelector("#build-toggle");
-  // Use the same canvas-based icon style as the neighbouring HUD controls.
   button.replaceChildren();
   const icon = document.createElement("canvas");
+  icon.className = "icon";
   icon.width = 48;
   icon.height = 48;
   icon.style.width = "24px";
   icon.style.height = "24px";
   icon.setAttribute("aria-hidden", "true");
-  const pen = icon.getContext("2d");
-  pen.scale(2, 2);
-  pen.strokeStyle = "#e8dfc5";
-  pen.lineWidth = 1.6;
-  pen.lineJoin = "round";
-  pen.lineCap = "round";
-  pen.beginPath();
-  pen.moveTo(3, 21); pen.lineTo(21, 21);
-  pen.moveTo(5, 21); pen.lineTo(5, 10); pen.lineTo(12, 4); pen.lineTo(19, 10); pen.lineTo(19, 21);
-  pen.moveTo(9, 21); pen.lineTo(9, 14); pen.lineTo(15, 14); pen.lineTo(15, 21);
-  pen.moveTo(4, 10); pen.lineTo(20, 10);
-  pen.stroke();
   button.append(icon);
+  function drawConstructIcon() {
+    const pen = icon.getContext("2d");
+    pen.clearRect(0, 0, 48, 48);
+    pen.save();
+    pen.scale(2, 2);
+    // Match the same computed foreground color as the adjacent HUD canvases.
+    const neighbour = document.querySelector("#road-toggle canvas, #road-demolish canvas, .field-tools canvas.icon");
+    pen.strokeStyle = getComputedStyle(neighbour ?? button).color;
+    pen.lineWidth = 1.5;
+    pen.lineJoin = "round";
+    pen.lineCap = "round";
+    pen.beginPath();
+    pen.moveTo(3, 21); pen.lineTo(21, 21);
+    pen.moveTo(5, 21); pen.lineTo(5, 10); pen.lineTo(12, 4); pen.lineTo(19, 10); pen.lineTo(19, 21);
+    pen.moveTo(9, 21); pen.lineTo(9, 14); pen.lineTo(15, 14); pen.lineTo(15, 21);
+    pen.moveTo(4, 10); pen.lineTo(20, 10);
+    pen.stroke();
+    pen.restore();
+  }
+  drawConstructIcon();
+  button.addEventListener("mouseenter", drawConstructIcon);
+  button.addEventListener("focus", drawConstructIcon);
+  button.addEventListener("mouseleave", drawConstructIcon);
+  button.addEventListener("blur", drawConstructIcon);
   button.setAttribute("aria-label", "Construct");
   button.title = "Construct";
   const drawer = root.querySelector("#build-drawer");
