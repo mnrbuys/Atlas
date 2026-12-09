@@ -10,6 +10,7 @@ export function icon(kind, extra = "") {
 }
 
 export function drawIcon(canvas) {
+  if (!(canvas instanceof HTMLCanvasElement)) return;
   canvas.width = 48;
   canvas.height = 48;
   const ctx = canvas.getContext("2d");
