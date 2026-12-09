@@ -27,7 +27,6 @@ export function hovelAppearance(id) {
     detail:Math.floor(random(seed,5)*5),seed};
 }
 
-// Match the Construct artwork's ground-shadow offset, spread and falloff.
 function castShadow(ctx,floor,height) {
   const [x,y]=at(floor[0],floor[2],.5);
   const width=(floor[1][0]-floor[3][0])*.64;
@@ -58,6 +57,41 @@ function drawGable(ctx,left,right,peak,wall,wood,light,lod) {
   }
   if(lod===0){line(ctx,left,peak,shade(wood,light),.9);line(ctx,right,peak,shade(wood,light),.9);}
 }
+
+function drawEntrance(ctx,a,b,light,lod) {
+  const point=(t,h)=>lift(at(a,b,t),h);
+  const panel=(left,right,base,top,fill,edge)=>polygon(ctx,
+    [point(left,top),point(right,top),point(right,base),point(left,base)],
+    shade(fill,light),edge?shade(edge,light):undefined);
+
+  // One continuous door leaf: off-centre plank seams and a single latch.
+  panel(.38,.62,0,8,'#685039','#a2865e');
+  if(lod===0){
+    for(const t of [.425,.47,.525,.57]){
+      line(ctx,point(t,.45),point(t,7.55),shade('#49382b',light),.32);
+    }
+    ctx.beginPath();ctx.arc(...point(.575,3.8),.42,0,Math.PI*2);
+    ctx.strokeStyle=shade('#c0a376',light);ctx.lineWidth=.36;ctx.stroke();
+  }
+
+  // Keep the windows on the entrance wall at every detail level.
+  for(const centre of [.20,.80]){
+    const left=centre-.057,right=centre+.057;
+    panel(left,right,4.7,8.2,'#302b23','#a68a62');
+    if(lod<2){
+      panel(left-.047,left,4.65,8.2,'#745a40','#4b3b2d');
+      panel(right,right+.047,4.65,8.2,'#745a40','#4b3b2d');
+    }
+    if(lod===0){
+      for(const h of [5.4,7.4]){
+        line(ctx,point(left-.045,h),point(left,h),shade('#b0946a',light),.38);
+        line(ctx,point(right,h),point(right+.045,h),shade('#b0946a',light),.38);
+      }
+      line(ctx,point(left-.015,4.6),point(right+.015,4.6),shade('#ad936a',light),.48);
+    }
+  }
+}
+
 export function makeHovelSurface(building,frozen,lod=0) {
   const appearance=building.appearanceSeed??hovelAppearance(building.id??1),effects={};
   const surface=structureSurface(buildingBounds(building),ctx=>{
@@ -67,11 +101,12 @@ export function makeHovelSurface(building,frozen,lod=0) {
     const ground=[project(inset,inset),project(u-inset,inset),project(u-inset,v-inset),project(inset,v-inset)];
     const height=12.5+appearance.variant*.35,ridgeHeight=21+appearance.variant*.5;
     if(!frozen)castShadow(ctx,ground,height);
-    const eaves=ground.map(p=>lift(p,height)),alongV=building.rotation%2!==0;
+    const eaves=ground.map(p=>lift(p,height));
+    // Use the long wall for the entrance on rectangular footprints.
+    const alongV=u===v?building.rotation%2!==0:v>u;
     const ends=alongV?[[0,1],[3,2]]:[[0,3],[1,2]];
     const ridge=ends.map(([a,b])=>lift(at(eaves[a],eaves[b],.5),ridgeHeight-height));
     const roofBase=ROOFS[appearance.roof],wood=WOOD[appearance.timber],wallBase=WALLS[appearance.wall];
-    // Match the lit west face and shaded east face of the other Construct buildings.
     for(const [index,[a,b]] of [[3,2],[2,1]].entries()){
       const light=index?.75:1.15;
       const fa=lift(ground[a],2.4),fb=lift(ground[b],2.4);
@@ -80,17 +115,8 @@ export function makeHovelSurface(building,frozen,lod=0) {
     }
     const [ga,gb]=ends[1];
     drawGable(ctx,eaves[ga],eaves[gb],ridge[1],wallBase,wood,alongV?1.15:.75,lod);
-    const doorEdge=alongV?[2,1]:[3,2],doorLight=alongV?.75:1.15;
-    const [da,db]=doorEdge.map(i=>ground[i]),doorA=at(da,db,.39),doorB=at(da,db,.62);
-    polygon(ctx,[lift(doorA,8),lift(doorB,8),doorB,doorA],shade('#463426',doorLight),shade('#947654',doorLight));
-    if(lod===0)line(ctx,lift(at(doorA,doorB,.5),8),at(doorA,doorB,.5),shade('#ad8b62',doorLight),.6);
-    if(lod<2){
-      const [wa,wb]=(alongV?[3,2]:[2,1]).map(i=>ground[i]),light=alongV?1.15:.75;
-      for(let i=0;i<(lod===0?2:1);i++){
-        const t=lod===0?.33+i*.35:.55,left=at(wa,wb,t-.065),right=at(wa,wb,t+.065);
-        polygon(ctx,[lift(left,8),lift(right,8),lift(right,5),lift(left,5)],shade('#3b352d',light),shade('#a18c6d',light));
-      }
-    }
+    const entrance=alongV?[2,1]:[3,2];
+    drawEntrance(ctx,ground[entrance[0]],ground[entrance[1]],alongV?.75:1.15,lod);
     const [[a,b],[c,d]]=ends;
     const roofFaces=[[eaves[a],eaves[c],ridge[1],ridge[0]],[eaves[b],eaves[d],ridge[1],ridge[0]]];
     for(const [i,face] of roofFaces.entries()){
@@ -107,7 +133,9 @@ export function makeHovelSurface(building,frozen,lod=0) {
       polygon(ctx,[[p[0]-1.1,p[1]+2],[p[0]-1.1,p[1]-3],[p[0]+1.4,p[1]-3],[p[0]+1.4,p[1]+2]],'#746453','#493e34');
       line(ctx,[p[0]-1.5,p[1]-3],[p[0]+1.8,p[1]-3],'#b09a77',.7);
       effects.smoke=[(p[0]+.3)*scale,(p[1]-3)*scale];
-      const corner=at(ground[2],ground[3],.2);
+      // Keep exterior props away from the door and both windows.
+      const side=alongV?[3,2]:[2,1];
+      const corner=at(ground[side[0]],ground[side[1]],.72);
       if(appearance.detail%2===0)for(let j=0;j<3;j++)line(ctx,[corner[0]+j*1.7,corner[1]],[corner[0]+j*1.7+3,corner[1]-1.5],wood,1);
       else{ctx.fillStyle='#735638';ctx.fillRect(corner[0],corner[1]-3,2.5,3);}
     }
