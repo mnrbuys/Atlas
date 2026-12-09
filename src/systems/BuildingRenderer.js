@@ -3,7 +3,6 @@ import { fieldCorners } from "./FieldManager.js";
 import { buildingBounds, makeBuildingSurface, makeScenerySurface, sceneryBounds } from "../render/building-art.js";
 import { makeHovelSurface, hovelAppearance } from "../render/hovel-art.js";
 const intersects=([l,t,r,b],[left,top,right,bottom])=>r>=left&&l<=right&&b>=top&&t<=bottom;
-// Building detail uses exactly the terrain's three hysteretic LOD thresholds.
 export function buildingLOD(zoom,previous=2){return 2-terrainDetailTier(zoom,2-previous);}
 function drawEffects({active,wheel,light,ink,effects,phase},seconds){
   if(wheel){
@@ -46,8 +45,7 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
     const ink=new pixi.Graphics(),wheel=effects.wheel?new pixi.Graphics():null,light=effects.forge?new pixi.Graphics():null;
     if(wheel){wheel.position.set(...effects.wheel);wheel.rotation=effects.wheelLean;wheel.scale.x=.74;
       if(effects.wheelBehind)group.addChildAt(wheel,0);else group.addChild(wheel);}
-    if(light){light.circle(...effects.forge,3.2).fill({color:0xf46926,alpha:.22});light.ellipse(...effects.forge,2.1,1.28).fill({color:0xff842c,alpha:.88});
-      light.ellipse(...effects.forge,1,.64).fill({color:0xffdb8b});group.addChild(light);}
+    if(light){light.circle(...effects.forge,3.2).fill({color:0xf46926,alpha:.22});light.ellipse(...effects.forge,2.1,1.28).fill({color:0xff842c,alpha:.88});group.addChild(light);}
     group.addChild(ink);return {active:{last:-Infinity},wheel,light,ink,effects,phase};
   }
   function sync(site,snow,lod,sceneryKey){
@@ -76,13 +74,18 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
     draw(camera,snow,placement){
       const lod=buildingLOD(camera.zoom,currentLOD);currentLOD=lod;
       const bounds=camera.bounds(),visible=new Set();
-      if(lod!==2){
-        for(const {site,key,bounds:area} of sites){if(!intersects(area,bounds))continue;visible.add(site);sync(site,snow,lod,key);}
-        for(const building of manager.buildings){if(!intersects(buildingBounds(building),bounds))continue;visible.add(building);sync(building,snow,lod);}
+      // LOD 2 now draws simplified building artwork instead of hiding structures.
+      // Limit distant building rendering to the visible map bounds.
+      for(const {site,key,bounds:area} of sites){
+        if(!intersects(area,bounds))continue;visible.add(site);sync(site,snow,lod,key);
+      }
+      for(const building of manager.buildings){
+        if(!intersects(buildingBounds(building),bounds))continue;
+        visible.add(building);sync(building,snow,lod);
       }
       for(const [site,entry] of entries){if(visible.has(site))continue;remove(entry);entries.delete(site);}
       drawFootprint(selection,visible.has(manager.selected)?manager.selected:null,0xffd263,.15,2/camera.zoom);
-      const frozen=snow>.60,rect=lod!==2?placement?.rect:null;
+      const frozen=snow>.60,rect=placement?.rect;
       const key=rect?[placement.type,placement.rotation,placement.waterEdge,lod,frozen].join('/'):'';
       if(ghostKey!==key){if(ghost)discard(ghost.sprite,ghost.asset);ghostKey=key;ghost=null;
         if(rect){const asset=buildingAsset({...rect,...placement},lod,frozen);ghost={asset,sprite:add(asset,preview)};}}
