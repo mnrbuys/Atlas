@@ -36,7 +36,9 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
     const hovel=type.startsWith('hovel-');
     const appearanceSeed=hovel?(site.appearanceSeed??hovelAppearance(site.id??0)):undefined;
     const local={type,rotation,waterEdge,u0:0,v0:0,u1:u1-u0,v1:v1-v0,appearanceSeed};
-    const variant=hovel?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}`:'';
+    // Include every randomized property in the cache key, especially wallStyle.
+    // Otherwise distinct houses can incorrectly share the first rendered texture.
+    const variant=hovel?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/${appearanceSeed.wallStyle??'legacy'}`:'';
     return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant].join('/'),
       ()=>hovel?makeHovelSurface(local,frozen,lod):makeBuildingSurface(local,frozen,lod));
   }
@@ -74,15 +76,8 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
     draw(camera,snow,placement){
       const lod=buildingLOD(camera.zoom,currentLOD);currentLOD=lod;
       const bounds=camera.bounds(),visible=new Set();
-      // LOD 2 now draws simplified building artwork instead of hiding structures.
-      // Limit distant building rendering to the visible map bounds.
-      for(const {site,key,bounds:area} of sites){
-        if(!intersects(area,bounds))continue;visible.add(site);sync(site,snow,lod,key);
-      }
-      for(const building of manager.buildings){
-        if(!intersects(buildingBounds(building),bounds))continue;
-        visible.add(building);sync(building,snow,lod);
-      }
+      for(const {site,key,bounds:area} of sites){if(!intersects(area,bounds))continue;visible.add(site);sync(site,snow,lod,key);}
+      for(const building of manager.buildings){if(!intersects(buildingBounds(building),bounds))continue;visible.add(building);sync(building,snow,lod);}
       for(const [site,entry] of entries){if(visible.has(site))continue;remove(entry);entries.delete(site);}
       drawFootprint(selection,visible.has(manager.selected)?manager.selected:null,0xffd263,.15,2/camera.zoom);
       const frozen=snow>.60,rect=placement?.rect;
