@@ -3,18 +3,25 @@ import { BUILD_CATEGORIES, BUILDINGS, placementHint } from "../systems/BuildingM
 import { PLACEMENT_CELLS_PER_TILE, snapPlacementCell, unproject } from "../world/grid.js";
 export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
   const button = root.querySelector("#build-toggle");
-  const toolRow = root.querySelector(".field-tools");
-  // Keep the existing Construct control and its listeners, but place it alongside Field, Road and Demolish.
-  if (toolRow && button) {
-    toolRow.insertBefore(button, toolRow.querySelector("#field-cancel"));
-    button.textContent = "🏛";
-    button.setAttribute("aria-label", "Construct");
-    button.title = "Construct";
-    button.style.minHeight = "30px";
-    button.style.minWidth = "32px";
-    button.style.padding = "4px 8px";
-    button.style.boxShadow = "none";
-  }
+  // The icon-only control lives in the HUD, immediately beside Field.
+  button.replaceChildren();
+  const icon = document.createElementNS("http://<scrubbed-url-domain>/2000/svg", "svg");
+  icon.setAttribute("class", "icon");
+  icon.setAttribute("width", "24");
+  icon.setAttribute("height", "24");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("fill", "none");
+  icon.setAttribute("stroke", "currentColor");
+  icon.setAttribute("stroke-width", "1.5");
+  icon.setAttribute("stroke-linecap", "round");
+  icon.setAttribute("stroke-linejoin", "round");
+  icon.setAttribute("aria-hidden", "true");
+  const shape = document.createElementNS("http://<scrubbed-url-domain>/2000/svg", "path");
+  shape.setAttribute("d", "M3 21h18M5 21V10l7-6 7 6v11M9 21v-7h6v7M4 10h16M12 4v6");
+  icon.append(shape);
+  button.append(icon);
+  button.setAttribute("aria-label", "Construct");
+  button.title = "Construct";
   const drawer = root.querySelector("#build-drawer");
   const tabs = root.querySelector("#build-tabs");
   const list = root.querySelector("#build-list");
