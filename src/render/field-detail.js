@@ -1,0 +1,44 @@
+import { makeFieldSurface as originalFieldSurface } from './cropland.js';
+import { project, PLACEMENT_CELL_SIZE } from '../world/grid.js';
+import { hash } from '../math.js';
+
+// Apply detail to the already-generated field texture without changing its
+// footprint, vegetation or crop growth simulation.
+export function makeFieldSurface(field, frozen, soil, terrain, waterways, season, lod, growth, wind) {
+  const surface = originalFieldSurface(field, frozen, soil, terrain, waterways, season, lod, growth, wind);
+  if (lod !== 0 || field.stage !== 'Plowed') return surface;
+  const ctx = surface.canvas.getContext('2d');
+  const scaleX = surface.canvas.width / surface.width;
+  const scaleY = surface.canvas.height / surface.height;
+  ctx.save();
+  ctx.setTransform(scaleX, 0, 0, scaleY, -scaleX * surface.left, -scaleY * surface.top);
+  const {u0,u1,v0,v1,id} = field;
+  const alongU = u1-u0 >= v1-v0;
+  const start = alongU ? u0 : v0, end = alongU ? u1 : v1;
+  const across = alongU ? v0 : u0, opposite = alongU ? v1 : u1;
+  const point = (length,row) => alongU ? project(length,row) : project(row,length);
+  // Only half a placement cell remains as a field boundary on each side.
+  const margin = PLACEMENT_CELL_SIZE / 2;
+  const rows = Math.max(1, Math.round((opposite-across-2*margin)*13));
+  const from = start + margin, to = end - margin;
+  if (from < to && opposite-across > 2*margin) {
+    ctx.lineCap = 'round';
+    for (let j=0;j<rows;j++) {
+      const row = across + margin + (j+.5)*(opposite-across-2*margin)/rows;
+      const a = point(from,row), b = point(to,row);
+      ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);
+      ctx.strokeStyle = '#38291eac';ctx.lineWidth = .65;ctx.stroke();
+      ctx.beginPath();ctx.moveTo(a[0],a[1]-.42);ctx.lineTo(b[0],b[1]-.42);
+      ctx.strokeStyle = frozen ? '#dae5ea8c' : '#ac806385';ctx.lineWidth = .35;ctx.stroke();
+      const count = Math.max(2,Math.round((to-from)*18));
+      for (let i=0;i<count;i++) {
+        const t=(i+hash(i,j,id+981)) / count;
+        const p=point(from+(to-from)*t,row);
+        ctx.fillStyle=hash(i,j,id+982)>.5?'#4a30248a':'#b18b6a7b';
+        ctx.fillRect(p[0],p[1],.38,.35);
+      }
+    }
+  }
+  ctx.restore();
+  return surface;
+}
