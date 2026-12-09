@@ -3,22 +3,26 @@ import { BUILD_CATEGORIES, BUILDINGS, placementHint } from "../systems/BuildingM
 import { PLACEMENT_CELLS_PER_TILE, snapPlacementCell, unproject } from "../world/grid.js";
 export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
   const button = root.querySelector("#build-toggle");
-  // The icon-only control lives in the HUD, immediately beside Field.
+  // Use the same canvas-based icon style as the neighbouring HUD controls.
   button.replaceChildren();
-  const icon = document.createElementNS("http://<scrubbed-url-domain>/2000/svg", "svg");
-  icon.setAttribute("class", "icon");
-  icon.setAttribute("width", "24");
-  icon.setAttribute("height", "24");
-  icon.setAttribute("viewBox", "0 0 24 24");
-  icon.setAttribute("fill", "none");
-  icon.setAttribute("stroke", "currentColor");
-  icon.setAttribute("stroke-width", "1.5");
-  icon.setAttribute("stroke-linecap", "round");
-  icon.setAttribute("stroke-linejoin", "round");
+  const icon = document.createElement("canvas");
+  icon.width = 48;
+  icon.height = 48;
+  icon.style.width = "24px";
+  icon.style.height = "24px";
   icon.setAttribute("aria-hidden", "true");
-  const shape = document.createElementNS("http://<scrubbed-url-domain>/2000/svg", "path");
-  shape.setAttribute("d", "M3 21h18M5 21V10l7-6 7 6v11M9 21v-7h6v7M4 10h16M12 4v6");
-  icon.append(shape);
+  const pen = icon.getContext("2d");
+  pen.scale(2, 2);
+  pen.strokeStyle = "#e8dfc5";
+  pen.lineWidth = 1.6;
+  pen.lineJoin = "round";
+  pen.lineCap = "round";
+  pen.beginPath();
+  pen.moveTo(3, 21); pen.lineTo(21, 21);
+  pen.moveTo(5, 21); pen.lineTo(5, 10); pen.lineTo(12, 4); pen.lineTo(19, 10); pen.lineTo(19, 21);
+  pen.moveTo(9, 21); pen.lineTo(9, 14); pen.lineTo(15, 14); pen.lineTo(15, 21);
+  pen.moveTo(4, 10); pen.lineTo(20, 10);
+  pen.stroke();
   button.append(icon);
   button.setAttribute("aria-label", "Construct");
   button.title = "Construct";
@@ -35,7 +39,6 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
   let rotation = 0;
   let cursor = null;
   let placement = null;
-
   function showCategory(id, focusTab = false) {
     currentCategory = id;
     for (const [category, tab] of categories) {
@@ -61,7 +64,6 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
       list.append(item);
     }
   }
-
   for (const category of BUILD_CATEGORIES) {
     const tab = document.createElement("button");
     tab.type = "button";
@@ -84,7 +86,6 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
     showCategory(options[next], true);
   });
   showCategory(currentCategory);
-
   function open(value) {
     drawer.hidden = !value;
     button.setAttribute("aria-expanded", String(value));
@@ -93,12 +94,10 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
       categories.get(currentCategory).focus();
     }
   }
-
   function message(text, invalid = false) {
     if (status.textContent !== text) status.textContent = text;
     status.classList.toggle("blocked", invalid);
   }
-
   function finish(text = "") {
     blueprint = null;
     placement = null;
@@ -107,7 +106,6 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
     actions.hidden = true;
     message(text);
   }
-
   function start(entry) {
     onStart();
     focus();
@@ -121,7 +119,6 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
     message(entry.name + " · " + PLACEMENT_CELLS_PER_TILE + " × " + PLACEMENT_CELLS_PER_TILE + " grid per tile. " + placementHint(entry.id));
     rotate.focus();
   }
-
   function update(force = false) {
     if (!blueprint || !cursor) return;
     if (buildingLOD(camera.zoom) === 2) {
@@ -135,14 +132,12 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
     placement = {type: blueprint.id, rotation, ...result};
     message(blueprint.name + " · " + (result.reason || "Ready to build"), Boolean(result.reason));
   }
-
   function rotatePlan() {
     if (!blueprint) return;
     rotation = (rotation + 1) % 4;
     update(true);
     if (!cursor) message(blueprint.name + " · Rotated " + rotation * 90 + "°");
   }
-
   button.addEventListener("click", () => {
     finish();
     open(drawer.hidden);
@@ -177,7 +172,6 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
       rotatePlan();
     }
   });
-
   return {
     get placement() { return placement; },
     update,
