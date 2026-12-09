@@ -1,5 +1,5 @@
 import { fieldCorners, fieldGrowthPercent } from "./FieldManager.js";
-import { makeFieldSurface } from "../render/cropland.js";
+import { makeFieldSurface } from "../render/field-detail.js";
 import { project } from "../world/grid.js";
 
 const SOIL_COLORS = {
@@ -57,9 +57,7 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
   return {
     get lod() { return lod; },
     motionPlants() { return layer.children.flatMap(view => view.hedgerow ?? []); },
-
     motionCropFields() { return layer.children.filter(view => view.crops.length); },
-
     update(camera, recipe, terrainLod, opacity) {
       lod = opacity > 0 ? terrainLod : 2;
       layer.alpha = opacity;
@@ -76,7 +74,6 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
         const [,south] = project(field.u1,field.v1);
         if (east+19<left || west-14>right || south+7<top || north-25>bottom) continue;
         wanted.add(field.id);
-        // Limit texture rebuilds while height follows calendar growth.
         const growth = lod === 0 ? Math.floor(fieldGrowthPercent(field,manager.tick)/10)/10 : 0;
         const wind = lod === 0 && camera.zoom >= 3 && !camera.reducedMotion;
         const key = [field.crop,field.stage,frost,autumn,lod === 0 ? season : null,growth,wind].join("/");
