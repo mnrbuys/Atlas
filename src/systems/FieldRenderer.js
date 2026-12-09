@@ -1,6 +1,6 @@
 import { fieldCorners, fieldGrowthPercent } from "./FieldManager.js";
 import { makeFieldSurface } from "../render/field-detail.js";
-import { project } from "../world/grid.js";
+import { project, terrainDetailTier } from "../world/grid.js";
 
 const SOIL_COLORS = {
   Plowed: 0x644638,
@@ -58,8 +58,9 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
     get lod() { return lod; },
     motionPlants() { return layer.children.flatMap(view => view.hedgerow ?? []); },
     motionCropFields() { return layer.children.filter(view => view.crops.length); },
-    update(camera, recipe, terrainLod, opacity) {
-      lod = opacity > 0 ? terrainLod : 2;
+    update(camera, recipe, _chunkLod, opacity) {
+      // Match the house renderer's zoom hysteresis, independent of chunk fading.
+      lod = 2 - terrainDetailTier(camera.zoom, 2 - lod);
       layer.alpha = opacity;
       const [left,top,right,bottom] = camera.bounds();
       const frost = recipe.some(({style,alpha})=>style==="winter" && alpha>=.30);
