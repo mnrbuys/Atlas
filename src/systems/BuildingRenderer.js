@@ -1,9 +1,10 @@
-import { PLACEMENT_CELL_SIZE, project } from "../world/grid.js";
+import { PLACEMENT_CELL_SIZE, project, terrainDetailTier } from "../world/grid.js";
 import { fieldCorners } from "./FieldManager.js";
 import { buildingBounds, makeBuildingSurface, makeScenerySurface, sceneryBounds } from "../render/building-art.js";
 import { makeHovelSurface, hovelAppearance } from "../render/hovel-art.js";
 const intersects=([l,t,r,b],[left,top,right,bottom])=>r>=left&&l<=right&&b>=top&&t<=bottom;
-export function buildingLOD(zoom){return zoom>1.1?0:zoom>=.45?1:2;}
+// Building detail uses exactly the terrain's three hysteretic LOD thresholds.
+export function buildingLOD(zoom,previous=2){return 2-terrainDetailTier(zoom,2-previous);}
 function drawEffects({active,wheel,light,ink,effects,phase},seconds){
   if(wheel){
     wheel.clear().circle(0,0,4.5).fill({color:0x5f4831}).stroke({color:0xb69a6a,width:.65});
@@ -23,7 +24,7 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
   const selection=new pixi.Graphics(),layer=new pixi.Container({sortableChildren:true}),preview=new pixi.Container(),outline=new pixi.Graphics();
   preview.addChild(outline);world.addChild(selection,layer,preview);
   const entries=new Map(),textures=new Map(),sites=settlements.sites.map((site,i)=>({site,key:i,bounds:sceneryBounds(site)}));
-  let ghost=null,ghostKey="",previousPlacement=null,dirty=true;
+  let ghost=null,ghostKey="",previousPlacement=null,dirty=true,currentLOD=2;
   manager.addEventListener("selection",()=>{dirty=true;});manager.addEventListener("footprintchange",()=>{dirty=true;});
   function add(asset,parent){const {surface,texture}=asset,sprite=new pixi.Sprite(texture);
     sprite.position.set(surface.left,surface.top);sprite.width=surface.width;sprite.height=surface.height;parent.addChild(sprite);asset.users++;return sprite;}
@@ -73,7 +74,8 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
   return {
     changed(placement){const changed=dirty||previousPlacement!==placement;dirty=false;previousPlacement=placement;return changed;},
     draw(camera,snow,placement){
-      const lod=buildingLOD(camera.zoom),bounds=camera.bounds(),visible=new Set();
+      const lod=buildingLOD(camera.zoom,currentLOD);currentLOD=lod;
+      const bounds=camera.bounds(),visible=new Set();
       if(lod!==2){
         for(const {site,key,bounds:area} of sites){if(!intersects(area,bounds))continue;visible.add(site);sync(site,snow,lod,key);}
         for(const building of manager.buildings){if(!intersects(buildingBounds(building),bounds))continue;visible.add(building);sync(building,snow,lod);}
