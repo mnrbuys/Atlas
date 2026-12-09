@@ -3,6 +3,18 @@ import { BUILD_CATEGORIES, BUILDINGS, placementHint } from "../systems/BuildingM
 import { PLACEMENT_CELLS_PER_TILE, snapPlacementCell, unproject } from "../world/grid.js";
 export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
   const button = root.querySelector("#build-toggle");
+  const toolRow = root.querySelector(".field-tools");
+  // Keep the existing Construct control and its listeners, but place it alongside Field, Road and Demolish.
+  if (toolRow && button) {
+    toolRow.insertBefore(button, toolRow.querySelector("#field-cancel"));
+    button.textContent = "🏛";
+    button.setAttribute("aria-label", "Construct");
+    button.title = "Construct";
+    button.style.minHeight = "30px";
+    button.style.minWidth = "32px";
+    button.style.padding = "4px 8px";
+    button.style.boxShadow = "none";
+  }
   const drawer = root.querySelector("#build-drawer");
   const tabs = root.querySelector("#build-tabs");
   const list = root.querySelector("#build-list");
