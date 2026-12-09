@@ -2,16 +2,13 @@ import {MAP_WIDTH as W, MAP_HEIGHT as H, MAP_SCALE, Biome} from "../config.js";
 import {places} from "./geography.js";
 import {PLACEMENT_CELL_SIZE, project, unproject} from "./grid.js";
 
-export const Road = Object.freeze({ STONE: 1, GRAVEL: 2, MUD: 3 });
+export const Road = Object.freeze({ STONE: 1, GRAVEL: 2 });
 export const ROAD_SURFACES = {
-  [Road.STONE]: { label: "Stone", speed: 5, bridge: "stone", widthCells: 2, deckCells: 2.5 },
-  [Road.GRAVEL]: { label: "Gravel", speed: 4, bridge: "wood", widthCells: 1.75, deckCells: 2.125 },
-  [Road.MUD]: { label: "Muddy track", speed: 3, bridge: "wood", widthCells: 1, deckCells: 1.625 },
+  [Road.STONE]: { label: "Stone", speed: 5, bridge: "stone", widthCells: 1, deckCells: 1.625 },
+  [Road.GRAVEL]: { label: "Gravel", speed: 4, bridge: "wood", widthCells: 1, deckCells: 1.625 },
 };
 
-// The rotated geographic grid spans about 84 original tiles per degree of latitude.
 const KM_PER_TILE = 111.2 / (83.9569 * MAP_SCALE);
-
 export function roadTravelHours(points, surface) {
   let tiles = 0;
   let [u, v] = unproject(...points[0]);
@@ -22,7 +19,6 @@ export function roadTravelHours(points, surface) {
   }
   return tiles * KM_PER_TILE / ROAD_SURFACES[surface].speed;
 }
-
 function route(terrain, from, to, cost, previous) {
   const goalU = to % W, goalV = Math.floor(to / W);
   cost.fill(Infinity);
@@ -82,7 +78,6 @@ function route(terrain, from, to, cost, previous) {
   }
   return null;
 }
-
 export function makeRoadNetwork(terrain) {
   const towns = places.filter(place => !place.region && !place.viewpoint);
   const cells = towns.map(({x,y}) => {
@@ -105,7 +100,6 @@ export function makeRoadNetwork(terrain) {
     if ((!join && distance>5100 * MAP_SCALE) || cells[a]<0 || cells[b]<0) continue;
     const points=route(terrain,cells[a],cells[b],cost,previous);
     if (!points) continue;
-    // Ease the grid corners while keeping each bend within adjacent land tiles.
     const cornerCut = PLACEMENT_CELL_SIZE * 2;
     const smooth=[points[0]];
     for(let i=1;i<points.length-1;i++) {
