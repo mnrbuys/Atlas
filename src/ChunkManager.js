@@ -1,6 +1,6 @@
 import { createFieldRenderer } from "./systems/FieldRenderer.js";
 import { CHUNK_SIZE } from "./config.js";
-import { makeRoadPainter } from "./render/roads.js";
+import { makeCellRoadPainter as makeRoadPainter } from "./render/road-cell-painter.js";
 import { ChunkLayer } from "./render/chunk-layer.js";
 import { makeChunkSurface } from "./render/chunk-surface.js";
 import { makePlacementObstacles, makeSiteObstacle } from "./render/cropland.js";
@@ -11,27 +11,22 @@ import { makeSettlements } from "./render/settlement.js";
 import { paintShoreDetails } from "./render/shore-detail.js";
 import { makeVegetationPainter } from "./render/vegetation.js";
 import { paintSpringFlowers } from "./render/seasonal.js";
-
 import { fieldCorners } from "./systems/FieldManager.js";
 import { createBuildingRenderer } from "./systems/BuildingRenderer.js";
 import { makeWaterways } from "./render/waterways.js";
 import { PLACEMENT_CELL_SIZE, project, terrainDetailTier, unproject, visibleChunks } from "./world/grid.js";
-
 const STYLES = [
   { size: CHUNK_SIZE, resolution: .55, step: 7, cache: 16 },
   { size: CHUNK_SIZE, resolution: .91, step: 4, cache: 12 },
   { size: CHUNK_SIZE / 2, resolution: 2.55, step: 1.76, cache: 9 },
 ];
-
 function centerFirst(chunks, camera, chunkSize) {
   const [u, v] = unproject(camera.x, camera.y);
   const distance = ([, [x, y]]) => ((x + .5) * chunkSize - u) ** 2 + ((y + .5) * chunkSize - v) ** 2;
   return new Map([...chunks].sort((a, b) => distance(a) - distance(b)));
 }
-
 export class ChunkManager {
   #tier = 0;
-
   constructor(pixi, world, terrain, shoreline, roads, fieldManager, buildingManager, roadManager) {
     const waterways = makeWaterways(terrain, shoreline);
     const paintGround = makeGroundPainter(terrain, shoreline, waterways);
@@ -84,7 +79,6 @@ export class ChunkManager {
     };
     const paintGrass = makeGrassPainter(terrain, shoreline, waterways, roadLayer, landUse, settlements);
     const paintVegetation = makeVegetationPainter(terrain, waterways, landUse, shoreline, roadLayer, settlements);
-
     const build = (parent, season) => STYLES.map(({size, resolution, step, cache}, tier) =>
       new ChunkLayer(pixi, parent, (u, v) => {
         const surface = makeChunkSurface(u, v, resolution, size);
@@ -99,7 +93,6 @@ export class ChunkManager {
         paintShoreDetails(context, bounds, shoreline, tier, grass, cleared);
         const plants = paintVegetation(context, bounds, tier, grass, season, cleared);
         if (tier === 2) {
-          // Each plant has a single owning chunk, even where its crown overhangs the edge.
           const owns = ({x, y}) => {
             const [tx, ty] = unproject(x, y);
             return Math.floor(tx / size) === u && Math.floor(ty / size) === v;
@@ -109,7 +102,6 @@ export class ChunkManager {
         }
         return surface;
       }, season ? Math.min(cache, 4) : cache));
-
     this.layers = build(world);
     this.seasonParent = new pixi.Container();
     world.addChild(this.seasonParent);
@@ -130,7 +122,6 @@ export class ChunkManager {
     const invalidate = corners => {
       const xs = corners.map(([x]) => x);
       const ys = corners.map(([, y]) => y);
-      // Nearby chunks can contain overhanging crowns or shadows from the altered footprint.
       const margin = 72;
       const bounds = [Math.min(...xs) - margin, Math.min(...ys) - margin,
         Math.max(...xs) + margin, Math.max(...ys) + margin];
@@ -146,7 +137,6 @@ export class ChunkManager {
     buildingManager.addEventListener("footprintchange", invalidateFootprint);
     roadManager.addEventListener("roadplaced", ({detail:{prepared}}) => {
       roadLayer.add(prepared);
-      // Field terrain-obstacle results include the road surface.
       fieldManager.setObstacles(landObstacles);
       invalidate(prepared.points);
     });
@@ -158,27 +148,18 @@ export class ChunkManager {
       invalidate(section.points);
     });
   }
-
   updateFields(camera, recipe, opacity) {
     const terrainChanged = this.fieldTerrainDirty;
     this.fieldTerrainDirty = false;
     return this.fieldRenderer.update(camera, recipe, 2 - terrainDetailTier(camera.zoom, this.#tier), opacity) || terrainChanged;
   }
-
   motionData(key) {
     const base = this.layers[2].active;
     const season = this.seasons.get(this.motionStyle)?.layers[2].active;
     return [...base].flatMap(([id, sprite]) => (season?.get(id) ?? sprite)[key] ?? []);
   }
-
-  motionPlants() {
-    return this.motionData("plants");
-  }
-
-  motionGrass() {
-    return this.motionData("grass");
-  }
-
+  motionPlants() {return this.motionData("plants");}
+  motionGrass() {return this.motionData("grass");}
   drawSeasons(wanted, tier, opacity, recipe) {
     const active = opacity > 0 ? recipe : [];
     for (const {style} of active) this.seasonLayerFor(style);
@@ -206,14 +187,12 @@ export class ChunkManager {
     this.motionStyle = dominant?.style ?? "";
     return pending;
   }
-
   draw(camera, opacity, recipe = []) {
     if (opacity <= 0) {
       for (const layer of this.layers) layer.sync(null);
       this.drawSeasons(null, 0, 0, []);
       return { count: 0, pending: false, tier: -1 };
     }
-
     const bounds = camera.bounds();
     const tier = terrainDetailTier(camera.zoom, this.#tier);
     this.#tier = tier;
@@ -223,11 +202,9 @@ export class ChunkManager {
     const count = layer.sync(wanted, tier === 2 ? 2 : 3);
     const pending = count < wanted.size;
     layer.container.alpha = opacity;
-
     for (let index = 0; index < this.layers.length; index++) {
       if (index === tier) continue;
       const fallback = this.layers[index];
-      // Reuse any lower-resolution coverage during a rebuild without baking extra tiles.
       fallback.sync(pending && index < tier ? visibleChunks(bounds, STYLES[index].size) : null, 0);
       fallback.container.alpha = opacity;
     }
