@@ -2,11 +2,16 @@ import {MAP_WIDTH as W, MAP_HEIGHT as H, MAP_SCALE, Biome} from "../config.js";
 import {places} from "./geography.js";
 import {PLACEMENT_CELL_SIZE, project, unproject} from "./grid.js";
 
-export const Road = Object.freeze({ STONE: 1, GRAVEL: 2 });
+export const Road = Object.freeze({ STONE: 1, GRAVEL: 2, MUD: 3 });
 export const ROAD_SURFACES = {
   [Road.STONE]: { label: "Stone", speed: 5, bridge: "stone", widthCells: 1, deckCells: 1.625 },
   [Road.GRAVEL]: { label: "Gravel", speed: 4, bridge: "wood", widthCells: 1, deckCells: 1.625 },
 };
+// Generated farm tracks still use MUD. Keep it out of the road tool's Object.entries list.
+Object.defineProperty(ROAD_SURFACES, Road.MUD, {
+  enumerable: false,
+  value: { label: "Farm track", speed: 3, bridge: "wood", widthCells: 1, deckCells: 1.625 },
+});
 
 const KM_PER_TILE = 111.2 / (83.9569 * MAP_SCALE);
 export function roadTravelHours(points, surface) {
@@ -73,7 +78,7 @@ function route(terrain, from, to, cost, previous) {
       if (next >= cost[j] - .0001) continue;
       cost[j] = next;
       previous[j] = i;
-      push(j, cost[j] + heuristic(u + dx, v + dy));
+      push(j, next + heuristic(u + dx, v + dy));
     }
   }
   return null;
