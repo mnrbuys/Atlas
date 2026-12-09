@@ -19,7 +19,8 @@ export function polygon(context, points, fill, stroke) {
   }
 }
 
-// Each raster is clipped to the projected square of the same 16 by 16 world tiles.
+// Clip at the actual chunk footprint rather than overlapping adjacent seasonal
+// rasters. The former two-world-unit bleed produced faint white winter seams.
 export function makeChunkSurface(chunkU, chunkV, resolution, chunkSize = CHUNK_SIZE) {
   const [x, y] = project(chunkU * chunkSize, chunkV * chunkSize);
   const halfWidth = chunkSize * TILE_WIDTH / 2;
@@ -35,9 +36,11 @@ export function makeChunkSurface(chunkU, chunkV, resolution, chunkSize = CHUNK_S
   const context = canvas.getContext("2d");
   context.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
   context.translate(-left, -top);
-  const bleed = 2;
-  path(context, [[x, y - bleed], [x + halfWidth + bleed * 2, y + halfHeight],
-    [x, y + halfHeight * 2 + bleed], [x - halfWidth - bleed * 2, y + halfHeight]], true);
+  // Half a source pixel of overlap avoids raster gaps without showing
+  // a visible second strip of snow when seasonal layers are blended.
+  const bleed = Math.min(.5 / resolution, .4);
+  path(context, [[x, y - bleed], [x + halfWidth + bleed, y + halfHeight],
+    [x, y + halfHeight * 2 + bleed], [x - halfWidth - bleed, y + halfHeight]], true);
   context.clip();
   return {canvas, context, bounds: [left, top, left + width, top + height], left, top, width, height};
 }
