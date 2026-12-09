@@ -1,138 +1,106 @@
-import { makeRoadPainter, roadFootprintCells } from './roads.js';
-import { Road } from '../world/roads.js';
-import { PLACEMENT_CELL_SIZE as size } from '../world/grid.js';
+import { makeRoadPainter } from './roads.js';
+import { Road, ROAD_SURFACES } from '../world/roads.js';
+import { TILE_HEIGHT, PLACEMENT_CELL_SIZE } from '../world/grid.js';
 import { hash } from '../math.js';
 
-const stampSize = 48;
-const feather = 9;
+// The old centre-of-cell rasterisation left alternating empty diamonds on diagonal
+// and freeform roads. Render continuous segment corridors instead of isolated cells.
+// The underlying road painter still owns bridges, collision, picking and selection.
+const roadWidth = surface => ROAD_SURFACES[surface].widthCells * TILE_HEIGHT * PLACEMENT_CELL_SIZE;
 const bucketSize = 64;
-const key = (x, y) => `${x},${y}`;
-// In cell coordinates: left, right, top, bottom.
-const sides = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-
-function makeStamp(surface, tier, variant, exposed) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = stampSize;
-  const ctx = canvas.getContext('2d');
-  const n = stampSize;
-  const stone = surface === Road.STONE;
-  ctx.fillStyle = stone ? '#77786c' : '#786047';
-  ctx.fillRect(0, 0, n, n);
-  if (tier && stone) {
-    const tones = ['#9b9d91', '#aaa99a', '#8a8e83', '#b6b09e'];
-    const step = n / 4;
-    for (let row = 0; row < 4; row++) {
-      for (let col = -1; col < 4; col++) {
-        const i = row * 5 + col + 1;
-        const x = (col + (row % 2) * .5) * step + 1;
-        const y = row * step + 1;
-        const w = step - 1.8 - hash(variant, i, 31) * 1.2;
-        const h = step - 1.7;
-        ctx.fillStyle = tones[Math.floor(hash(variant, i, 32) * tones.length)];
-        ctx.beginPath();
-        ctx.moveTo(x + 2, y); ctx.lineTo(x + w - 2, y + .5);
-        ctx.lineTo(x + w, y + 2.5); ctx.lineTo(x + w - .7, y + h - 2);
-        ctx.lineTo(x + w - 2.5, y + h); ctx.lineTo(x + 1, y + h - .6);
-        ctx.lineTo(x, y + 2); ctx.closePath(); ctx.fill();
-      }
-    }
-  } else if (tier) {
-    // The old muddy track's brown palette and non-directional mottling.
-    for (let i = 0; i < (tier === 2 ? 18 : 7); i++) {
-      const x = n * hash(variant, i, 14), y = n * hash(variant, i, 15);
-      const r = 1.1 + 3.2 * hash(variant, i, 16);
-      ctx.fillStyle = hash(variant, i, 17) > .55 ? '#5b4938' : '#987657';
-      ctx.beginPath(); ctx.ellipse(x, y, r, r * .8, 0, 0, Math.PI * 2); ctx.fill();
-    }
-  }
-  // Mask the stamp, never the underlying terrain. Shared road edges stay opaque.
-  ctx.globalCompositeOperation = 'destination-out';
-  const strips = [
-    [0, 0, feather, 0, 0, 0, feather, n],
-    [n, 0, n - feather, 0, n - feather, 0, feather, n],
-    [0, 0, 0, feather, 0, 0, n, feather],
-    [0, n, 0, n - feather, 0, n - feather, n, feather],
-  ];
-  for (let i = 0; i < strips.length; i++) {
-    if (!(exposed & (1 << i))) continue;
-    const [x0, y0, x1, y1, x, y, w, h] = strips[i];
-    const fade = ctx.createLinearGradient(x0, y0, x1, y1);
-    fade.addColorStop(0, '#000');
-    fade.addColorStop(1, 'transparent');
-    ctx.fillStyle = fade;
-    ctx.fillRect(x, y, w, h);
-  }
-  return canvas;
-}
+const key = (x,y) => `${x},${y}`;
+const colors = {
+  [Road.STONE]: ['#77786c','#a5a697','#5b5f57'],
+  [Road.GRAVEL]: ['#786047','#987657','#5b4938'],
+  [Road.MUD]: ['#786047','#987657','#5b4938'],
+};
 
 export function makeCellRoadPainter(roads, waterways, landAt) {
   const base = makeRoadPainter(roads, waterways, landAt);
   const ground = new Set();
-  const cells = new Map(), buckets = new Map(), stamps = new Map();
+  const buckets = new Map();
   let dirty = true;
-
-  function updateGround({segments}, adding) {
-    for (const segment of segments) {
-      if (segment.ramp || segment.clearance !== undefined) continue;
-      if (adding) ground.add(segment);
+  function change(prepared, add) {
+    for (const segment of prepared.segments) {
+      if (add) ground.add(segment);
       else ground.delete(segment);
     }
     dirty = true;
   }
-  for (const {prepared} of base.existing) updateGround(prepared, true);
-
+  for (const {prepared} of base.existing) change(prepared,true);
   function rebuild() {
-    const bySurface = new Map([[Road.STONE, []], [Road.GRAVEL, []], [Road.MUD, []]]);
-    for (const segment of ground) bySurface.get(segment.surface)?.push(segment);
-    cells.clear(); buckets.clear();
-    // Highest tier claims each cell first, independent of placement order.
-    for (const [surface, segments] of bySurface) {
-      for (const cell of roadFootprintCells(segments)) {
-        const u = Math.round(cell.u / size), v = Math.round(cell.v / size);
-        const id = key(u, v);
-        if (!cells.has(id)) cells.set(id, {...cell, surface, col: u, row: v});
-      }
+    buckets.clear();
+    for (const segment of ground) {
+      const [x,y]=segment.p,[xx,yy]=segment.q;
+      const radius=roadWidth(segment.surface)/2+4;
+      for(let row=Math.floor((Math.min(y,yy)-radius)/bucketSize);row<=Math.floor((Math.max(y,yy)+radius)/bucketSize);row++)
+        for(let col=Math.floor((Math.min(x,xx)-radius)/bucketSize);col<=Math.floor((Math.max(x,xx)+radius)/bucketSize);col++) {
+          const id=key(col,row);
+          if(!buckets.has(id)) buckets.set(id,new Set());
+          buckets.get(id).add(segment);
+        }
     }
-    for (const cell of cells.values()) {
-      const [l, t, r, b] = cell.bounds;
-      const id = key(Math.floor((l + r) / (2 * bucketSize)), Math.floor((t + b) / (2 * bucketSize)));
-      if (!buckets.has(id)) buckets.set(id, []);
-      buckets.get(id).push(cell);
-    }
-    dirty = false;
+    dirty=false;
   }
-
-  function paintCell(ctx, {corners, col, row, surface}, tier) {
-    let exposed = 0;
-    for (const [i, [du, dv]] of sides.entries()) {
-      if (!cells.has(key(col + du, row + dv))) exposed |= 1 << i;
-    }
-    const variant = tier ? Math.floor(hash(col, row, 19) * 8) : 0;
-    const style = surface === Road.STONE ? Road.STONE : Road.GRAVEL;
-    const id = `${style},${tier},${variant},${exposed}`;
-    if (!stamps.has(id)) stamps.set(id, makeStamp(style, tier, variant, exposed));
-    const [[x, y], [ux, uy], , [vx, vy]] = corners;
+  function nearby(bounds) {
+    if(dirty) rebuild();
+    const [left,top,right,bottom]=bounds;
+    const found=new Set();
+    for(let row=Math.floor((top-12)/bucketSize);row<=Math.floor((bottom+12)/bucketSize);row++)
+      for(let col=Math.floor((left-12)/bucketSize);col<=Math.floor((right+12)/bucketSize);col++)
+        for(const segment of buckets.get(key(col,row))??[]) found.add(segment);
+    return [...found];
+  }
+  function paintCorridors(ctx,segments,tier,rampsOnly=false) {
+    if(!segments.length)return;
     ctx.save();
-    ctx.transform(ux - x, uy - y, vx - x, vy - y, x, y);
-    ctx.drawImage(stamps.get(id), 0, 0, 1, 1);
-    ctx.restore();
-  }
-
-  return {...base,
-    paint(ctx, bounds, crossings, tier) {
-      if (crossings) return base.paint(ctx, bounds, true, tier);
-      if (dirty) rebuild();
-      const [left, top, right, bottom] = bounds;
-      for (let y = Math.floor((top - 12) / bucketSize); y <= Math.floor((bottom + 12) / bucketSize); y++) {
-        for (let x = Math.floor((left - 12) / bucketSize); x <= Math.floor((right + 12) / bucketSize); x++) {
-          for (const cell of buckets.get(key(x, y)) ?? []) {
-            const [l, t, r, b] = cell.bounds;
-            if (l <= right && r >= left && t <= bottom && b >= top) paintCell(ctx, cell, tier);
-          }
+    ctx.lineCap='round';ctx.lineJoin='round';
+    // Draw lower tiers first; stone remains visually dominant at intersections.
+    for(const surface of [Road.MUD,Road.GRAVEL,Road.STONE]) {
+      const group=segments.filter(s=>s.surface===surface && (rampsOnly ? s.ramp && s.clearance!==undefined && s.lift===undefined : !s.ramp));
+      if(!group.length)continue;
+      const width=roadWidth(surface);
+      const [baseColor,light,dark]=colors[surface];
+      // Four nested translucent strokes soften the terrain-facing edge. Because
+      // segments join with round caps, bends and diagonals have no cell gaps.
+      for(const [extra,alpha] of [[0,.93],[.85,.22],[1.6,.11]]) {
+        ctx.beginPath();
+        for(const {p,q} of group){ctx.moveTo(...p);ctx.lineTo(...q);}
+        ctx.lineWidth=Math.max(.1,width+extra);
+        ctx.strokeStyle=extra===0?baseColor:dark;
+        ctx.globalAlpha=alpha;
+        ctx.stroke();
+      }
+      ctx.globalAlpha=1;
+      if(!tier)continue;
+      for(const {p,q,seed=0,nx=0,ny=0} of group) {
+        const length=Math.hypot(q[0]-p[0],q[1]-p[1]);
+        const count=Math.max(1,Math.ceil(length/(tier===2?1.1:2.4)));
+        for(let i=0;i<count;i++) {
+          const t=(i+hash(seed,i,36))/count;
+          const offset=(hash(seed,i,37)-.5)*width*.72;
+          const x=p[0]+(q[0]-p[0])*t+nx*offset;
+          const y=p[1]+(q[1]-p[1])*t+ny*offset;
+          const r=.16+hash(seed,i,38)*.48;
+          ctx.fillStyle=hash(seed,i,39)>.5?light:dark;
+          ctx.globalAlpha=.65;
+          ctx.beginPath();ctx.ellipse(x,y,r,r*.72,0,0,Math.PI*2);ctx.fill();
         }
       }
+      ctx.globalAlpha=1;
+    }
+    ctx.restore();
+  }
+  return {...base,
+    paint(ctx,bounds,crossings,tier) {
+      const segments=nearby(bounds);
+      if(!crossings){paintCorridors(ctx,segments,tier);return;}
+      base.paint(ctx,bounds,true,tier);
+      // The legacy bridge renderer uses the old tan ramp surface. Repaint only
+      // its ground-level approach segments, leaving raised bridge decks intact.
+      paintCorridors(ctx,segments,tier,true);
     },
-    add(prepared) { base.add(prepared); updateGround(prepared, true); },
-    remove(section) { base.remove(section); updateGround(section, false); },
+    add(prepared){base.add(prepared);change(prepared,true);},
+    remove(section){base.remove(section);change(section,false);},
   };
 }
