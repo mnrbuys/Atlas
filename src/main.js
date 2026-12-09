@@ -70,8 +70,16 @@ async function start() {
       buildings.select(null);
     },
   });
+  // Put Construct immediately after Field, within the same HUD tool row.
+  const fieldButton = document.getElementById("field-designate");
+  const constructButton = document.getElementById("build-toggle");
+  if (fieldButton && constructButton) {
+    fieldButton.after(constructButton);
+    constructButton.setAttribute("aria-label", "Construct");
+    constructButton.title = "Construct";
+  }
   const fieldTool = bindFieldTool(map, camera, fields, {
-    button: document.getElementById("field-designate"),
+    button: fieldButton,
     cancel: document.getElementById("field-cancel"),
     status: document.getElementById("field-status"),
     focus() {
@@ -93,11 +101,27 @@ async function start() {
       buildings.select(null);
     },
   });
-  document.getElementById("build-toggle").addEventListener("click", () => {
+  constructButton.addEventListener("click", () => {
     fieldTool.cancel();
     roadTool.cancel();
   });
   const controls = bindCameraControls(camera, map, hud, (x, y) => {
+    // Demolish is a shared tool: remove buildings and fields before checking roads.
+    if (map.classList.contains("demolishing-road")) {
+      const [u, v] = unproject(...camera.worldAt(x, y));
+      const building = buildings.buildingAt(u, v);
+      if (building) {
+        buildings.demolish(building);
+        document.getElementById("road-demolish-status").textContent = "Building demolished.";
+        return;
+      }
+      const field = fields.fieldAt(u, v);
+      if (field) {
+        fields.demolish(field);
+        document.getElementById("road-demolish-status").textContent = "Field demolished.";
+        return;
+      }
+    }
     if (roadTool.placeAt(x, y) || buildMenu.placeAt(x, y)) return;
     const building = renderer.buildingAt(...camera.worldAt(x, y));
     buildings.select(building);
