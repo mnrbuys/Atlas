@@ -70,8 +70,17 @@ export function bindCameraControls(camera, map, { labels, resetCamera }, onMapCl
   }, {capture: true});
 
   window.addEventListener("keydown", event => {
-    if (event.metaKey || event.ctrlKey || event.altKey || /INPUT|TEXTAREA|SELECT/.test(event.target.tagName) || event.target.isContentEditable) return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
     const key = event.key.toLowerCase();
+    const target = event.target;
+    const editing = target.isContentEditable || /INPUT|TEXTAREA|SELECT/.test(target.tagName);
+    // Road tools leave focus on their surface radio buttons or placement selector.
+    // Preserve camera movement in that mode, but never intercept actual text entry.
+    const roadActive = map.classList.contains("placing-road");
+    const roadOption = roadActive && (target.closest?.("#road-options") || target.closest?.("#road-toggle"));
+    const textEntry = target.isContentEditable || target.tagName === "TEXTAREA" ||
+      (target.tagName === "INPUT" && !["radio", "checkbox", "button"].includes(target.type));
+    if (textEntry || (editing && !roadOption)) return;
     if (movementKeys.has(key)) {
       event.preventDefault();
       keys.add(key);
