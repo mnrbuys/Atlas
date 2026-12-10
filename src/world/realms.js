@@ -1,4 +1,5 @@
 import { MAP_HEIGHT as H, MAP_WIDTH as W } from "../config.js";
+import { hash } from "../math.js";
 import { geoToTile } from "./britain.js";
 
 // Approximate political map of Britain in 1066 (lon/lat rings). The Kingdom of
@@ -37,20 +38,45 @@ export const REALMS = [
   ]},
 ];
 
-let realmMap = null;
+// Border washes for the other realms; the current realm is always yellow.
+const CURRENT = [232, 214, 120];
+const WASH = [
+  [224, 150, 128], [190, 170, 214], [226, 186, 128], [170, 196, 150],
+  [214, 158, 176], [160, 190, 206], [206, 176, 140], [186, 204, 132],
+];
+const GLOW = 16;          // tiles over which the edge wash fades into the interior
+const LAND = [176, 175, 172], SEA = [84, 86, 94], RIVER = [72, 74, 80], INK = [24, 22, 24];
 
-function spread(labels, seeds, passable) {
+let realmMap = null, edgeDist = null, coastDist = null;
+const isLand = (terrain, i) => terrain.land[i] && !terrain.estuary[i];
+const neighbours = (i, u) => [u > 0 ? i - 1 : -1, u < W - 1 ? i + 1 : -1, i - W, i + W];
+
+function spread(labels, seeds) {
   const queue = new Int32Array(W * H);
   let head = 0, tail = 0;
   for (const i of seeds) queue[tail++] = i;
   while (head < tail) {
-    const i = queue[head++], u = i % W;
-    for (const j of [u > 0 ? i - 1 : -1, u < W - 1 ? i + 1 : -1, i - W, i + W]) {
-      if (j < 0 || j >= W * H || labels[j] >= 0 || !passable(j)) continue;
+    const i = queue[head++];
+    for (const j of neighbours(i, i % W)) {
+      if (j < 0 || j >= W * H || labels[j] >= 0) continue;
       labels[j] = labels[i];
       queue[tail++] = j;
     }
   }
+}
+// Distance (in tiles) from every tile to the nearest seed, via 4-neighbour BFS.
+function distanceFrom(seeds, passable) {
+  const dist = new Float32Array(W * H).fill(1e9), queue = new Int32Array(W * H);
+  let head = 0, tail = 0;
+  for (const i of seeds) { dist[i] = 0; queue[tail++] = i; }
+  while (head < tail) {
+    const i = queue[head++], d = dist[i] + 1;
+    for (const j of neighbours(i, i % W)) {
+      if (j < 0 || j >= W * H || dist[j] <= d || !passable(j)) continue;
+      dist[j] = d; queue[tail++] = j;
+    }
+  }
+  return dist;
 }
 
 // Per-tile realm index (-1 for open sea), built once from the rings.
@@ -75,8 +101,20 @@ export function buildRealmMap(terrain) {
   // Land the rings missed takes the realm of the nearest assigned tile.
   const reach = Int8Array.from(map), seeds = [];
   for (let i = 0; i < W * H; i++) if (map[i] >= 0) seeds.push(i);
-  spread(reach, seeds, () => true);
+  spread(reach, seeds);
   for (let i = 0; i < W * H; i++) if (terrain.land[i] && map[i] < 0) map[i] = reach[i];
+  // Distance inside each realm to its edge (coast or another realm), and to the coast alone.
+  const edges = [], coast = [];
+  for (let i = 0; i < W * H; i++) {
+    if (!isLand(terrain, i)) continue;
+    for (const j of neighbours(i, i % W)) {
+      if (j < 0 || j >= W * H) continue;
+      const sea = !isLand(terrain, j);
+      if (sea || map[j] !== map[i]) { edges.push(i); if (sea) coast.push(i); break; }
+    }
+  }
+  edgeDist = distanceFrom(edges, j => isLand(terrain, j));
+  coastDist = distanceFrom(coast, () => true);
   realmMap = map;
   return map;
 }
@@ -87,48 +125,41 @@ export function realmIndexAt(u, v) {
 }
 
 const smooth = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+const blend = (a, b, t) => a.map((x, k) => x + (b[k] - x) * t);
 
-// Old-map treatment for everything outside `current`: muted grey land, dark
-// slate sea, darker waterways, a rose frontier wash and inked borders.
+// Old political-map treatment for the whole atlas: grey parchment land with
+// relief, dark rivers and a slate sea; every realm carries a soft coloured wash
+// along its edges, inked black where realms meet. The current realm is yellow.
 export function makeRealmOverlay(terrain, current) {
   const map = buildRealmMap(terrain), N = W * H;
-  const dist = new Float32Array(N).fill(1e9);
-  const queue = new Int32Array(N);
-  let head = 0, tail = 0;
-  for (let i = 0; i < N; i++) if (map[i] === current) { dist[i] = 0; queue[tail++] = i; }
-  while (head < tail) {
-    const i = queue[head++], u = i % W, d = dist[i] + 1;
-    for (const j of [u > 0 ? i - 1 : -1, u < W - 1 ? i + 1 : -1, i - W, i + W]) {
-      if (j < 0 || j >= N || dist[j] <= d) continue;
-      dist[j] = d; queue[tail++] = j;
-    }
-  }
   const canvas = document.createElement("canvas");
   canvas.width = W; canvas.height = H;
   const context = canvas.getContext("2d");
   const image = context.createImageData(W, H), px = image.data;
   for (let i = 0; i < N; i++) {
-    const land = terrain.land[i] && !terrain.estuary[i], u = i % W, r = map[i], o = i * 4;
-    const right = u < W - 1 ? i + 1 : i, down = i + W < N ? i + W : i;
-    const edge = land && ((terrain.land[right] && map[right] !== r) || (terrain.land[down] && map[down] !== r));
-    if (edge) {
-      const mine = r === current || map[right] === current || map[down] === current;
-      px[o] = 28; px[o + 1] = 26; px[o + 2] = 28; px[o + 3] = mine ? 255 : 150;
-      continue;
-    }
-    if (land && r === current) continue;
-    let rgb, alpha;
-    if (land) {
-      const g = 150 + Math.max(-40, Math.min(40, (terrain.hillshade[i] ?? 0) * 75));
-      rgb = terrain.channel[i] ? [74, 76, 82] : [g, g - 1, g + 2];
-      const wash = smooth(1 - dist[i] / 80) * .62;
-      rgb = rgb.map((value, k) => value + ([226, 165, 156][k] - value) * wash);
-      alpha = 255;
+    const u = i % W, v = (i / W) | 0, o = i * 4, r = map[i];
+    let rgb;
+    if (!isLand(terrain, i)) {
+      // Slate sea, a touch lighter just off the coast.
+      rgb = blend(SEA, [104, 106, 114], smooth(1 - coastDist[i] / 6) * .5);
     } else {
-      rgb = [86, 88, 95];
-      alpha = smooth((dist[i] - 10) / 45) * 255;
+      const right = u < W - 1 ? i + 1 : i, down = i + W < N ? i + W : i, left = u > 0 ? i - 1 : i, upi = i - W >= 0 ? i - W : i;
+      const frontier = [right, down, left, upi].some(j => isLand(terrain, j) && map[j] !== r);
+      const mine = r === current || [right, down, left, upi].some(j => isLand(terrain, j) && map[j] === current);
+      if (frontier) {
+        rgb = INK;
+      } else {
+        const shade = (terrain.hillshade[i] ?? 0) * 70;
+        const grain = (hash(u, v, 913) - .5) * 14 + (hash(u >> 2, v >> 2, 914) - .5) * 10;
+        rgb = LAND.map(x => x + shade + grain);
+        if (terrain.channel[i]) rgb = blend(rgb, RIVER, .85);
+        const tint = r === current ? CURRENT : WASH[r % WASH.length];
+        rgb = blend(rgb, tint, smooth(1 - edgeDist[i] / GLOW) * (r === current ? .7 : .55));
+        // A thin dark rim along the coast keeps the shoreline legible.
+        if (coastDist[i] < 1) rgb = blend(rgb, INK, mine ? .55 : .35);
+      }
     }
-    px[o] = rgb[0]; px[o + 1] = rgb[1]; px[o + 2] = rgb[2]; px[o + 3] = alpha;
+    px[o] = rgb[0]; px[o + 1] = rgb[1]; px[o + 2] = rgb[2]; px[o + 3] = 255;
   }
   context.putImageData(image, 0, 0);
   return canvas;
