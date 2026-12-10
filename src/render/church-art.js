@@ -9,6 +9,7 @@ function polygon(c,points,color){c.beginPath();points.forEach((p,i)=>i?c.lineTo(
 function line(c,a,b,color,width){c.beginPath();c.moveTo(...a);c.lineTo(...b);c.strokeStyle=color;c.lineWidth=width;c.stroke();}
 function oval(c,[x,y],rx,ry,color){c.beginPath();c.ellipse(x,y,rx,ry,0,0,Math.PI*2);c.fillStyle=color;c.fill();}
 const fronts=[1,2];
+const ENTRY_HEIGHT=6.2;
 
 function opening(c,p,t,w,z,h,kind,stone,light,lod){
   const arch=(width,base,height)=>[[t-width,base],[t+width,base],[t+width,base+height*.66],[t+width*.62,base+height*.88],[t,base+height],[t-width*.62,base+height*.88],[t-width,base+height*.66]].map(([u,v])=>p(u,v));
@@ -25,6 +26,36 @@ function opening(c,p,t,w,z,h,kind,stone,light,lod){
     if(lod===0)line(c,p(t-w*.7,z+h*.43),p(t+w*.7,z+h*.43),'#9a8d75',.18);
   }
   if(kind!=='door')line(c,p(t-w*1.32,z-.10),p(t+w*1.32,z-.10),shade(stone?'#b4a58c':'#89684b',light),.28);
+}
+
+function wallIvy(c,p,h,openings,seed,frozen,light,lod){
+  const rect=(l,r,b,t)=>{c.moveTo(...p(l,b));c.lineTo(...p(r,b));c.lineTo(...p(r,t));c.lineTo(...p(l,t));c.closePath();};
+  c.save();
+  c.beginPath();rect(.015,.985,0,h);c.clip();
+  // Intersect one exclusion mask per opening so overlapping clearances never cancel out.
+  for(const [t,w,z,height] of openings){
+    const margin=w*1.32+.025;
+    c.beginPath();rect(-1,2,-1,h+1);rect(t-margin,t+margin,Math.max(-.8,z-.36),z+height+.65);c.clip('evenodd');
+  }
+  const stem=hash(seed,0,91)<.5?.14:.86;
+  const height=Math.min(h-.55,3.8+hash(seed,1,91)*h*.55);
+  const phase=hash(seed,2,91)*Math.PI*2;
+  const at=t=>p(stem+Math.sin(phase+t*7)*.055+t*(.5-stem)*.12,.28+height*t);
+  const n=lod===0?18:lod===1?11:7;
+  const foliage=frozen?['#465c46','#667a58','#87977a']:['#324b32','#4b663c','#6c844d'];
+  let previous=p(stem,.04);
+  for(let i=0;i<n;i++){
+    const t=i/(n-1),q=at(t);
+    line(c,previous,q,shade(foliage[0],light),.36);
+    oval(c,q,(.42+hash(seed,i,92)*.26)*(1-t*.32),.34,shade(foliage[0],light));
+    for(let j=0;j<(lod===0?5:3);j++){
+      const k=i*5+j,a=hash(seed,k,93)*Math.PI*2,r=hash(seed,k,94);
+      const leaf=[q[0]+Math.cos(a)*r*.69,q[1]+Math.sin(a)*r*.42];
+      oval(c,leaf,(.16+r*.15)*(1-t*.24),.12+r*.08,shade(foliage[1+(j%2)],light));
+    }
+    previous=q;
+  }
+  c.restore();
 }
 
 function roofFace(c,a,b,d,e,color,frozen,lod,seed){
@@ -120,16 +151,20 @@ export function makeChurchSurface(building,frozen,lod=0,seed=0){
         }else{
           for(let z=1.1;z<h;z+=lod===2?1.35:.72){line(c,p(0,z),p(1,z),'#503923a0',.22);if(lod===0)line(c,p(.04,z+.19),p(.96,z+.19),'#c5a07966',.15);}
           for(const t of [.045,.955])line(c,p(t,.65),p(t,h+(gable?rise*.09:0)),shade('#5e442f',light),.54);
-          for(const [a,b] of [[.07,.23],[.77,.93]])line(c,p(a,1),p(b,h*.84),shade('#654832',light),.40);
           if(gable)line(c,p(.5,h),p(.5,h+rise),shade('#634731',light),.40);
         }
+        const openings=[];
         if(tower){
           panel(0,1,h-.52,h,shade(stone?'#c1b196':'#674a35',light));
-          for(const t of [.32,.68])opening(c,p,t,.09,h-4.1,2.9,'bell',stone,light,lod);
-          if(i===0){opening(c,p,.5,.21,0,4.35,'door',stone,light,lod);line(c,p(.24,.07),p(.76,.07),'#a7977c',.35);}
+          for(const t of [.32,.68])openings.push([t,.09,h-4.1,2.9,'bell']);
+          if(i===0)openings.push([.5,.21,0,ENTRY_HEIGHT,'door']);
         }else if(i===1||i===3){
-          for(const t of kind==='nave'?[.29,.71]:[.5])opening(c,p,t,kind==='nave'?.09:.14,2.4,3.2,'window',stone,light,lod);
-        }else if(kind==='chancel'&&i===2)opening(c,p,.5,.15,2.15,3.45,'window',stone,light,lod);
+          for(const t of kind==='nave'?[.29,.71]:[.5])openings.push([t,kind==='nave'?.09:.14,2.4,3.2,'window']);
+        }else if(kind==='chancel'&&i===2)openings.push([.5,.15,2.15,3.45,'window']);
+        const ivySeed=seed+({tower:101,nave:211,chancel:307}[kind])+i*17;
+        if(hash(ivySeed,0,90)<.57)wallIvy(c,p,h,openings,ivySeed,frozen,light,lod);
+        for(const [t,w,z,height,style] of openings)opening(c,p,t,w,z,height,style,stone,light,lod);
+        if(tower&&i===0)line(c,p(.24,.07),p(.76,.07),'#a7977c',.35);
       }
       if(tower){
         const rim=e.map(p=>mix(mix(e[0],e[2],.5),p,1.08)),peak=lift(point(.5,(a+b)/2),h+rise);
