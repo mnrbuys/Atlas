@@ -7,6 +7,7 @@ const YEAR_DAYS = DAYS_PER_MONTH * MONTHS_PER_YEAR;
 const MIN_SIDE = 2 * PLACEMENT_CELL_SIZE;
 const MAX_SIDE = 10;
 const WOODLAND = new Set([Biome.OAK_WOODLAND, Biome.BEECH_WOODLAND, Biome.ROYAL_FOREST]);
+const PASTURE_TYPES = Object.freeze({"cow-pasture":"Cattle pasture", "horse-pasture":"Horse pasture", "sheep-pasture":"Sheep pasture"});
 
 export const fields = [];
 export const CROPS = Object.freeze({
@@ -72,19 +73,19 @@ export class FieldManager extends EventTarget {
     const {u0, v0, u1, v1} = rect;
     if (![u0,v0,u1,v1].every(value => Number.isInteger(value * PLACEMENT_CELLS_PER_TILE))
       || u0 < 0 || v0 < 0 || u1 > MAP_WIDTH || v1 > MAP_HEIGHT) {
-      return "The field must use the placement grid inside the map.";
+      return "The plot must use the placement grid inside the map.";
     }
     if (u1-u0 < MIN_SIDE || v1-v0 < MIN_SIDE || u1-u0 > MAX_SIDE || v1-v0 > MAX_SIDE) {
       return "Use at least 2 × 2 cells and at most 10 map tiles per side.";
     }
     if (this.#buildingOverlap(rect)) return "That area overlaps a building.";
-    if (this.fields.some(field => intersects(rect, field))) return "That area overlaps a designated field.";
+    if (this.fields.some(field => intersects(rect, field))) return "That area overlaps a designated field or pasture.";
     for (let v = v0; v < v1; v += PLACEMENT_CELL_SIZE) {
       for (let u = u0; u < u1; u += PLACEMENT_CELL_SIZE) {
         const index = this.terrain.index(Math.floor(u),Math.floor(v));
         if (!this.terrain.land[index] || this.terrain.estuary[index]
           || (!this.#occupiedCell && this.terrain.channel[index])) {
-          return "Fields need dry land.";
+          return "Fields and pastures need dry land.";
         }
         if (WOODLAND.has(this.terrain.biome[index])) return "Choose open ground outside dense woodland.";
         if (!this.#occupiedCell) continue;
@@ -97,11 +98,13 @@ export class FieldManager extends EventTarget {
     return "";
   }
 
-  create(rect) {
+  create(rect, pastureType = null) {
+    if (pastureType !== null && !Object.hasOwn(PASTURE_TYPES,pastureType)) return null;
     if (this.validate(rect)) return null;
     while (this.fields.some(field => field.id === this.#nextId)) this.#nextId++;
     const id = this.#nextId++;
-    const field = {...rect, id, name: "Field #" + id, crop: "fallow", stage: "Plowed", fertility: 100};
+    const field = {...rect, id, name: (pastureType ? "Pasture #" : "Field #") + id,
+      crop: "fallow", stage: "Plowed", fertility: 100, ...(pastureType ? {pastureType} : {})};
     this.fields.push(field);
     this.dispatchEvent(new CustomEvent("footprintchange", {detail: field}));
     this.select(field);
@@ -120,7 +123,7 @@ export class FieldManager extends EventTarget {
 
   rename(field, name) {
     const trimmed = name.trim().slice(0,48);
-    field.name = trimmed || "Field #" + field.id;
+    field.name = trimmed || (field.pastureType ? "Pasture #" : "Field #") + field.id;
   }
 
   changeCrop(field, crop) {
@@ -180,7 +183,48 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
   let placing = false, pointer, start, hover, lastPosition;
   let flashUntil = 0, dirty = true, ratio = 1;
   let invalid = "", failure = "";
-  let preview;
+  let preview, pastureType = null;
+
+  const label = document.createElement("span");
+  label.textContent = "Pastures/Fields";
+  button.append(label);
+  button.style.width = "auto";
+  button.style.paddingInline = ".6rem";
+  button.style.whiteSpace = "nowrap";
+  button.setAttribute("aria-label",label.textContent);
+  button.title = label.textContent;
+  button.setAttribute("aria-haspopup","dialog");
+  button.setAttribute("aria-controls","assign-field");
+  const chooser = document.createElement("dialog");
+  chooser.id = "assign-field";
+  chooser.className = "build-paper";
+  chooser.setAttribute("aria-labelledby","assign-field-title");
+  const heading = document.createElement("h2");
+  heading.id = "assign-field-title";
+  heading.textContent = "Assign field";
+  const choices = document.createElement("div");
+  choices.className = "build-actions";
+  choices.style.flexWrap = "wrap";
+  chooser.append(heading,choices);
+  for (const [type,text] of [[null,"Field"],...Object.entries(PASTURE_TYPES)]) {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.textContent = text;
+    option.addEventListener("click", () => {
+      chooser.close();
+      pastureType = type;
+      manager.select(null);
+      focus();
+      setMode(true);
+    });
+    choices.append(option);
+  }
+  const dismiss = document.createElement("button");
+  dismiss.type = "button";
+  dismiss.textContent = "Cancel";
+  dismiss.addEventListener("click", () => chooser.close());
+  choices.append(dismiss);
+  document.body.append(chooser);
 
   function cellAt(x,y) {
     const [u,v] = unproject(...camera.worldAt(x,y));
@@ -216,9 +260,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
 
   button.addEventListener("click", () => {
     if (placing) return setMode(false);
-    manager.select(null);
-    focus();
-    setMode(true);
+    if (!chooser.open) chooser.showModal();
   });
   cancel.addEventListener("click", () => {
     setMode(false);
@@ -227,7 +269,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
   manager.addEventListener("selection", () => { dirty = true; });
 
   window.addEventListener("keydown", event => {
-    if (event.key !== "Escape") return;
+    if (event.key !== "Escape" || chooser.open) return;
     if (placing) {
       setMode(false);
       button.focus();
@@ -266,7 +308,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
     lastPosition = [event.clientX,event.clientY];
     hover = cellAt(...lastPosition);
     updatePreview();
-    const field = manager.create(preview);
+    const field = manager.create(preview,pastureType);
     if (field) setMode(false, field.name + " designated.");
     else {
       flashUntil = performance.now()+620;
@@ -304,7 +346,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
 
   return {
     get placing() { return placing; },
-    cancel() { if (placing) setMode(false); },
+    cancel() { if (chooser.open) chooser.close(); if (placing) setMode(false); },
     selectAt(x,y) {
       if (placing) return;
       const [u,v] = unproject(...camera.worldAt(x,y));
