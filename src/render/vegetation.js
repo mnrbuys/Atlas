@@ -84,15 +84,14 @@ export function castShadow(context, plant, detail) {
 }
 
 export function makeVegetationPainter(terrain, waterways, landUse, shoreline, roads, settlements) {
-  const stepX = 10;
-  const stepY = 7.5;
+  const stepX = 10, stepY = 7.5;
   function density(u, v) {
     const col = Math.floor(u), row = Math.floor(v), a = u - col, b = v - row;
     const cover = (x, y) => WOOD.has(terrain.biome[terrain.index(x, y)]) ? 1 : 0;
     return mix(mix(cover(col, row), cover(col + 1, row), a),
       mix(cover(col, row + 1), cover(col + 1, row + 1), a), b);
   }
-  return (context, [left, top, right, bottom], tier, moving, season, inField, deferFoliage) => {
+  return (context, [left, top, right, bottom], tier, moving, season, inField, deferFoliage, clearWoody) => {
     const plants = [], detail = tier === 2, coast = {};
     for (let j = Math.floor((top - 18) / stepY); j <= Math.ceil((bottom + 43) / stepY); j++) {
       for (let i = Math.floor((left - 29) / stepX); i <= Math.ceil((right + 25) / stepX); i++) {
@@ -109,13 +108,14 @@ export function makeVegetationPainter(terrain, waterways, landUse, shoreline, ro
         const biome = terrain.biome[index], marker = hash(i, j, 40), banks = waterways.distance(x, y);
         if (banks < 3) continue;
         const woodland = density(u - .5, v - .5);
-        const cluster = perlin(x / 54, y / 41, 18) * .44 + perlin(x / 155, y / 115, 51) * .41;
+        const cluster = perlin(x / 54, y / 41, 18) * .44 + perlin(x / 155, y / 118, 51) * .41;
         const riparian = banks < 20 && !WET.has(biome) ? .12 : 0;
         const chance = clamp(woodland * .83 + cluster + riparian
           + (ROCK.has(biome) ? -.39 : HEATH.has(biome) ? -.16 : .035), .007, .89);
         const variation = hash(i, j, 55), shrub = marker >= chance;
         const scrubChance = HEATH.has(biome) ? .25 : banks < 17 ? .17 : .11;
         if (!shrub || (!ROCK.has(biome) && marker < chance + scrubChance + Math.max(0, cluster) * .17)) {
+          if (clearWoody?.(u, v)) continue;
           const species = shrub ? shrubSpecies(biome, banks, variation) : treeSpecies(terrain, index, banks, woodland, variation);
           let size = shrub ? 7.1 + hash(i, j, 51) * 12 : (15 + hash(i, j, 51) * 20) * (woodland > .36 ? 1 : .78);
           if (species === "birch" || species === "pine") size *= 1.10;
@@ -136,7 +136,7 @@ export function makeVegetationPainter(terrain, waterways, landUse, shoreline, ro
             + (hash(i, j, 53) - .5) * .32 + perlin(x / 106, y / 76, 72) * .27, 0, .999);
           plants.push({x, y, size, species, variant: Math.floor(light * 17), shrub, season});
         } else if (marker > .55 && x > left - 9 && x < right + 9 && y > top - 9 && y < bottom + 9) {
-          const talus = perlin(x / 26, y / 18, 701) * .28 + perlin(x / 87, y / 118, 702) * .35;
+          const talus = perlin(x / 26, y / 18, 701) * .28 + perlin(x / 87, y / 58, 702) * .35;
           if (detail && ROCK.has(biome) && marker < .68 - talus) continue;
           context.globalAlpha = clamp(1 + terrain.hillshade[index] * .68, .46, 1);
           addScatter(context, x, y, biome, i, j, marker, banks, detail, moving);
