@@ -7,7 +7,11 @@ const YEAR_DAYS = DAYS_PER_MONTH * MONTHS_PER_YEAR;
 const MIN_SIDE = 2 * PLACEMENT_CELL_SIZE;
 const MAX_SIDE = 10;
 const WOODLAND = new Set([Biome.OAK_WOODLAND, Biome.BEECH_WOODLAND, Biome.ROYAL_FOREST]);
-const PASTURE_TYPES = Object.freeze({"cow-pasture":"Cattle pasture", "horse-pasture":"Horse pasture", "sheep-pasture":"Sheep pasture"});
+export const PASTURE_TYPES = Object.freeze({pasture:"Unassigned", "cow-pasture":"Cattle", "horse-pasture":"Horses", "sheep-pasture":"Sheep"});
+// Prototype balance: one animal per map tile (64 placement cells), minimum one.
+export function pastureCapacity({u0,v0,u1,v1}) {
+  return Math.max(1,Math.floor((u1-u0)*(v1-v0)));
+}
 
 export const fields = [];
 export const CROPS = Object.freeze({
@@ -126,14 +130,20 @@ export class FieldManager extends EventTarget {
     field.name = trimmed || (field.pastureType ? "Pasture #" : "Field #") + field.id;
   }
 
+  assignPasture(field, type) {
+    if (!this.fields.includes(field) || !field.pastureType || !Object.hasOwn(PASTURE_TYPES,type)) return false;
+    field.pastureType = type;
+    return true;
+  }
+
   changeCrop(field, crop) {
-    if (!Object.hasOwn(CROPS,crop) || field.crop === crop) return;
+    if (field.pastureType || !Object.hasOwn(CROPS,crop) || field.crop === crop) return;
     field.crop = crop;
     this.schedule(field, this.tick);
   }
 
   replow(field) {
-    this.schedule(field, Math.floor(this.tick) + 1);
+    if (!field.pastureType) this.schedule(field, Math.floor(this.tick) + 1);
   }
 
   schedule(field, earliestSowing) {
@@ -165,6 +175,7 @@ export class FieldManager extends EventTarget {
   advance(tick) {
     if (tick <= this.tick) return;
     for (const field of this.fields) {
+      if (field.pastureType) continue;
       const days = field.crop === "fallow" ? tick - this.tick
         : -Math.max(0, Math.min(tick, field.ripeAt) - Math.max(this.tick, field.sowAt));
       field.fertility = Math.max(0, Math.min(100, field.fertility + days * (field.crop === "fallow" ? .16 : .073)));
@@ -185,14 +196,8 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
   let invalid = "", failure = "";
   let preview, pastureType = null;
 
-  const label = document.createElement("span");
-  label.textContent = "Pastures/Fields";
-  button.append(label);
-  button.style.width = "auto";
-  button.style.paddingInline = ".6rem";
-  button.style.whiteSpace = "nowrap";
-  button.setAttribute("aria-label",label.textContent);
-  button.title = label.textContent;
+  button.setAttribute("aria-label","Pastures/Fields");
+  button.title = "Pastures/Fields";
   button.setAttribute("aria-haspopup","dialog");
   button.setAttribute("aria-controls","assign-field");
   const chooser = document.createElement("dialog");
@@ -206,7 +211,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
   choices.className = "build-actions";
   choices.style.flexWrap = "wrap";
   chooser.append(heading,choices);
-  for (const [type,text] of [[null,"Field"],...Object.entries(PASTURE_TYPES)]) {
+  for (const [type,text] of [[null,"Field"],["pasture","Pasture"]]) {
     const option = document.createElement("button");
     option.type = "button";
     option.textContent = text;
