@@ -2,24 +2,17 @@ import { hash } from '../math.js';
 import { PLACEMENT_CELL_SIZE as CELL, project } from '../world/grid.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 
-export const isPasture = type => ['cow-pasture','horse-pasture','sheep-pasture'].includes(type);
+export const isPasture = type => ['pasture','cow-pasture','horse-pasture','sheep-pasture'].includes(type);
 export let pastureRoadRevision = 0;
 let roadOccupies = () => false;
-export function setPastureRoadProbe(probe) {
-  roadOccupies = probe;
-  pastureRoadRevision++;
-}
+export function setPastureRoadProbe(probe) { roadOccupies = probe; pastureRoadRevision++; }
 export function pastureRoadsChanged() { pastureRoadRevision++; }
 
-// A road-facing segment is a continuous run of adjacent road cells on one edge.
-// Rank by run length, then edge and position, so the three-gate cap is stable.
 export function pastureGates({u0,v0,u1,v1,id=0}, occupied=roadOccupies) {
   const width=Math.round((u1-u0)/CELL), height=Math.round((v1-v0)/CELL);
   const edges=[
-    [width,i=>[u0+i*CELL,v0-CELL]],
-    [height,i=>[u1,v0+i*CELL]],
-    [width,i=>[u1-(i+1)*CELL,v1]],
-    [height,i=>[u0-CELL,v1-(i+1)*CELL]],
+    [width,i=>[u0+i*CELL,v0-CELL]], [height,i=>[u1,v0+i*CELL]],
+    [width,i=>[u1-(i+1)*CELL,v1]], [height,i=>[u0-CELL,v1-(i+1)*CELL]],
   ];
   const runs=[];
   for(const [edge,[count,cell]] of edges.entries()) {
@@ -38,9 +31,6 @@ export function pastureGates({u0,v0,u1,v1,id=0}, occupied=roadOccupies) {
 
 const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
 const up=([x,y],z)=>[x,y-z];
-function polygon(c,points,color) {
-  c.beginPath();points.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));c.closePath();c.fillStyle=color;c.fill();
-}
 function stroke(c,a,b,color,width) {
   c.beginPath();c.moveTo(...a);c.lineTo(...b);c.strokeStyle=color;c.lineWidth=width;c.stroke();
 }
@@ -62,35 +52,26 @@ function hedge(c,a,b,frozen,lod,seed) {
   if(length<.01)return;
   c.lineCap='butt';
   stroke(c,up(a,1.05),up(b,1.05),frozen?'#56604d':'#3e5132',2.55);
-  const n=Math.max(1,Math.ceil(length/(lod===0?1.12:2.4)));
-  for(let i=0;i<n;i++) {
-    const p=mix(a,b,(i+.5)/n),r=hash(seed,i,431),s=hash(seed,i,432);
-    oval(c,up(p,1.3+r*.85),.76+r*.47,.82+s*.4,frozen?'#788171':r>.48?'#64764a':'#536840');
-    if(lod===0)oval(c,up(p,2+r*.6),.42+s*.38,.41,frozen?'#b0b8aa':s>.45?'#849357':'#71834e');
+  const n=Math.max(1,Math.ceil(length/(lod===0?.85:2.4)));
+  const clumps=Array.from({length:n},(_,i)=>({i,p:mix(a,b,(i+.5)/n)})).sort((a,b)=>a.p[1]-b.p[1]);
+  for(const {i,p} of clumps) {
+    const r=hash(seed,i,431),s=hash(seed,i,432);
+    oval(c,up(p,1.25+r*.9),.67+r*.45,.73+s*.47,frozen?'#788171':r>.48?'#64764a':'#536840');
+    if(lod!==0)continue;
+    stroke(c,up(p,.2),[p[0]+(s-.5)*.8,p[1]-1.4],'#494331',.19);
+    for(let j=0;j<7;j++) {
+      const x=hash(seed,i*7+j,433),y=hash(seed,i*7+j,434);
+      const q=[p[0]+(x-.5)*1.25,p[1]-.85-r*.7-y*1.35];
+      oval(c,q,.19+x*.24,.13+y*.19,frozen?(y>.55?'#b0b8aa':'#899481'):(y>.65?'#95a366':y>.28?'#75884f':'#465d37'));
+    }
   }
 }
-function animal(c,p,type,i) {
-  const sheep=type==='sheep-pasture', horse=type==='horse-pasture';
-  const direction=i%2?1:-1, color=sheep?'#d8ceb3':horse?'#8a6142':i%2?'#a49379':'#81624c';
-  const [x,y]=p, width=sheep?1.5:2.05, height=horse?2.45:sheep?1.5:1.9;
-  oval(c,[x+.45,y+.23],width+.35,.63,'#2d35224a');
-  for(const dx of [-.65,.65])stroke(c,[x+dx*width,y],[x+dx*width,y-height],'#483b2d',.48);
-  oval(c,[x,y-height],width,sheep?.94:.8,color);
-  oval(c,[x+direction*(width+.17),y-height-(horse?.73:.12)],.56,.53,sheep?'#746956':color);
-  if(horse)stroke(c,[x+direction*1.1,y-height],[x+direction*1.7,y-height-.77],color,.8);
-}
 export function makePastureSurface(building,frozen,lod,gates) {
-  const {u1,v1,type}=building;
+  const {u1,v1}=building;
   const corners=[project(0,0),project(u1,0),project(u1,v1),project(0,v1)];
   const surface=structureSurface(buildingBounds(building),c=>{
-    polygon(c,corners,frozen?'#929b86':'#63774b');
-    c.save();c.beginPath();corners.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));c.closePath();c.clip();
-    if(lod<2)for(let i=0;i<(lod===0?110:36);i++) {
-      const p=project(u1*hash(i,0,449),v1*hash(i,1,449));
-      oval(c,p,.7+hash(i,2,449)*1.6,.33+hash(i,3,449)*.44,frozen?'#c3c6b745':i%2?'#8a985450':'#435c3a50');
-    }
-    c.restore();
-    function edge(i) {
+    // Leave the entire interior transparent: the original terrain is the floor.
+    for(const i of [0,3,1,2]) {
       const a=corners[i],b=corners[(i+1)&3],length=Math.hypot(b[0]-a[0],b[1]-a[1]);
       const openings=gates.filter(g=>g.edge===i).sort((a,b)=>a.t-b.t);
       let from=0;
@@ -104,12 +85,6 @@ export function makePastureSurface(building,frozen,lod,gates) {
       }
       hedge(c,mix(a,b,from),b,frozen,lod,i*23+19);
     }
-    edge(0);edge(3);
-    if(lod<2) {
-      const animals=Array.from({length:5},(_,i)=>({i,p:project(u1*(.19+.62*hash(i,1,447)),v1*(.19+.62*hash(i,2,447)))}));
-      animals.sort((a,b)=>a.p[1]-b.p[1]).forEach(({i,p})=>animal(c,p,type,i));
-    }
-    edge(1);edge(2);
-  },[4,2,1][lod]??1);
+  },[3.2,.91,.55][lod]??.55);
   return {...surface,effects:{}};
 }
