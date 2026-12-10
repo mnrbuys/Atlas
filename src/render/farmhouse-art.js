@@ -36,20 +36,49 @@ function prop(c,[x,y],kind,seed,frozen){
   }
 }
 
+const HOUSE_SIDE=.72;
+function storage(c,point,turn,frozen,lod){
+  const g=[point(HOUSE_SIDE,.37),point(.96,.37),point(.96,.65),point(HOUSE_SIDE,.65)];
+  const e=g.map((p,i)=>up(p,i===0||i===3?5.0:3.55));
+  for(const i of [0,1,2]){
+    const face=(i+turn)&3;
+    if(face!==1&&face!==2)continue;
+    const j=i+1,lit=face===2;
+    poly(c,[g[i],g[j],e[j],e[i]],lit?'#886847':'#634c36');
+    if(lod<2)for(const t of [.12,.27,.42,.57,.72,.87]){
+      line(c,mix(g[i],g[j],t),mix(e[i],e[j],t),lit?'#654a34':'#493726',.28);
+    }
+    if(i===1){
+      const a=mix(g[i],g[j],.24),b=mix(g[i],g[j],.76);
+      poly(c,[a,b,up(b,2.9),up(a,2.9)],'#513b2a');
+      line(c,up(a,.4),up(b,2.55),'#a07c52',.36);
+      if(lod===0)oval(c,up(mix(a,b,.8),1.45),.15,.12,'#bda47d');
+    }
+  }
+  const roof=[up(point(HOUSE_SIDE-.015,.35),5.35),up(point(.98,.35),3.8),up(point(.98,.67),3.8),up(point(HOUSE_SIDE-.015,.67),5.35)];
+  poly(c,roof,frozen?'#c5cecc':'#76654a');
+  line(c,roof[1],roof[2],frozen?'#9ca8a3':'#4e402f',.68);
+  if(lod<2&&!frozen)for(const t of [.18,.36,.55,.73,.89]){
+    line(c,mix(roof[0],roof[3],t),mix(roof[1],roof[2],t),'#a28b64',.24);
+  }
+}
+
 export function makeFarmhouseSurface(building,frozen,lod=0,seed=0){
   const {u1,v1,rotation=0}=building,turn=rotation&3;
   const point=(s,t)=>{const [u,v]=[[s,t],[1-t,s],[1-s,1-t],[t,1-s]][turn];return project(u*u1*2,v*v1*2);};
   const surface=structureSurface(buildingBounds(building),c=>{
     c.scale(.5,.5);
-    const center=point(.5,.5),door=point(.5,.2),yard=point(.5,.04);
+    const center=point(.5,.5),door=point(.42,.2),yard=point(.42,.04);
     if(!frozen)oval(c,[center[0]+4,center[1]+3],Math.abs(project(u1+v1,0)[0])*.65,5,'#24302342');
     for(const t of [0,.33,.66,1])oval(c,mix(door,yard,t),3.1-t*.65,1.3,'#76563965');
-    const slots=[[.16,.11],[.84,.11],[.95,.49],[.68,.94],[.06,.59]];
+    const slots=[[.16,.11],[.76,.11],[.91,.79],[.68,.94],[.06,.59]];
     const offset=Math.floor(hash(seed,0,93)*5);
     const items=slots.map(([s,t],i)=>({p:point(s,t),kind:(i+offset)%5%4,i})).filter(({i})=>hash(seed,i,94)<.78);
     const drawProps=back=>{if(lod===2)return;items.filter(({p})=>(p[1]<center[1])===back).sort((a,b)=>a.p[1]-b.p[1]).forEach(({p,kind,i})=>prop(c,p,kind,seed+i,frozen));};
     drawProps(true);
-    const g=[point(.12,.2),point(.88,.2),point(.88,.82),point(.12,.82)];
+    const storeInFront=turn===0||turn===1;
+    if(!storeInFront)storage(c,point,turn,frozen,lod);
+    const g=[point(.12,.2),point(HOUSE_SIDE,.2),point(HOUSE_SIDE,.82),point(.12,.82)];
     const wallHeight=15,gableRise=9;
     const e=g.map(p=>up(p,wallHeight)),r=[up(mix(e[0],e[3],.5),gableRise),up(mix(e[1],e[2],.5),gableRise)];
     for(let i=0;i<4;i++){
@@ -59,8 +88,6 @@ export function makeFarmhouseSurface(building,frozen,lod=0,seed=0){
       poly(c,[e[i],e[j],b,a],lit?'#b3a184':'#8d7c65');
       poly(c,[p(0,2.4),p(1,2.4),b,a],lit?'#827a69':'#645d50');
       if(gable)poly(c,[e[i],e[j],r[i===1?1:0]],lit?'#ad9b7c':'#88765c');
-      // Set openings inside the bays, not on the studs. On gable ends the
-      // studs run continuously up to the sloping roofline.
       for(const t of gable?[.03,.33,.5,.67,.97]:[.03,.33,.67,.97]){
         const top=wallHeight+(gable?2*gableRise*Math.min(t,1-t):0);
         line(c,p(t,2.4),p(t,top),'#5f4935',.82);
@@ -99,6 +126,7 @@ export function makeFarmhouseSurface(building,frozen,lod=0,seed=0){
       }
     }
     line(c,r[0],r[1],frozen?'#edf0f0':'#b29a63',1.15);
+    if(storeInFront)storage(c,point,turn,frozen,lod);
     drawProps(false);
   },[4,2,1][lod]??1);
   return {...surface,effects:{}};
