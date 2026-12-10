@@ -11,7 +11,6 @@ import { makeWindmillSurface, paintSails } from "../render/windmill-art.js";
 import { makeBakerySurface } from "../render/bakery-art.js";
 import { makeMalthouseSurface, makeBrewhouseSurface } from "../render/brewing-art.js";
 import { addBuildingGreenery } from "../render/building-greenery.js";
-import { weatherSurface } from "../render/weathering.js";
 import { isPasture, makePastureSurface, pastureGates, pastureRoadRevision } from "../render/pasture-art.js";
 const intersects=([l,t,r,b],[left,top,right,bottom])=>r>=left&&l<=right&&b>=top&&t<=bottom;
 const siteSeed=({u0,v0})=>Math.imul(Math.round(u0/PLACEMENT_CELL_SIZE),73856093)^Math.imul(Math.round(v0/PLACEMENT_CELL_SIZE),19349663);
@@ -75,11 +74,10 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
     const greenery=isPasture(type)?null:plantingSeed(site);
     const appearanceSeed=hovel?(site.appearanceSeed??hovelAppearance(site.id??0)):undefined;
     const local={type,rotation,waterEdge,u0:0,v0:0,u1:u1-u0,v1:v1-v0,appearanceSeed};
-    const variant=hovel?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/${appearanceSeed.wallStyle??'legacy'}`:seed??plan?.key??'';
+    const variant=hovel?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/v2`:seed??plan?.key??'';
     const paint=hovel?makeHovelSurface:church?makeChurchSurface:painters[type]??(plan?makePastureSurface:makeBuildingSurface);
     return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant,greenery,previewSensitive(type)&&previewing].join('/'),()=>{
-      let surface=paintPlacedBuilding(paint,local,frozen,lod,seed??plan?.gates,previewing);
-      if(hovel)surface=weatherSurface(surface,local,appearanceSeed.seed,lod);
+      const surface=paintPlacedBuilding(paint,local,frozen,lod,seed??plan?.gates,previewing);
       return greenery===null?surface:addBuildingGreenery(surface,local,greenery,frozen,lod);
     });
   }

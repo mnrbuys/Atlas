@@ -12,7 +12,7 @@ const originalCells = Object.freeze({
 export const isChurch = type => type === 'timber-church' || type === 'stone-church';
 
 // Painters that already draw their own shadow in snow as well as in summer.
-const OWN_SNOW_SHADOW=new Set(['farmhouse','granary','water-mill','bakery','malthouse','brew-house']);
+const OWN_SNOW_SHADOW=new Set(['farmhouse','granary','water-mill','windmill','bakery','malthouse','brew-house']);
 const FLAT=new Set(['pasture','cow-pasture','sheep-pasture','horse-pasture','fish-pond']);
 
 export function buildingArtScale({type,u0,v0,u1,v1}) {
@@ -29,10 +29,10 @@ export function placedArtBounds(building) {
   return bounds.map((n,i)=>n+(i<2?-extra:extra));
 }
 
-// Hovels, churches and generic buildings skip their shadow in the snow
-// texture, which fully covers the summer texture in deep winter.
+// Churches and generic buildings skip their shadow in the snow texture,
+// which fully covers the summer texture in deep winter.
 function snowShadow(surface,{type,u1,v1}) {
-  if(OWN_SNOW_SHADOW.has(type)||FLAT.has(type))return surface;
+  if(OWN_SNOW_SHADOW.has(type)||type.startsWith('hovel-')||FLAT.has(type))return surface;
   const ground=[[.15,.15],[.85,.15],[.85,.85],[.15,.85]].map(([a,b])=>project(a*u1,b*v1));
   return addShadowBeneath(surface,ground,isChurch(type)?7:6.5);
 }
