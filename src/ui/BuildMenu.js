@@ -65,7 +65,8 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
     list.setAttribute("aria-labelledby", "build-tab-" + id);
     list.replaceChildren();
     for (const entry of Object.values(BUILDINGS)) {
-      if (entry.category !== id) continue;
+      // Pastures are designated with the field tool; keep legacy types readable.
+      if (entry.category !== id || entry.appearance === "pasture") continue;
       const item = document.createElement("button");
       item.type = "button";
       item.className = "build-item";
