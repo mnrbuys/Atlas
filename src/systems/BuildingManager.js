@@ -22,13 +22,13 @@ const catalog = [
   ["timber-church","Timber Church","civic",5,7,"church","Worship"],
   ["stone-church","Stone Church","civic",5,7,"church","Worship"],
   ["farmhouse","Farmhouse","food",5,6,"cottage","Agriculture"],
-  ["granary","Granary","food",5,5,"barn","Storage"],
+  ["granary","Granary","food",4,4,"barn","Storage"],
   ["water-mill","Water Mill","food",4,4,"mill","Mid Production","water",{"Wheat Grain":2},{Flour:2}],
   ["windmill","Windmill","food",4,4,"mill","Mid Production",null,{"Wheat Grain":2},{Flour:2}],
   ["bakery","Bakery","food",5,5,"workshop","Food Production",null,{Flour:2,Firewood:1},{Bread:3}],
   ["malthouse","Malthouse","food",4,6,"workshop","Mid Production",null,{Barley:2},{Malt:2}],
   ["brew-house","Brew House","food",5,6,"workshop","Food Production",null,{Malt:2},{Ale:2}],
-  ["barn","Barn","livestock",12,8,"barn","Storage"],
+  ["barn","Barn","livestock",4,6,"barn","Storage"],
   ["cow-pasture","Cow Pasture","livestock",12,8,"pasture","Husbandry",null,{Fodder:1},{"Raw Milk":2}],
   ["sheep-pasture","Sheep Pasture","livestock",12,8,"pasture","Husbandry",null,{Fodder:1},{Wool:2}],
   ["horse-pasture","Horse Pasture","livestock",12,8,"pasture","Husbandry"],
@@ -69,6 +69,8 @@ export function nearestFarmhouse({u0,v0,u1,v1}) {
   }
   return nearest;
 }
+// Same site seed the renderer uses for the placement preview.
+const siteSeed=({u0,v0})=>Math.imul(Math.round(u0/PLACEMENT_CELL_SIZE),73856093)^Math.imul(Math.round(v0/PLACEMENT_CELL_SIZE),19349663);
 const WOODLAND=new Set([Biome.OAK_WOODLAND,Biome.BEECH_WOODLAND,Biome.ROYAL_FOREST]);
 const ROCK=new Set([Biome.MOUNTAIN,Biome.CRAG,Biome.LIMESTONE_PAVEMENT]);
 const intersects=(a,b)=>a.u0<b.u1&&a.u1>b.u0&&a.v0<b.v1&&a.v1>b.v0;
@@ -162,7 +164,7 @@ export class BuildingManager extends EventTarget {
     while(this.buildings.some(b=>b.id===this.#nextId))this.#nextId++;
     const id=this.#nextId++;
     const building={...rect,id,type,rotation,waterEdge,terrainStatus:status,
-      ...(BUILDINGS[type].architecture==="hovel"?{appearanceSeed:hovelAppearance(id)}:{}),
+      ...(BUILDINGS[type].architecture==="hovel"?{appearanceSeed:hovelAppearance(siteSeed(rect))}:{}),
       inventory:{input:{},output:{}},progress:0};
     this.buildings.push(building);this.dispatchEvent(new CustomEvent("footprintchange",{detail:building}));this.select(building);return building;
   }

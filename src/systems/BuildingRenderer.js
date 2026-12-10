@@ -6,6 +6,7 @@ import { makeHovelSurface, hovelAppearance } from "../render/hovel-art.js";
 import { makeChurchSurface } from "../render/church-art.js";
 import { makeFarmhouseSurface } from "../render/farmhouse-art.js";
 import { makeGranarySurface } from "../render/granary-art.js";
+import { makeBarnSurface } from "../render/barn-art.js";
 import { makeWatermillSurface, paintMillWheel } from "../render/watermill-art.js";
 import { makeWindmillSurface, paintSails } from "../render/windmill-art.js";
 import { makeBakerySurface } from "../render/bakery-art.js";
@@ -13,10 +14,10 @@ import { makeMalthouseSurface, makeBrewhouseSurface } from "../render/brewing-ar
 import { addBuildingGreenery } from "../render/building-greenery.js";
 import { isPasture, makePastureSurface, pastureGates, pastureRoadRevision } from "../render/pasture-art.js";
 const intersects=([l,t,r,b],[left,top,right,bottom])=>r>=left&&l<=right&&b>=top&&t<=bottom;
-const siteSeed=({u0,v0})=>Math.imul(Math.round(u0/PLACEMENT_CELL_SIZE),73856093)^Math.imul(Math.round(v0/PLACEMENT_CELL_SIZE),19349663);
-const seeded=type=>['farmhouse','granary','water-mill','windmill','bakery','malthouse','brew-house'].includes(type)||isChurch(type);
+export const siteSeed=({u0,v0})=>Math.imul(Math.round(u0/PLACEMENT_CELL_SIZE),73856093)^Math.imul(Math.round(v0/PLACEMENT_CELL_SIZE),19349663);
+const seeded=type=>['farmhouse','granary','barn','water-mill','windmill','bakery','malthouse','brew-house'].includes(type)||isChurch(type);
 const plantingSeed=site=>{const seed=siteSeed(site);return (seed^(seed>>>16))&31;};
-const painters={farmhouse:makeFarmhouseSurface,granary:makeGranarySurface,'water-mill':makeWatermillSurface,windmill:makeWindmillSurface,bakery:makeBakerySurface,malthouse:makeMalthouseSurface,'brew-house':makeBrewhouseSurface};
+const painters={farmhouse:makeFarmhouseSurface,granary:makeGranarySurface,barn:makeBarnSurface,'water-mill':makeWatermillSurface,windmill:makeWindmillSurface,bakery:makeBakerySurface,malthouse:makeMalthouseSurface,'brew-house':makeBrewhouseSurface};
 const previewSensitive=type=>type==='water-mill'||type==='windmill';
 export function buildingLOD(zoom,previous=2){return 2-terrainDetailTier(zoom,2-previous);}
 function drawEffects({active,wheel,light,ink,effects,phase},seconds){
@@ -72,9 +73,11 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
     const church=isChurch(type);
     const seed=seeded(type)?siteSeed(site):undefined;
     const greenery=isPasture(type)?null:plantingSeed(site);
-    const appearanceSeed=hovel?(site.appearanceSeed??hovelAppearance(site.id??0)):undefined;
+    // The preview and the placed hovel share one site-based appearance, so
+    // what you see while rotating is exactly what gets built.
+    const appearanceSeed=hovel?(site.appearanceSeed??hovelAppearance(siteSeed(site))):undefined;
     const local={type,rotation,waterEdge,u0:0,v0:0,u1:u1-u0,v1:v1-v0,appearanceSeed};
-    const variant=hovel?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/v2`:seed??plan?.key??'';
+    const variant=hovel?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/v3`:seed??plan?.key??'';
     const paint=hovel?makeHovelSurface:church?makeChurchSurface:painters[type]??(plan?makePastureSurface:makeBuildingSurface);
     return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant,greenery,previewSensitive(type)&&previewing].join('/'),()=>{
       const surface=paintPlacedBuilding(paint,local,frozen,lod,seed??plan?.gates,previewing);
@@ -123,7 +126,7 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
       drawFootprint(selection,visible.has(manager.selected)?manager.selected:null,0xffd263,.15,2/camera.zoom);
       const frozen=snow>.60,rect=placement?.rect;
       const plan=rect&&isPasture(placement.type)?gatePlan(rect):undefined;
-      const key=rect?[placement.type,placement.rotation,placement.waterEdge,lod,frozen,plan?.key,seeded(placement.type)?siteSeed(rect):null,isPasture(placement.type)?null:plantingSeed(rect)].join('/'):'';
+      const key=rect?[placement.type,placement.rotation,placement.waterEdge,lod,frozen,plan?.key,siteSeed(rect),isPasture(placement.type)?null:plantingSeed(rect)].join('/'):'';
       if(ghostKey!==key){if(ghost)discard(ghost.sprite,ghost.asset);ghostKey=key;ghost=null;
         if(rect){const asset=buildingAsset({...rect,...placement},lod,frozen,plan,true);ghost={asset,sprite:add(asset,preview)};}}
       if(ghost){const [x,y]=project(rect.u0,rect.v0),{left,top}=ghost.asset.surface;

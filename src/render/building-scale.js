@@ -4,15 +4,15 @@ import { withBuildingTextureScale } from './building-texture-density.js';
 import { addShadowBeneath } from './building-shadow.js';
 
 // Keep the pre-upscale model size as the reference for fixed-size details.
-// Hovels and the farmhouse are not listed: their art fits the placed footprint
-// directly, so wall height, doors and windows match the other buildings.
+// Hovels, the farmhouse, granary and barn are not listed: their art fits the
+// placed footprint directly, so wall height, doors and windows match.
 const originalCells = Object.freeze({
-  granary: 16, bakery: 16, 'timber-church': 20, 'stone-church': 20,
+  bakery: 16, 'timber-church': 20, 'stone-church': 20,
 });
 export const isChurch = type => type === 'timber-church' || type === 'stone-church';
 
 // Painters that already draw their own shadow in snow as well as in summer.
-const OWN_SNOW_SHADOW=new Set(['farmhouse','granary','water-mill','windmill','bakery','malthouse','brew-house']);
+const OWN_SNOW_SHADOW=new Set(['farmhouse','granary','barn','water-mill','windmill','bakery','malthouse','brew-house']);
 const FLAT=new Set(['pasture','cow-pasture','sheep-pasture','horse-pasture','fish-pond']);
 
 export function buildingArtScale({type,u0,v0,u1,v1}) {

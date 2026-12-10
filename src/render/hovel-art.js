@@ -54,7 +54,9 @@ export function makeHovelSurface(building,frozen,lod=0){
   const sLen=turn&1?building.v1:building.u1,tLen=turn&1?building.u1:building.v1;
   const alongT=tLen>=sLen;
   const rect=[.15,.15,.85,.85],h=5+a.variant*.12,rise=4.4+a.wall*.18;
-  const longWalls=alongT?[1,3]:[0,2],front=longWalls[a.detail%2],rear=longWalls[1-a.detail%2];
+  // The door is fixed to one long wall in the building's own frame, so the
+  // rotation chosen while placing alone decides which way the hovel faces.
+  const front=alongT?1:2,rear=(front+2)&3;
   const surface=structureSurface(buildingBounds(building),c=>{
     castShadow(c,quad(...rect),h);
     const doorSide=[[.5,.07],[.93,.5],[.5,.93],[.07,.5]][front];
