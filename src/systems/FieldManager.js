@@ -199,8 +199,9 @@ export class FieldManager extends EventTarget {
 }
 
 // Placement: drag to mark a rectangle as before, or click corner by corner.
-// Each new side snaps to the grid or to 45°. Click the first corner (or press
-// Enter) to close the plot; a closing side at another angle gets one bend.
+// Each new side snaps to the grid or to 45°. Double-click, click the first
+// corner or press Enter to close the plot; a closing side at another angle
+// gets one bend. Right-click or Backspace removes the last corner.
 export function bindFieldTool(map, camera, manager, {button, cancel, status, focus}) {
   const canvas = document.createElement("canvas");
   canvas.className = "field-preview";
@@ -248,7 +249,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
   document.body.append(chooser);
 
   const IDLE = `Drag for a rectangle, or click corners for any shape. Sides run straight or at 45°.`;
-  const DRAWING = "Click the next corner. Click the first corner or press Enter to close; Backspace undoes a corner.";
+  const DRAWING = "Click the next corner. Double-click, click the first corner or press Enter to finish; right-click or Backspace removes the last corner.";
 
   // Nearest grid intersection: corners sit between cells.
   function gridPointAt(x,y) {
@@ -316,6 +317,14 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
     if (!ring || ring.length < 3) { fail("Mark at least three corners."); return; }
     commit(shapeFromPoly(ring));
   }
+  function removeLastCorner() {
+    if (!vertices.length) return;
+    vertices.pop();
+    status.textContent = vertices.length ? DRAWING : IDLE;
+    map.classList.toggle("field-corner-set", vertices.length > 0);
+    previewKey = "\u0000"; updatePreview();
+    dirty = true;
+  }
 
   button.addEventListener("click", () => {
     if (placing) return setMode(false);
@@ -334,16 +343,19 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
     if (event.key === "Enter" && vertices.length >= 2) { event.preventDefault(); closePlot(); }
     else if (event.key === "Backspace" && vertices.length) {
       event.preventDefault();
-      vertices.pop();
-      status.textContent = vertices.length ? DRAWING : IDLE;
-      map.classList.toggle("field-corner-set", vertices.length > 0);
-      previewKey = "\u0000"; updatePreview();
+      removeLastCorner();
     }
   });
 
   map.addEventListener("pointerdown", event => {
     if (!placing) return;
     event.stopPropagation();
+    // Right-click steps back one corner.
+    if (event.isPrimary && event.button === 2) {
+      event.preventDefault();
+      if (!pointer && !dragging) removeLastCorner();
+      return;
+    }
     if (!event.isPrimary || event.button !== 0) return;
     map.setPointerCapture(event.pointerId);
     pointer = {id:event.pointerId, x:event.clientX, y:event.clientY};
@@ -351,6 +363,23 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
     hover = gridPointAt(...lastPosition);
     if (!vertices.length) dragStart = hover;
     updatePreview();
+  });
+
+  // Keep the browser menu away while placing; right-click is the undo.
+  map.addEventListener("contextmenu", event => {
+    if (!placing) return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
+
+  // Double-click accepts the shape as drawn. The first click of the pair has
+  // already set the final corner; the second lands on it and adds nothing.
+  map.addEventListener("dblclick", event => {
+    if (!placing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (dragging || pointer || vertices.length < 2) return;
+    closePlot();
   });
 
   map.addEventListener("pointermove", event => {
@@ -414,12 +443,31 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
     context.lineWidth = .7;
     context.stroke();
   }
-  function marker([u,v], fill, size = 3.2) {
+  // PI node: dark halo, bold ground-plane diamond, ink outline and a centre
+  // pip marking the exact grid intersection. `ring` adds a snap highlight.
+  function marker([u,v], fill, size = 5, ring = null) {
     const [x,y] = camera.screenAt(...project(u,v));
-    context.beginPath();
-    context.moveTo(x,y-size);context.lineTo(x+size*1.6,y);context.lineTo(x,y+size);context.lineTo(x-size*1.6,y);context.closePath();
+    const diamond = s => {
+      context.beginPath();
+      context.moveTo(x,y-s);context.lineTo(x+s*1.6,y);context.lineTo(x,y+s);context.lineTo(x-s*1.6,y);context.closePath();
+    };
+    context.save();
+    context.lineJoin = "round";
+    diamond(size+3.2);
+    context.fillStyle = "#1d150b4d"; context.fill();
+    if (ring) {
+      context.beginPath();
+      context.ellipse(x,y,size*3.1,size*1.95,0,0,Math.PI*2);
+      context.strokeStyle = "#362917"; context.lineWidth = 3.4; context.stroke();
+      context.strokeStyle = ring; context.lineWidth = 1.8; context.stroke();
+    }
+    diamond(size);
     context.fillStyle = fill; context.fill();
-    context.strokeStyle = "#362917"; context.lineWidth = 1; context.stroke();
+    context.strokeStyle = "#2a1f10"; context.lineWidth = 2; context.stroke();
+    context.beginPath();
+    context.arc(x,y,Math.max(1.3,size*.26),0,Math.PI*2);
+    context.fillStyle = "#362917"; context.fill();
+    context.restore();
   }
 
   return {
@@ -481,10 +529,14 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
           }
           context.setLineDash([]);
         }
-        vertices.forEach((p,i) => marker(p, i === 0 ? (vertices.length >= 3 ? "#9fe07a" : "#ffe08a") : "#f7dfa1", i === 0 ? 3.8 : 2.8));
-        if (next && next !== vertices[0]) marker(next, "#ffffffcc", 2.4);
+        // Later corners first so the start corner always sits on top.
+        for (let i = 1; i < vertices.length; i++) marker(vertices[i], "#f7dfa1", 4.6);
+        const closable = vertices.length >= 3;
+        marker(vertices[0], closable ? "#9fe07a" : "#ffe08a", 6,
+          closable && next === vertices[0] ? "#9fe07a" : null);
+        if (next && next !== vertices[0]) marker(next, "#ffffffd9", 4);
       } else if (!dragging) {
-        marker(hover, "#ffffffcc", 2.6);
+        marker(hover, "#ffffffd9", 4.2);
       }
     },
   };
