@@ -3,6 +3,7 @@ import { buildings } from "./BuildingManager.js";
 import { makeFieldSurface } from "../render/field-detail.js";
 import { foliageDepth } from "../render/depth-foliage.js";
 import { paintFoliage } from "../render/foliage-sprites.js";
+import { isPasture, makePastureSurface, pastureGates, pastureRoadRevision } from "../render/pasture-art.js";
 import { project, terrainDetailTier } from "../world/grid.js";
 
 const SOIL_COLORS = {Plowed:0x644638,Sown:0x8b9d54,Growing:0x466941,Ripe:0xbc964a,Stubble:0xb4a078};
@@ -17,18 +18,26 @@ function blend(from, to, alpha) {
   return color;
 }
 
-function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, growth, wind, makeHedge) {
-  let base = (lod === 0 ? CLOSE_SOIL : SOIL_COLORS)[field.stage] ?? SOIL_COLORS.Plowed;
-  if (autumn && field.stage !== "Growing" && field.stage !== "Sown") base = blend(base,0xb19b72,.24);
-  if (frost && lod === 0) base = blend(base,0xe5edf1,.18);
-  const highlight = field.stage === "Ripe" && field.crop === "flax" ? 0x969ec1 : blend(base,0xd7ba7a,.64);
-  const soil = [base,highlight,blend(base,0x2e271b,.50)].map(color => "#"+color.toString(16).padStart(6,"0"));
-  const surface = makeFieldSurface(field,frost,soil,terrain,waterways,season,lod,growth,wind);
+function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, growth, wind, makeHedge, gates) {
+  let surface;
+  let x=0,y=0;
+  if (gates) {
+    const {u0,v0,u1,v1,pastureType:type}=field;
+    surface=makePastureSurface({u0:0,v0:0,u1:u1-u0,v1:v1-v0,type},frost,lod,gates);
+    [x,y]=project(u0,v0);
+  } else {
+    let base = (lod === 0 ? CLOSE_SOIL : SOIL_COLORS)[field.stage] ?? SOIL_COLORS.Plowed;
+    if (autumn && field.stage !== "Growing" && field.stage !== "Sown") base = blend(base,0xb19b72,.24);
+    if (frost && lod === 0) base = blend(base,0xe5edf1,.18);
+    const highlight = field.stage === "Ripe" && field.crop === "flax" ? 0x969ec1 : blend(base,0xd7ba7a,.64);
+    const soil = [base,highlight,blend(base,0x2e271b,.50)].map(color => "#"+color.toString(16).padStart(6,"0"));
+    surface = makeFieldSurface(field,frost,soil,terrain,waterways,season,lod,growth,wind);
+  }
   const sprite = new pixi.Sprite(pixi.Texture.from(surface.canvas,true));
-  sprite.position.set(surface.left,surface.top);
+  sprite.position.set(surface.left+x,surface.top+y);
   sprite.width = surface.width;
   sprite.height = surface.height;
-  sprite.hedgerow = surface.plants.map(plant => ({plant,sprite:makeHedge(plant)}));
+  sprite.hedgerow = (surface.plants??[]).map(plant => ({plant,sprite:makeHedge(plant)}));
   sprite.crops = surface.crops;
   sprite.cropBounds = fieldCorners(field);
   return sprite;
@@ -46,8 +55,17 @@ function release(view) {
 
 export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
   const layer = world.addChild(new pixi.Container({sortableChildren:true}));
-  const plots = new Map(), textures = new Map();
+  const plots = new Map(), textures = new Map(), gatePlans = new WeakMap();
   let lod = 2;
+  function gatePlan(field) {
+    let plan=gatePlans.get(field);
+    if (plan?.revision!==pastureRoadRevision) {
+      const gates=pastureGates(field);
+      plan={revision:pastureRoadRevision,gates,key:gates.map(({edge,t})=>`${edge}:${t}`).join(',')};
+      gatePlans.set(field,plan);
+    }
+    return plan;
+  }
   function makeHedge({x,y,size,species,variant,season}) {
     const key = [species,variant,season].join("/");
     let texture = textures.get(key);
@@ -76,14 +94,11 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
 
   return {
     get lod() { return lod; },
-    // A foreground DOM overlay would bypass the depth order of these sprites.
     motionPlants() { return []; },
     motionCropFields() { return layer.children.filter(view => view.crops?.length); },
     update(camera, recipe, _chunkLod, opacity) {
       lod = 2 - terrainDetailTier(camera.zoom, 2 - lod);
       layer.alpha = opacity;
-      // ChunkManager inserts the structure world immediately after the field ground layer.
-      // Its middle child is the same sortable layer used by terrain foliage.
       const depthLayer = world.children[world.getChildIndex(layer)+1]?.children[1] ?? layer;
       const [left,top,right,bottom] = camera.bounds();
       const frost = recipe.some(({style,alpha})=>style==="winter" && alpha>=.30);
@@ -98,9 +113,10 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
         const [,south] = project(field.u1,field.v1);
         if (east+19<left || west-14>right || south+7<top || north-25>bottom) continue;
         wanted.add(field.id);
-        const growth = lod === 0 ? Math.floor(fieldGrowthPercent(field,manager.tick)/10)/10 : 0;
-        const wind = lod === 0 && camera.zoom >= 3 && !camera.reducedMotion;
-        const key = [field.crop,field.stage,frost,autumn,lod === 0 ? season : null,growth,wind].join("/");
+        const plan=isPasture(field.pastureType)?gatePlan(field):null;
+        const growth = !plan && lod === 0 ? Math.floor(fieldGrowthPercent(field,manager.tick)/10)/10 : 0;
+        const wind = !plan && lod === 0 && camera.zoom >= 3 && !camera.reducedMotion;
+        const key = (plan ? [field.pastureType,frost,plan.key] : [field.crop,field.stage,frost,autumn,lod === 0 ? season : null,growth,wind]).join("/");
         const entry = plots.get(field.id) ?? {views:new Map(), shown:null};
         plots.delete(field.id);
         plots.set(field.id,entry);
@@ -110,7 +126,7 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
             if (entry.shown === cached.view) entry.shown = null;
             release(cached.view);
           }
-          cached = {key,view:buildView(pixi,field,lod,frost,autumn,season,terrain,waterways,growth,wind,makeHedge)};
+          cached = {key,view:buildView(pixi,field,lod,frost,autumn,season,terrain,waterways,growth,wind,makeHedge,plan?.gates)};
           entry.views.set(lod,cached);
         }
         if (entry.shown !== cached.view) {
