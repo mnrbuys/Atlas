@@ -19,17 +19,18 @@ export function hovelAppearance(id){const seed=Math.imul(id|0,2654435761)>>>0;re
 function patch(c,p,rx,ry,stops,angle=0){c.save();c.translate(...p);c.rotate(angle);c.scale(rx,ry);const g=c.createRadialGradient(0,0,0,0,0,1);for(const [t,color] of stops)g.addColorStop(t,color);c.fillStyle=g;c.fillRect(-1,-1,2,2);c.restore();}
 const sameEdge=([a,b],[x,y])=>(a===x&&b===y)||(a===y&&b===x);
 const faceIndex=edge=>faces.findIndex(face=>sameEdge(face,edge));
+const opposite=edge=>edge.map(i=>(i+2)&3);
 function outside(g,[a,b],t,distance){
   const p=at(g[a],g[b],t),m=at(g[a],g[b],.5),centre=at(g[0],g[2],.5);
   const dx=m[0]-centre[0],dy=m[1]-centre[1],length=Math.hypot(dx,dy)||1;
   return add(p,dx*distance/length,dy*distance/length);
 }
-function apron(c,ground,front,seed,lod){
-  for(const [i,edge] of faces.entries())for(let j=0;j<5;j++){
+function apron(c,ground,sides,seed,lod){
+  for(const [i,edge] of sides.entries())for(let j=0;j<5;j++){
     const t=(j+.25+roll(seed,i*8+j)*.5)/5;
     patch(c,outside(ground,edge,t,.9),2.3,1.35,[[0,'#70583c85'],[1,'#70583c00']]);
   }
-  const p=outside(ground,front,.5,2.2);
+  const p=outside(ground,sides[0],.5,2.2);
   patch(c,p,4.7,2.7,[[0,'#71513ae8'],[.46,'#795a3ab8'],[1,'#795a3a00']]);
   if(lod<2)for(let i=0;i<14;i++){
     const a=roll(seed,40+i*2)*Math.PI*2,r=Math.sqrt(roll(seed,41+i*2));
@@ -89,41 +90,48 @@ function bush(c,p,seed,frozen,lod){
       frozen?(i%3?'#71806a':'#a9b0a1'):(i%3?'#64764a':'#879358'));
   }
 }
-function ivy(c,g,side,height,seed,frozen,lod){
+function ivy(c,g,side,height,seed,frozen,lod,hasOpenings){
   const face=faceIndex(side);
   if(lod===2||face<0||roll(seed,201)>=.46)return;
-  const [a,b]=side,centre=roll(seed,202)<.5?.24:.74;
+  const [a,b]=side,centre=hasOpenings?(roll(seed,202)<.5?.075:.925):(roll(seed,202)<.5?.24:.74);
+  const spread=hasOpenings?.28:1;
   const count=lod===0?15:8,climb=height*(.57+roll(seed,203)*.24),light=face===0?1.06:.83;
   let previous=at(g[a],g[b],centre);
   for(let i=1;i<=count;i++){
-    const t=i/count,along=centre+Math.sin(t*7)*.055+(roll(seed,320+i)-.5)*.045;
-    const p=lift(at(g[a],g[b],along),climb*t),leaf=lift(at(g[a],g[b],along+(i%2?.048:-.048)),climb*t+.18);
+    const t=i/count,along=centre+(Math.sin(t*7)*.055+(roll(seed,320+i)-.5)*.045)*spread;
+    const p=lift(at(g[a],g[b],along),climb*t),leaf=lift(at(g[a],g[b],along+(i%2?.048:-.048)*spread),climb*t+.18);
     line(c,previous,p,shade('#53603d',light),.35);line(c,p,leaf,shade('#52643e',light),.22);
     oval(c,leaf,.43,.27,shade(frozen?'#6d765b':i%3?'#6d814a':'#879658',light));previous=p;
   }
 }
-function yard(c,g,front,other,seed,frozen,lod,behind){
+function yard(c,g,sides,seed,frozen,lod,behind){
   if(lod===2)return;
-  if(!behind)for(const [i,edge] of faces.entries())for(let j=0;j<5;j++){
-    const t=(j+roll(seed,110+i*5+j))/5;if(sameEdge(edge,front)&&t>.29&&t<.71)continue;
-    const p=outside(g,edge,t,1.65);
-    for(const d of [-1,0,1])line(c,p,add(p,d*.55,-.75),frozen?'#777b56':'#68784a',.28);
+  const items=[];
+  for(const [i,edge] of sides.entries()){
+    if((faceIndex(edge)<0)!==behind)continue;
+    const sideSeed=(seed^Math.imul(i+1,0x85ebca6b))>>>0;
+    for(let j=0;j<5;j++){
+      const t=(j+roll(sideSeed,110+j))/5;if(i===0&&t>.29&&t<.71)continue;
+      const p=outside(g,edge,t,1.65);
+      for(const d of [-1,0,1])line(c,p,add(p,d*.55,-.75),frozen?'#777b56':'#68784a',.28);
+    }
+    if(roll(sideSeed,150)<.72){
+      const options=[barrel,chair,woodpile,flowers,bush];
+      const draw=options[Math.floor(roll(sideSeed,151)*options.length)];
+      const t=i===0?(roll(sideSeed,152)<.5?.16:.84):.27+roll(sideSeed,152)*.46;
+      items.push({draw,p:outside(g,edge,t,2.7),sideSeed});
+    }
   }
-  const slots=[[front,.08,2.45],[front,.92,2.45],[other,.47,2.95]];
-  const order=[0,1,2].sort((a,b)=>roll(seed,160+a)-roll(seed,160+b));
-  const items=[barrel,chair,woodpile].filter((_,i)=>roll(seed,150+i)<.55).map((draw,i)=>({draw,slot:slots[order[i]]}));
-  if(roll(seed,204)<.58)items.push({draw:flowers,slot:[front,roll(seed,205)<.5?.20:.80,3.8]});
-  if(roll(seed,206)<.42)items.push({draw:bush,slot:[other,roll(seed,207)<.5?.14:.85,3.3]});
-  items.filter(({slot:[edge]})=>(faceIndex(edge)<0)===behind)
-    .map(({draw,slot:[edge,t,d]})=>({draw,p:outside(g,edge,t,d)}))
-    .sort((a,b)=>a.p[1]-b.p[1]).forEach(({draw,p})=>draw(c,p,seed,frozen,lod));
+  items.sort((a,b)=>a.p[1]-b.p[1]).forEach(({draw,p,sideSeed})=>draw(c,p,sideSeed,frozen,lod));
 }
-function entrance(c,a,b,light,lod){
+function openings(c,a,b,light,lod,door,windows){
   const p=(t,h)=>lift(at(a,b,t),h);
   const panel=(l,r,lo,hi,fill,edge)=>poly(c,[p(l,hi),p(r,hi),p(r,lo),p(l,lo)],shade(fill,light),shade(edge,light));
-  panel(.38,.62,0,8,'#685039','#a2865e');
-  if(lod===0){for(const t of [.425,.47,.525,.57])line(c,p(t,.45),p(t,7.55),shade('#49382b',light),.32);c.beginPath();c.arc(...p(.575,3.8),.42,0,Math.PI*2);c.strokeStyle=shade('#c0a376',light);c.lineWidth=.36;c.stroke();}
-  for(const x of [.2,.8]){
+  if(door){
+    panel(.38,.62,0,8,'#685039','#a2865e');
+    if(lod===0){for(const t of [.425,.47,.525,.57])line(c,p(t,.45),p(t,7.55),shade('#49382b',light),.32);c.beginPath();c.arc(...p(.575,3.8),.42,0,Math.PI*2);c.strokeStyle=shade('#c0a376',light);c.lineWidth=.36;c.stroke();}
+  }
+  for(const x of windows){
     const l=x-.057,r=x+.057;panel(l,r,4.7,8.2,'#302b23','#a68a62');
     if(lod<2){panel(l-.047,l,4.65,8.2,'#745a40','#4b3b2d');panel(r,r+.047,4.65,8.2,'#745a40','#4b3b2d');}
     if(lod===0){for(const h of [5.4,7.4]){line(c,p(l-.045,h),p(l,h),shade('#b0946a',light),.38);line(c,p(r,h),p(r+.045,h),shade('#b0946a',light),.38);}line(c,p(l-.015,4.6),p(r+.015,4.6),shade('#ad936a',light),.48);}
@@ -137,16 +145,16 @@ export function makeHovelSurface(building,frozen,lod=0){
     const u=(building.u1-building.u0)/scale,v=(building.v1-building.v0)/scale,d=Math.min(.09,Math.min(u,v)*.1);
     const g=[[d,d],[u-d,d],[u-d,v-d],[d,v-d]].map(p=>project(...p));
     const turn=(building.rotation??0)&3,odd=Boolean(turn&1);
-    const baseAlongV=(odd?u:v)>(odd?v:u);
-    const alongV=baseAlongV!==odd;
+    const baseAlongV=(odd?u:v)>(odd?v:u),alongV=baseAlongV!==odd;
     const rotate=edge=>edge.map(i=>(i+turn)&3);
     const front=rotate(faces[baseAlongV?1:0]),other=rotate(faces[baseAlongV?0:1]);
+    const rear=opposite(front),sides=[front,other,rear,opposite(other)];
     const height=12.5+variant*.35,peak=21+variant*.5;
     const ends=alongV?[[0,1],[3,2]]:[[0,3],[1,2]];
     const e=g.map(p=>lift(p,height)),ridge=ends.map(([a,b])=>lift(at(e[a],e[b],.5),peak-height));
-    apron(c,g,front,seed,lod);
+    apron(c,g,sides,seed,lod);
     if(!frozen){const p=add(at(g[0],g[2],.5),height*.67,height*.24),w=(g[1][0]-g[3][0])*.64;patch(c,p,w,w*.36,[[0,'#17211a86'],[.30,'#17211a86'],[.57,'#17211a59'],[1,'#17211a00']],.19);}
-    yard(c,g,front,other,seed,frozen,lod,true);
+    yard(c,g,sides,seed,frozen,lod,true);
     for(const [i,[a,b]] of faces.entries()){
       const k=i?.75:1.15,fa=lift(g[a],2.4),fb=lift(g[b],2.4);
       poly(c,[fa,fb,g[b],g[a]],shade('#8d8775',k),'#594b3d');poly(c,[e[a],e[b],fb,fa],shade(WALLS[wall],k),'#594633');
@@ -156,9 +164,10 @@ export function makeHovelSurface(building,frozen,lod=0){
     poly(c,[e[d0],e[d1],ridge[1]],shade(WALLS[wall],k*.94),'#504332');
     if(lod<2){const n=lod===0?6:3;for(let j=1;j<n;j++)line(c,at(ridge[1],e[d0],j/n),at(ridge[1],e[d1],j/n),shade(WOOD[timber],k),.6);}
     if(lod===0)for(const i of [d0,d1])line(c,e[i],ridge[1],shade(WOOD[timber],k),.9);
-    const frontFace=faceIndex(front);
-    if(frontFace>=0)entrance(c,...front.map(i=>g[i]),frontFace===0?1.15:.75,lod);
-    ivy(c,g,other,height,seed,frozen,lod);
+    for(const [i,edge] of sides.entries())ivy(c,g,edge,height,(seed^Math.imul(i+1,0x27d4eb2d))>>>0,frozen,lod,i%2===0);
+    const frontFace=faceIndex(front),rearFace=faceIndex(rear);
+    if(frontFace>=0)openings(c,...front.map(i=>g[i]),frontFace===0?1.15:.75,lod,true,[.20,.80]);
+    if(rearFace>=0)openings(c,...rear.map(i=>g[i]),rearFace===0?1.15:.75,lod,false,building.type==='hovel-2x2'?[.5]:[.30,.70]);
     for(const [i,f] of [[e[a],e[d0],ridge[1],ridge[0]],[e[b],e[d1],ridge[1],ridge[0]]].entries()){
       const lit=i===(alongV?0:1);poly(c,f,frozen?(lit?'#e5edf1':'#bac8cd'):shade(ROOFS[roof],lit?1.15:.75),'#4c4133');
       if(lod===0){if(frozen)snowRoof(c,f[0],f[1],f[3],f[2],!lit,seed+i);else roofTiles(c,f,true,seed+i,!lit);}
@@ -166,7 +175,7 @@ export function makeHovelSurface(building,frozen,lod=0){
     if(lod===0)line(c,ridge[0],ridge[1],frozen?'#edf0f0':'#bd9f6d',1.25);
     const reverse=baseAlongV?turn===1||turn===2:turn>=2;
     const flue=chimney(c,at(ridge[0],ridge[1],reverse?.6:.4),frozen,lod);if(lod===0)effects.smoke=flue.map(n=>n*scale);
-    yard(c,g,front,other,seed,frozen,lod,false);
+    yard(c,g,sides,seed,frozen,lod,false);
   },lod===0?4:lod===1?2:1);
   return {...surface,effects};
 }
