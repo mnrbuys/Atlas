@@ -1,6 +1,6 @@
 # Marches Atlas
 
-An interactive Great Britain map built with native JavaScript modules and PixiJS. The island occupies a bounded 1,000 × 1,600 tile world with a north-up overview that tilts into the isometric view as you zoom.
+An interactive Great Britain map built with native JavaScript modules and PixiJS. The island occupies a bounded 2,000 × 3,200 tile world with a north-up overview that tilts into the isometric view as you zoom.
 
 Serve this folder over HTTP, then open **http://localhost:8000**.
 
@@ -13,7 +13,7 @@ A static HTTP server is required for module imports. The project runs directly i
 | Location | Responsibility |
 | --- | --- |
 | \`src/config.js\` | World dimensions, zoom limits, biome identifiers, and swatches |
-| \`src/TerrainGen.js\` | Seeded coastline, elevation, moisture, wetland and biome classification |
+| \`src/TerrainGen.js\` | Imported elevation, seeded coastline, moisture, and biome classification |
 | \`src/world/\` | Geographic coordinates, simplex noise, and drainage routing |
 | \`src/ChunkManager.js\` | Visible detail chunks, biome marks, and river drawing |
 | \`src/camera/\` | Bounded camera, overview projection, and navigation |
@@ -33,9 +33,24 @@ At 3× zoom and above, textured grass, reed beds, and leaves sway, while ripples
 
 Grass reaches the water along many river stretches, alongside longer stretches of sand and mud and occasional fine gravel. Road shoulders feather into the terrain, and curved approaches lead onto ramps at both ends of each raised bridge deck. All generated town-to-town roads are gravel and use wooden bridges. Local farm tracks use mud. Player-built roads offer stone, gravel, and muddy surfaces. The Places panel lists estimated walking times between towns. Road bends and farm-track control points use the shared 8 × 8 grid. Surface and deck widths use cell-based profiles, and placement uses road and track widths on the grid and checks the deck and ramp footprints at crossings.
 
-The coastline is adapted from Natural Earth 1:10m Admin 0 Countries and rotated 13° clockwise in the overview. Relief, hydrology, and historic biome placement are procedural approximations. Historic royal forest areas are represented by woodland patches near several known sites.
+The coastline is adapted from Natural Earth 1:10m Admin 0 Countries and rotated 13° clockwise in the overview. Terrain height comes from a modern digital elevation model. The river network, rainfall, and medieval land cover are simulations derived from the terrain. Historic royal forest areas are represented by woodland patches near several known sites.
 
 [Public-domain coastline source](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-countries/)
+
+## Importing elevation
+
+The atlas ships with a compressed terrain asset, `assets/britain-elevation.bin.gz`. It stores one elevation sample in metres for each of the 2,000 × 3,200 map tiles. Hillshade, contours, river routing, and terrain-aware roads use those elevations. The build utility resamples the source into the rotated map grid, so the original raster can stay on your computer.
+
+For a local GeoTIFF or other GDAL-readable DEM, install NumPy and Rasterio into a Python environment and run the converter from the project directory. Node.js is also required so the converter can read the game's dimensions and projection. The raster needs a declared coordinate reference system and elevation in metres in its first band.
+
+```sh
+python -m pip install numpy rasterio
+python tools/import-elevation.py --input /path/to/britain-dem.tif
+```
+
+This replaces the bundled elevation asset. Areas outside the source coverage use procedural relief. If the asset cannot load, the atlas uses procedural relief across the map.
+
+The included asset was reprojected and resampled from Mapzen/Terrain Tiles at zoom 8. To rebuild it from the public tiles, install NumPy and Pillow, then run `python tools/import-elevation.py --public`. [Elevation source credits](assets/elevation-credits.txt)
 
 
 ## Calendar and weather

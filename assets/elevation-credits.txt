@@ -1,0 +1,11 @@
+Bundled Great Britain elevation
+Reprojected and resampled to the Marches Atlas map grid from zoom 8 Mapzen Terrain Tiles.
+Terrain tile source: https://registry.opendata.aws/terrain-tiles/
+Terrain tile attribution: https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+
+Global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.
+Global ETOPO1 terrain data courtesy of the U.S. National Oceanic and Atmospheric Administration.
+Europe terrain data produced using Copernicus data and information funded by the
+European Union – EU-DEM layers.
+United Kingdom terrain data © Environment Agency copyright and/or database right 2015.
+All rights reserved.

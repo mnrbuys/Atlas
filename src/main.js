@@ -19,12 +19,13 @@ import { createFieldInspector } from "./ui/FieldInspector.js";
 import { Calendar } from "./systems/Calendar.js";
 import { Weather, makeWeatherEffects } from "./systems/Weather.js";
 import { seasonalLayers } from "./render/seasonal.js";
+import { loadElevation } from "./world/elevation.js";
 import { unproject } from "./world/grid.js";
 
 async function start() {
   const map = document.getElementById("map");
   const camera = new Camera(matchMedia("(max-width: 760px)"), matchMedia("(prefers-reduced-motion: reduce)"));
-  const terrain = new TerrainGen();
+  const terrain = new TerrainGen(undefined, await loadElevation());
   const query = new URLSearchParams(window.location.search);
   const calendar = new Calendar({
     year: Number(query.get("year") ?? 1066),

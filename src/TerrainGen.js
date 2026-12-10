@@ -2,6 +2,7 @@ import { Biome, COASTAL_SHELF, MAP_HEIGHT, MAP_SCALE, MAP_WIDTH, WORLD_SEED } fr
 import { clamp, fade, mix } from "./math.js";
 import { BRITAIN_COAST, geoToTile } from "./world/britain.js";
 import { makeChannelCurves, routeWater } from "./world/drainage.js";
+import { hasElevation } from "./world/elevation.js";
 import { addFineRelief } from "./world/fine-relief.js";
 import { makeHillshade } from "./world/hillshade.js";
 import { makeSimplex } from "./world/simplex.js";
@@ -137,7 +138,7 @@ const royalWoodland = districts([
   [-1.25, 51.78, 16, 15], [-0.04, 51.66, 12, 12],
 ]);
 
-function initialTerrain(land, coast, noise) {
+function initialTerrain(land, coast, noise, heights) {
   const elevation = new Float32Array(CELL_COUNT);
   const moisture = new Float32Array(CELL_COUNT);
   for (let v = 0; v < MAP_HEIGHT; v++) {
@@ -145,21 +146,25 @@ function initialTerrain(land, coast, noise) {
     for (let u = 0; u < MAP_WIDTH; u++) {
       const index = v * MAP_WIDTH + u;
       if (!land[index]) continue;
-      const shore = coast[index] / (10 * MAP_SCALE);
       const x = u / MAP_SCALE;
       const y = v / MAP_SCALE;
       const east = influence(u, v, easternPlains);
       const hill = influence(u, v, uplands);
-      const broad = noise(x / 112 + 9, y / 112 - 5);
-      const folds = noise(x / 47 - 3, y / 53 + 12);
-      const detail = noise(x / 15, y / 16);
       const west = clamp(1 - (u - .19 * (MAP_HEIGHT / 2 - v)) / MAP_WIDTH, 0, 1);
-      const rolling = Math.max(5, 37 + 67 * north * west + broad * 54 + folds * 31 + detail * 9);
-      const ridge = hill * (.77 + .31 * broad + .20 * folds + .11 * detail);
       const fen = influence(u, v, fens);
-      const coastalRise = 1 - Math.exp(-shore / (ridge > 150 ? 11 : 18));
-      elevation[index] = Math.max(1, coastalRise * (rolling * (1 - .72 * east)
-        * (1 - .73 * fen) + ridge + influence(u, v, chalk) * 51));
+      if (hasElevation(heights, index)) {
+        elevation[index] = Math.max(1, heights[index]);
+      } else {
+        const shore = coast[index] / (10 * MAP_SCALE);
+        const broad = noise(x / 112 + 9, y / 112 - 5);
+        const folds = noise(x / 47 - 3, y / 53 + 12);
+        const detail = noise(x / 15, y / 16);
+        const rolling = Math.max(5, 37 + 67 * north * west + broad * 54 + folds * 31 + detail * 9);
+        const ridge = hill * (.77 + .31 * broad + .20 * folds + .11 * detail);
+        const coastalRise = 1 - Math.exp(-shore / (ridge > 150 ? 11 : 18));
+        elevation[index] = Math.max(1, coastalRise * (rolling * (1 - .72 * east)
+          * (1 - .73 * fen) + ridge + influence(u, v, chalk) * 51));
+      }
       const rain = noise(x / 83 + 2.8, y / 91 + 7.3) * .20 + noise(x / 23 - 8, y / 26) * .12;
       moisture[index] = clamp(.41 + west * .21 + north * .10 + rain + fen * .49
         - east * .14 + Math.min(.12, hill / 9000), 0, 1);
@@ -183,7 +188,7 @@ const valleyProfiles = [
     [-3.50, 57.43, 31], [-3.20, 57.56, 9], [-3.09, 57.67, 0]], // Spey
 ].map(profile => profile.map(([lon, lat, height]) => [...geoToTile(lon, lat), height]));
 
-function carveValleys(elevation, land) {
+function carveValleys(elevation, land, heights) {
   const radius = 5 * MAP_SCALE;
   for (const points of valleyProfiles) {
     for (let i = 1; i < points.length; i++) {
@@ -199,7 +204,7 @@ function carveValleys(elevation, land) {
       for (let v = minV; v <= maxV; v++) {
         for (let u = minU; u <= maxU; u++) {
           const index = v * MAP_WIDTH + u;
-          if (!land[index]) continue;
+          if (!land[index] || hasElevation(heights, index)) continue;
           const t = clamp(((u + .5 - ax) * dx + (v + .5 - ay) * dy) / length, 0, 1);
           const distance = Math.hypot(u + .5 - ax - dx * t, v + .5 - ay - dy * t);
           if (distance > radius) continue;
@@ -212,10 +217,10 @@ function carveValleys(elevation, land) {
   }
 }
 
-function addLandRelief(terrain, stream, tide, noise) {
+function addLandRelief(terrain, stream, tide, noise, heights) {
   const { land, coast, elevation } = terrain;
   for (let index = 0; index < CELL_COUNT; index++) {
-    if (!land[index] || terrain.estuary[index]) continue;
+    if (!land[index] || terrain.estuary[index] || hasElevation(heights, index)) continue;
     const inland = Math.min(coast[index] / (120 * MAP_SCALE), tide[index] / (90 * MAP_SCALE));
     const awayFromWater = fade(clamp((stream[index] / (10 * MAP_SCALE) - 1) / 7, 0, 1))
       * fade(clamp(inland, 0, 1));
@@ -268,13 +273,13 @@ function classify(u, v, height, wet, slope, shore, stream, tidal, noise) {
 }
 
 export class TerrainGen {
-  constructor(seed = WORLD_SEED) {
+  constructor(seed = WORLD_SEED, heights = null) {
     const noise = makeSimplex(seed);
     this.land = coastWithFalloff(noise);
     this.coast = distanceTo(this.land, 0);
     this.seaDepth = distanceTo(this.land, 1);
-    const { elevation, moisture } = initialTerrain(this.land, this.coast, noise);
-    carveValleys(elevation, this.land);
+    const { elevation, moisture } = initialTerrain(this.land, this.coast, noise, heights);
+    carveValleys(elevation, this.land, heights);
     const drainage = routeWater(this.land, elevation, moisture, this.coast);
     this.elevation = elevation;
     this.moisture = moisture;
@@ -287,11 +292,10 @@ export class TerrainGen {
 
     const stream = this.streamDistance = distanceTo(this.channel, 1);
     const tide = distanceTo(this.estuary, 1);
-    addLandRelief(this, stream, tide, noise);
-    // Tile-scale relief keeps hills and mountains defined at close zoom.
-    addFineRelief(this, MAP_WIDTH, MAP_HEIGHT, stream, tide, seed);
+    addLandRelief(this, stream, tide, noise, heights);
+    addFineRelief(this, MAP_WIDTH, MAP_HEIGHT, stream, tide, seed, heights);
     for (let index = 0; index < CELL_COUNT; index++) {
-      if (this.channel[index]) this.elevation[index] = Math.max(1,
+      if (this.channel[index] && !hasElevation(heights, index)) this.elevation[index] = Math.max(1,
         this.elevation[index] - Math.min(16, 2 + Math.log2(this.flow[index]) * .9));
     }
     for (let index = 0; index < CELL_COUNT; index++) {

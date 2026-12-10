@@ -1,4 +1,5 @@
 import { clamp, fade } from "../math.js";
+import { hasElevation } from "./elevation.js";
 import { makeSimplex } from "./simplex.js";
 
 // Tile-scale relief. The authored terrain uses source-grid noise, so features
@@ -6,24 +7,31 @@ import { makeSimplex } from "./simplex.js";
 // octaves are sampled in tile space so their size stays constant on screen.
 // Amplitudes follow the hillshade's own slope response: subtle swells in the
 // lowlands, spurs, gullies and sharp ridges in the uplands.
-export function addFineRelief(terrain, width, height, stream, tide, seed) {
+export function addFineRelief(terrain, width, height, stream, tide, seed, heights = null) {
   const { land, coast, elevation, estuary } = terrain;
   const n1 = makeSimplex(seed + 101), n2 = makeSimplex(seed + 202), n3 = makeSimplex(seed + 303);
   // The warp varies over ~140 tiles, so sample it every 4 tiles per row and interpolate.
   const STRIDE = 4, samples = Math.ceil(width / STRIDE) + 2;
   const warpU = new Float32Array(samples), warpV = new Float32Array(samples);
   for (let v = 0; v < height; v++) {
-    let rowHasLand = false;
-    for (let u = 0, row = v * width; u < width; u++) if (land[row + u]) { rowHasLand = true; break; }
-    if (!rowHasLand) continue;
+    const row = v * width;
+    let needsRelief = false;
+    for (let u = 0; u < width; u++) {
+      const i = row + u;
+      if (land[i] && !hasElevation(heights, i)) {
+        needsRelief = true;
+        break;
+      }
+    }
+    if (!needsRelief) continue;
     for (let k = 0; k < samples; k++) {
       const x = k * STRIDE;
       warpU[k] = n3(x / 140, v / 140) * 7;
       warpV[k] = n3(x / 140 + 40, v / 140 - 40) * 7;
     }
     for (let u = 0; u < width; u++) {
-      const i = v * width + u;
-      if (!land[i] || (estuary && estuary[i])) continue;
+      const i = row + u;
+      if (!land[i] || (estuary && estuary[i]) || hasElevation(heights, i)) continue;
       // Fade out near water so banks and shores stay level (distances in tenths of a tile).
       const banks = fade(clamp(stream[i] / 60, 0, 1));
       const shore = fade(clamp(Math.min(coast[i], tide ? tide[i] : 1e9) / 80, 0, 1));
