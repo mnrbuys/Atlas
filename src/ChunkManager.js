@@ -56,7 +56,7 @@ export class ChunkManager {
       if (buildingManager.buildings.some(b=>b.u0<cell.u1 && b.u1>u && b.v0<cell.v1 && b.v1>v))
         return "Route around existing buildings.";
       if (fieldManager.fields.some(f=>f.u0<cell.u1 && f.u1>u && f.v0<cell.v1 && f.v1>v))
-        return "Route around designated fields.";
+        return "Route around designated fields and pastures.";
       return sites(u,v,size);
     }});
     buildingManager.setObstacles(landObstacles, ({u0, v0, u1, v1}) => {
@@ -66,8 +66,7 @@ export class ChunkManager {
       const coast = {};
       let river = null, coastal = null;
       for (const [u, v, edge] of edgePoints) {
-        const [x, y] = project(u, v);
-        const distance = waterways.distance(x, y);
+        const [x, y] = project(u, v), distance = waterways.distance(x, y);
         if (distance <= 7 && (!river || distance < river.distance)) river = {kind: "river", edge, distance};
         shoreline.sampleWorld(x, y, coast);
         if (coast.distance <= .24 && (!coastal || coast.distance < coastal.distance)) {
@@ -80,8 +79,10 @@ export class ChunkManager {
     const cleared = (x, y) => {
       if (!fieldManager.fields.length && !buildingManager.buildings.length) return false;
       const [u, v] = unproject(x, y);
-      return Boolean(fieldManager.fieldAt(u, v) || buildingManager.buildingAt(u, v));
+      const plot = fieldManager.fieldAt(u, v);
+      return Boolean((plot && !plot.pastureType) || buildingManager.buildingAt(u, v));
     };
+    const clearWoody = (u, v) => Boolean(fieldManager.fieldAt(u, v)?.pastureType);
     const paintGrass = makeGrassPainter(terrain, shoreline, waterways, roadLayer, landUse, settlements);
     const paintVegetation = makeVegetationPainter(terrain, waterways, landUse, shoreline, roadLayer, settlements);
     const build = (parent, season) => STYLES.map(({size, resolution, step, cache}, tier) =>
@@ -100,7 +101,7 @@ export class ChunkManager {
           .filter(([l,t,r,b]) => l <= bounds[2]+65 && r >= bounds[0]-65 && t <= bounds[3]+65 && b >= bounds[1]-65);
         const defer = ({x,y,size}) => nearby.some(([l,t,r,b]) =>
           x+size*.5>=l && x-size*.5<=r && y+size*.12>=t && y-size<=b);
-        const plants = paintVegetation(context, bounds, tier, grass, season, cleared, defer);
+        const plants = paintVegetation(context, bounds, tier, grass, season, cleared, defer, clearWoody);
         const owns = ({x, y}) => {
           const [tx, ty] = unproject(x, y);
           return Math.floor(tx / size) === u && Math.floor(ty / size) === v;
