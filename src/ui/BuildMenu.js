@@ -1,6 +1,9 @@
 import { buildingLOD } from "../systems/BuildingRenderer.js";
 import { BUILD_CATEGORIES, BUILDINGS, placementHint } from "../systems/BuildingManager.js";
 import { PLACEMENT_CELLS_PER_TILE, snapPlacementCell, unproject } from "../world/grid.js";
+
+const HOVEL_OCCUPANCY = new Map([["hovel-2x2", 2], ["hovel-2x3", 3], ["hovel-3x3", 4]]);
+
 export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
   const button = root.querySelector("#build-toggle");
   button.replaceChildren();
@@ -69,8 +72,10 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
       const name = document.createElement("strong");
       name.textContent = entry.name;
       const description = document.createElement("span");
-      description.textContent = entry.width + " × " + entry.height + " cells"
-        + (entry.constraint ? " · " + placementHint(entry.id) : "");
+      const occupancy = HOVEL_OCCUPANCY.get(entry.id);
+      description.textContent = occupancy === undefined
+        ? entry.width + " × " + entry.height + " cells" + (entry.constraint ? " · " + placementHint(entry.id) : "")
+        : `Houses ${occupancy} people`;
       item.append(name, description);
       item.addEventListener("click", () => start(entry));
       list.append(item);
