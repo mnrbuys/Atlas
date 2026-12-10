@@ -5,13 +5,19 @@ import { makeHovelSurface, hovelAppearance } from "../render/hovel-art.js";
 import { makeChurchSurface } from "../render/church-art.js";
 import { makeFarmhouseSurface } from "../render/farmhouse-art.js";
 import { makeGranarySurface } from "../render/granary-art.js";
+import { makeWatermillSurface, paintMillWheel } from "../render/watermill-art.js";
 import { isPasture, makePastureSurface, pastureGates, pastureRoadRevision } from "../render/pasture-art.js";
 const intersects=([l,t,r,b],[left,top,right,bottom])=>r>=left&&l<=right&&b>=top&&t<=bottom;
 const siteSeed=({u0,v0})=>Math.imul(Math.round(u0/PLACEMENT_CELL_SIZE),73856093)^Math.imul(Math.round(v0/PLACEMENT_CELL_SIZE),19349663);
-const seeded=type=>type==='farmhouse'||type==='granary';
+const seeded=type=>type==='farmhouse'||type==='granary'||type==='water-mill';
 export function buildingLOD(zoom,previous=2){return 2-terrainDetailTier(zoom,2-previous);}
 function drawEffects({active,wheel,light,ink,effects,phase},seconds){
-  if(wheel){
+  if(wheel&&effects.millWheel){
+    wheel.clear();
+    paintMillWheel(effects.millWheel,seconds*1.1+phase,0,
+      (a,b,color,width)=>wheel.moveTo(...a).lineTo(...b).stroke({color,width}),
+      (points,color)=>wheel.poly(points.flat()).fill({color}));
+  }else if(wheel){
     wheel.clear().circle(0,0,4.5).fill({color:0x5f4831}).stroke({color:0xb69a6a,width:.65});
     for(let i=0;i<8;i++){const angle=i*Math.PI/4+seconds*1.75,x=Math.cos(angle),y=Math.sin(angle);
       wheel.moveTo(0,0).lineTo(x*4.25,y*4.25).stroke({color:0xc4a16b,width:.52});
@@ -47,7 +53,7 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
     textures.delete(key);textures.set(key,asset);return asset;}
   function discard(sprite,asset){sprite.destroy();asset.users--;}
   function remove(entry){entry.asset.users--;if(entry.snow)entry.snow.asset.users--;entry.group.destroy({children:true});}
-  function buildingAsset(site,lod,frozen,plan){
+  function buildingAsset(site,lod,frozen,plan,previewing=false){
     const {type,rotation,waterEdge,u0,v0,u1,v1}=site;
     const hovel=type.startsWith('hovel-');
     const church=type==='timber-church'||type==='stone-church';
@@ -55,13 +61,14 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
     const appearanceSeed=hovel?(site.appearanceSeed??hovelAppearance(site.id??0)):undefined;
     const local={type,rotation,waterEdge,u0:0,v0:0,u1:u1-u0,v1:v1-v0,appearanceSeed};
     const variant=hovel?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/${appearanceSeed.wallStyle??'legacy'}`:seed??plan?.key??'';
-    const paint=hovel?makeHovelSurface:church?makeChurchSurface:type==='farmhouse'?makeFarmhouseSurface:type==='granary'?makeGranarySurface:plan?makePastureSurface:makeBuildingSurface;
-    return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant].join('/'),()=>paint(local,frozen,lod,seed??plan?.gates));
+    const mill=type==='water-mill';
+    const paint=hovel?makeHovelSurface:church?makeChurchSurface:type==='farmhouse'?makeFarmhouseSurface:type==='granary'?makeGranarySurface:mill?makeWatermillSurface:plan?makePastureSurface:makeBuildingSurface;
+    return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant,mill&&previewing].join('/'),()=>paint(local,frozen,lod,seed??plan?.gates,previewing));
   }
   function addEffects(group,effects,phase){
     if(!effects.smoke&&!effects.forge&&!effects.wheel)return null;
     const ink=new pixi.Graphics(),wheel=effects.wheel?new pixi.Graphics():null,light=effects.forge?new pixi.Graphics():null;
-    if(wheel){wheel.position.set(...effects.wheel);wheel.rotation=effects.wheelLean;wheel.scale.x=.74;
+    if(wheel){wheel.position.set(...effects.wheel);if(!effects.millWheel){wheel.rotation=effects.wheelLean;wheel.scale.x=.74;}
       if(effects.wheelBehind)group.addChildAt(wheel,0);else group.addChild(wheel);}
     if(light){light.circle(...effects.forge,3.2).fill({color:0xf46926,alpha:.22});light.ellipse(...effects.forge,2.1,1.28).fill({color:0xff842c,alpha:.88});
       light.ellipse(...effects.forge,1,.64).fill({color:0xffdb8b});group.addChild(light);}
@@ -102,7 +109,7 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
       const plan=rect&&isPasture(placement.type)?gatePlan(rect):undefined;
       const key=rect?[placement.type,placement.rotation,placement.waterEdge,lod,frozen,plan?.key,seeded(placement.type)?siteSeed(rect):null].join('/'):'';
       if(ghostKey!==key){if(ghost)discard(ghost.sprite,ghost.asset);ghostKey=key;ghost=null;
-        if(rect){const asset=buildingAsset({...rect,...placement},lod,frozen,plan);ghost={asset,sprite:add(asset,preview)};}}
+        if(rect){const asset=buildingAsset({...rect,...placement},lod,frozen,plan,true);ghost={asset,sprite:add(asset,preview)};}}
       if(ghost){const [x,y]=project(rect.u0,rect.v0),{left,top}=ghost.asset.surface;
         ghost.sprite.position.set(x+left,y+top);ghost.sprite.alpha=.66;ghost.sprite.tint=placement.reason?0xff9e92:0xb3f0b3;}
       for(const [key,asset] of textures){if(textures.size<=192)break;if(asset.users>0)continue;textures.delete(key);asset.texture.destroy(true);}
