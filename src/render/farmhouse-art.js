@@ -39,7 +39,6 @@ function prop(c,[x,y],kind,seed,frozen){
 export function makeFarmhouseSurface(building,frozen,lod=0,seed=0){
   const {u1,v1,rotation=0}=building,turn=rotation&3;
   const point=(s,t)=>{const [u,v]=[[s,t],[1-t,s],[1-s,1-t],[t,1-s]][turn];return project(u*u1*2,v*v1*2);};
-  const effects={};
   const surface=structureSurface(buildingBounds(building),c=>{
     c.scale(.5,.5);
     const center=point(.5,.5),door=point(.5,.2),yard=point(.5,.04);
@@ -51,15 +50,21 @@ export function makeFarmhouseSurface(building,frozen,lod=0,seed=0){
     const drawProps=back=>{if(lod===2)return;items.filter(({p})=>(p[1]<center[1])===back).sort((a,b)=>a.p[1]-b.p[1]).forEach(({p,kind,i})=>prop(c,p,kind,seed+i,frozen));};
     drawProps(true);
     const g=[point(.12,.2),point(.88,.2),point(.88,.82),point(.12,.82)];
-    const e=g.map(p=>up(p,15)),r=[up(mix(e[0],e[3],.5),9),up(mix(e[1],e[2],.5),9)];
+    const wallHeight=15,gableRise=9;
+    const e=g.map(p=>up(p,wallHeight)),r=[up(mix(e[0],e[3],.5),gableRise),up(mix(e[1],e[2],.5),gableRise)];
     for(let i=0;i<4;i++){
       const face=(i+turn)&3;if(face!==1&&face!==2)continue;
-      const j=(i+1)&3,a=g[i],b=g[j],lit=face===2;
+      const j=(i+1)&3,a=g[i],b=g[j],lit=face===2,gable=i===1||i===3;
       const p=(t,z)=>up(mix(a,b,t),z);
       poly(c,[e[i],e[j],b,a],lit?'#b3a184':'#8d7c65');
       poly(c,[p(0,2.4),p(1,2.4),b,a],lit?'#827a69':'#645d50');
-      if(i===1||i===3)poly(c,[e[i],e[j],r[i===1?1:0]],lit?'#ad9b7c':'#88765c');
-      for(const t of [.03,.33,.67,.97])line(c,p(t,2.4),p(t,15),'#5f4935',.82);
+      if(gable)poly(c,[e[i],e[j],r[i===1?1:0]],lit?'#ad9b7c':'#88765c');
+      // Set openings inside the bays, not on the studs. On gable ends the
+      // studs run continuously up to the sloping roofline.
+      for(const t of gable?[.03,.33,.5,.67,.97]:[.03,.33,.67,.97]){
+        const top=wallHeight+(gable?2*gableRise*Math.min(t,1-t):0);
+        line(c,p(t,2.4),p(t,top),'#5f4935',.82);
+      }
       line(c,p(0,12.6),p(1,12.6),'#65503a',.67);
       if(i===0){
         poly(c,[p(.33,9.5),p(.67,9.5),p(.67,0),p(.33,0)],'#54402d');
@@ -67,15 +72,15 @@ export function makeFarmhouseSurface(building,frozen,lod=0,seed=0){
         line(c,p(.36,2.5),p(.64,7.3),'#97704a',.48);
         poly(c,[p(.42,14.4),p(.58,14.4),p(.58,12.9),p(.42,12.9)],'#473727');
       }
-      for(const t of i===0?[.19,.81]:[.42,.66]){
+      for(const t of [.18,.82]){
         poly(c,[p(t-.066,8.5),p(t+.066,8.5),p(t+.066,5.3),p(t-.066,5.3)],'#3c3228');
         line(c,p(t-.08,5.1),p(t+.08,5.1),'#b29873',.5);
       }
       if(lod<2&&hash(seed,i,96)<.72){
-        const t=hash(seed,i,97)<.5?.1:.9;
+        const t=hash(seed,i,97)<.5?.055:.945;
         let last=p(t,0);
         for(let k=1;k<14;k++){
-          const q=p(t+Math.sin(k*.75)*.028,k*.76);
+          const q=p(t+Math.sin(k*.75)*.018,k*.76);
           line(c,last,q,'#4e5e37',.33);
           oval(c,[q[0]+(k%2?.42:-.42),q[1]-.12],.55,.32,frozen?'#818a6c':k%3?'#687c48':'#879657');last=q;
         }
@@ -94,12 +99,7 @@ export function makeFarmhouseSurface(building,frozen,lod=0,seed=0){
       }
     }
     line(c,r[0],r[1],frozen?'#edf0f0':'#b29a63',1.15);
-    const flue=mix(r[0],r[1],.26),cap=up(flue,3.3),[x,y]=cap;
-    poly(c,[[x-1.15,y],[x+.1,y+.58],[x+.1,flue[1]+.65],[x-1.15,flue[1]]],'#857760');
-    poly(c,[[x+.1,y+.58],[x+1.2,y],[x+1.2,flue[1]],[x+.1,flue[1]+.65]],'#625847');
-    poly(c,[[x-1.15,y],[x,y-.58],[x+1.2,y],[x+.1,y+.58]],frozen?'#bfc4b9':'#a3977f');
-    if(lod===0)effects.smoke=cap.map(n=>n*.5);
     drawProps(false);
   },[4,2,1][lod]??1);
-  return {...surface,effects};
+  return {...surface,effects:{}};
 }
