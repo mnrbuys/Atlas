@@ -21,7 +21,7 @@ const catalog = [
   ["hovel-3x3-stone","Stone Hovel · 3 × 3","housing",3,3,"hovel","Housing"],
   ["timber-church","Timber Church","civic",3,4,"church","Worship"],
   ["stone-church","Stone Church","civic",3,4,"church","Worship"],
-  ["farmhouse","Farmhouse","food",8,8,"cottage","Agriculture"],
+  ["farmhouse","Farmhouse","food",4,4,"cottage","Agriculture"],
   ["granary","Granary","food",4,4,"barn","Storage"],
   ["water-mill","Water Mill","food",8,8,"mill","Mid Production","water",{"Wheat Grain":2},{Flour:2}],
   ["bakery","Bakery","food",4,4,"workshop","Food Production",null,{Flour:2,Firewood:1},{Bread:3}],
@@ -46,7 +46,7 @@ const catalog = [
   ["surface-mine","Surface Mine","mining",4,4,"quarry","Extraction","rock",{},{Ore:1}],
   ["deep-mine","Deep Mine","mining",8,8,"quarry","Extraction","rock",{},{Ore:2}],
   ["mason","Mason","mining",8,8,"yard","Crafting",null,{Stone:2},{"Cut Stone":2}],
-  ["potters-workshop","Potter's Workshop","mining",8,8,"kiln","Crafting",null,{Clay:2,Firewood:1},{Pottery:2}],
+  ["potters-workshop","Potter's Workshop","mining",8,8,"kiln","Crafting",null,{Clay:2},{Pottery:2}],
   ["bloomery","Bloomery","mining",8,8,"kiln","Mid Production",null,{Ore:2,Charcoal:1},{"Iron Bloom":1}],
   ["blacksmith","Blacksmith","mining",8,8,"workshop","Crafting",null,{"Iron Bloom":1,Charcoal:1},{Tools:1}],
   ["storehouse","Storehouse","storage",8,8,"barn","Storage"],
@@ -59,6 +59,15 @@ export const BUILDINGS=Object.freeze(Object.fromEntries(catalog.map(([id,name,ca
   capacity:role==="Storage"||role==="Logistics"?60:20,
 }])));
 export const buildings=[];
+export function nearestFarmhouse({u0,v0,u1,v1}) {
+  let nearest=null,best=Infinity;
+  for(const building of buildings) {
+    if(building.type!=="farmhouse")continue;
+    const distance=(building.u0+building.u1-u0-u1)**2+(building.v0+building.v1-v0-v1)**2;
+    if(distance<best||(distance===best&&building.id<nearest.id)){nearest=building;best=distance;}
+  }
+  return nearest;
+}
 const WOODLAND=new Set([Biome.OAK_WOODLAND,Biome.BEECH_WOODLAND,Biome.ROYAL_FOREST]);
 const ROCK=new Set([Biome.MOUNTAIN,Biome.CRAG,Biome.LIMESTONE_PAVEMENT]);
 const intersects=(a,b)=>a.u0<b.u1&&a.u1>b.u0&&a.v0<b.v1&&a.v1>b.v0;
