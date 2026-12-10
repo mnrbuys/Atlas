@@ -4,6 +4,7 @@ import { fieldCorners } from "../systems/FieldManager.js";
 import { project } from "../world/grid.js";
 import { path, polygon } from "./chunk-surface.js";
 import { drawHouse, roofTiles, snowRoof, timberWall } from "./settlement.js";
+import { buildingTextureResolution } from "./building-texture-density.js";
 
 const BUILDING_ART_SCALE = .5;
 const at = (a,b,t) => [mix(a[0],b[0],t),mix(a[1],b[1],t)];
@@ -288,12 +289,16 @@ function drawPlaced(context,building,frozen,seed,detailed,effects) {
   }
 }
 
-export function structureSurface(bounds,painter,resolution=2) {
+export function structureSurface(bounds,painter,baseResolution=2) {
   const [left,top,right,bottom]=bounds.map((n,i)=>i<2?Math.floor(n):Math.ceil(n));
   const width=right-left,height=bottom-top;
-  const canvas=document.createElement("canvas");canvas.width=width*resolution;canvas.height=height*resolution;
+  const resolution=buildingTextureResolution(baseResolution);
+  const canvas=document.createElement("canvas");
+  canvas.width=Math.ceil(width*resolution);canvas.height=Math.ceil(height*resolution);
   const context=canvas.getContext("2d",{willReadFrequently:true});
-  context.setTransform(resolution,0,0,resolution,-resolution*left,-resolution*top);painter(context);
+  // Match the exact canvas-to-sprite mapping even for fractional resolutions.
+  const xResolution=canvas.width/width,yResolution=canvas.height/height;
+  context.setTransform(xResolution,0,0,yResolution,-xResolution*left,-yResolution*top);painter(context);
   return {canvas,left,top,width,height,context,resolution};
 }
 

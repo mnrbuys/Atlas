@@ -1,5 +1,6 @@
 import { PLACEMENT_CELL_SIZE, project } from '../world/grid.js';
 import { buildingBounds, structureSurface } from './building-art.js';
+import { withBuildingTextureScale } from './building-texture-density.js';
 
 // Keep the pre-upscale model size as the reference for fixed-size details.
 const originalCells = Object.freeze({
@@ -19,7 +20,6 @@ export function buildingArtScale({type,u0,v0,u1,v1}) {
 export function placedArtBounds(building) {
   const bounds = buildingBounds(building), scale = buildingArtScale(building);
   if (scale === 1 && !isChurch(building.type) && !building.type.startsWith('hovel-')) return bounds;
-  // Account for scaled padding, plus the hovel painter's extra margin and rounding.
   const extra = 40*(scale-1)+5*scale;
   return bounds.map((n,i)=>n+(i<2?-extra:extra));
 }
@@ -58,18 +58,18 @@ function churchFallback(building,frozen,lod) {
 
 export function paintPlacedBuilding(paint,building,frozen,lod,variant,previewing) {
   const scale=buildingArtScale(building);
-  // Normalize plan dimensions before painting, then scale the sprite uniformly.
-  // This fits the actual grid rectangle without tilting vertical walls on rotation.
+  // Preserve the model proportions while painting directly into a denser canvas.
   const model=scale===1?building:{...building,u1:building.u1/scale,v1:building.v1/scale};
-  let surface;
-  try {
-    surface=paint(model,frozen,lod,variant,previewing);
-  } catch(error) {
-    if(!isChurch(building.type))throw error;
-    const message=String(error);
-    if(!reported.has(message)){reported.add(message);console.warn('Church artwork failed; using simplified church.',error);}
-    surface=churchFallback(model,frozen,lod);
-  }
+  const surface=withBuildingTextureScale(scale,()=>{
+    try {
+      return paint(model,frozen,lod,variant,previewing);
+    } catch(error) {
+      if(!isChurch(building.type))throw error;
+      const message=String(error);
+      if(!reported.has(message)){reported.add(message);console.warn('Church artwork failed; using simplified church.',error);}
+      return churchFallback(model,frozen,lod);
+    }
+  });
   if(scale===1)return surface;
   const {left,top,width,height,resolution}=surface;
   const effects={...surface.effects};
