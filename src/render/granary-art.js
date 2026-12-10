@@ -15,16 +15,19 @@ function box(c,g,base,top,colors){
 }
 function diamond([x,y],w,d){return [[x,y-d],[x+w,y],[x,y+d],[x-w,y]];}
 function supplies(c,[x,y],kind,seed,lod){
-  oval(c,[x+.45,y+.23],2.65,.83,'#222b2055');
   if(kind===0){
-    const n=2+Math.floor(hash(seed,0,77)*3);
-    for(let i=0;i<n;i++){
-      const p=[x+(i%2-.5)*1.6+(hash(seed,i,78)-.5)*.45,y-(i>=2?1.15:0)+i%2*.25];
-      oval(c,up(p,.73),1.18,.88,i%2?'#b49a70':'#9a8059');
-      oval(c,up(p,1.39),.34,.23,'#c5ab7d');
-      if(lod===0)line(c,up(p,1.2),[p[0]+.31,p[1]-1.16],'#66523b',.21);
+    const wide=hash(seed,0,77)>.48;
+    const tiers=wide?[4,3,2]:[3,2,1];
+    oval(c,[x+.55,y+.24],wide?5.0:4.15,1.15,'#222b2055');
+    for(const [tier,count] of tiers.entries())for(let i=0;i<count;i++){
+      const n=tier*4+i,r=hash(seed,n,78),s=hash(seed,n,79);
+      const p=[x+(i-(count-1)*.5)*2.12+(r-.5)*.37,y-tier*1.35+(s-.5)*.37];
+      oval(c,up(p,.73),1.39+r*.19,1.02+s*.13,r>.5?'#b49a70':'#9a8059');
+      oval(c,up(p,1.48),.39,.24,'#c5ab7d');
+      if(lod===0)line(c,up(p,1.25),[p[0]+.34,p[1]-1.21],'#66523b',.24);
     }
   }else if(kind===1){
+    oval(c,[x+.55,y+.24],4.65,1.55,'#222b2055');
     const crate=(p,base,size)=>{
       const g=diamond(p,size,size*.53);
       box(c,g,base,base+size*1.12,['#715136','#8c6742','#a68354']);
@@ -33,9 +36,22 @@ function supplies(c,[x,y],kind,seed,lod){
         line(c,up(a,base+.14),up(b,base+size*.98),'#b08b5b',.31);
       }
     };
-    crate([x-.67,y-.23],0,1.48);crate([x+1.02,y+.43],0,1.18);
-    if(hash(seed,0,79)>.45)crate([x-.67,y-.23],1.66,1.05);
+    const stacks=[
+      {p:[x+.05,y-1.28],size:1.75,count:2},
+      {p:[x-2.15,y-.25],size:1.88,count:hash(seed,0,79)>.45?3:2},
+      {p:[x+2.18,y-.08],size:1.72,count:hash(seed,1,79)>.55?2:1},
+      {p:[x+.05,y+1.18],size:1.64,count:1},
+    ];
+    for(const {p,size,count} of stacks){
+      let base=0;
+      for(let i=0;i<count;i++){
+        const width=size*(1-i*.13);
+        crate([p[0]+i*.12,p[1]],base,width);
+        base+=width*1.12;
+      }
+    }
   }else{
+    oval(c,[x+.45,y+.23],2.65,.83,'#222b2055');
     const n=1+Math.floor(hash(seed,0,80)*2);
     for(let i=0;i<n;i++){
       const px=x+(i-(n-1)*.5)*2.1,py=y+i*.36,h=2.1+hash(seed,i,81)*.75;
