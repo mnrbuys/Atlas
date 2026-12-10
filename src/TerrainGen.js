@@ -2,6 +2,7 @@ import { Biome, COASTAL_SHELF, MAP_HEIGHT, MAP_SCALE, MAP_WIDTH, WORLD_SEED } fr
 import { clamp, fade, mix } from "./math.js";
 import { BRITAIN_COAST, geoToTile } from "./world/britain.js";
 import { makeChannelCurves, routeWater } from "./world/drainage.js";
+import { addFineRelief } from "./world/fine-relief.js";
 import { makeHillshade } from "./world/hillshade.js";
 import { makeSimplex } from "./world/simplex.js";
 
@@ -287,6 +288,8 @@ export class TerrainGen {
     const stream = this.streamDistance = distanceTo(this.channel, 1);
     const tide = distanceTo(this.estuary, 1);
     addLandRelief(this, stream, tide, noise);
+    // Tile-scale relief keeps hills and mountains defined at close zoom.
+    addFineRelief(this, MAP_WIDTH, MAP_HEIGHT, stream, tide, seed);
     for (let index = 0; index < CELL_COUNT; index++) {
       if (this.channel[index]) this.elevation[index] = Math.max(1,
         this.elevation[index] - Math.min(16, 2 + Math.log2(this.flow[index]) * .9));
