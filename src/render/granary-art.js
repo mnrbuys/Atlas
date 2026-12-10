@@ -2,6 +2,7 @@ import { hash } from '../math.js';
 import { project } from '../world/grid.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { snowRoof } from './settlement.js';
+import { thatchGrain, wallGrain } from './farm-materials.js';
 
 const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
 const up=([x,y],z)=>[x,y-z];
@@ -116,7 +117,15 @@ export function makeGranarySurface(building,frozen,lod=0,seed=0){
       poly(c,[f[i],f[j],e[j],e[i]],lit?'#94704b':'#6d5139');
       panel(0,1,floor-.5,floor+.8,lit?'#6a4b31':'#4d3728');
       if(lod<2){
-        for(let z=floor+1.8;z<wall;z+=1.02){line(c,p(0,z),p(1,z),lit?'#62462f':'#4f3829',.33);if(lod===0)line(c,p(.025,z+.26),p(.975,z+.26),lit?'#ad875b':'#826247',.19);}
+        for(let row=0,z=floor+.8;z<wall;row++,z+=1.02){
+          const top=Math.min(wall,z+1.02);
+          if(hash(seed+i,row,141)>.48)panel(0,1,z,top,lit?'#a17b515c':'#8c684658');
+          if(row>0){
+            line(c,p(0,z),p(1,z),lit?'#62462f':'#4f3829',lod===0?.33:.45);
+            if(z+.27<wall)line(c,p(.025,z+.27),p(.975,z+.27),lit?'#bc9565':'#95714e',lod===0?.20:.32);
+          }
+        }
+        wallGrain(c,p,floor+.85,()=>wall,seed+i,lod,lit);
         for(const t of [.035,.965])line(c,p(t,floor),p(t,wall),'#513927',.67);
       }
       if(i===2){
@@ -136,10 +145,7 @@ export function makeGranarySurface(building,frozen,lod=0,seed=0){
       poly(c,[a,b,lower[j],lower[i]],lit?'#7b603b':'#58452f');
       poly(c,[a,b,peak],frozen?(lit?'#e4ecee':'#b9c8cc'):lit?'#a58a55':'#7e6944');
       if(frozen&&lod===0)snowRoof(c,a,b,peak,peak,!lit,seed+i);
-      if(!frozen&&lod<2)for(let k=0;k<(lod===0?48:13);k++){
-        const edge=mix(a,b,hash(seed,k,88+i)),t=hash(seed,k,95+i);
-        line(c,mix(peak,edge,t),mix(peak,edge,Math.min(1,t+.14+hash(seed,k,104)*.3)),k%2?'#c5a96c83':'#58442d79',.32);
-      }
+      if(!frozen)thatchGrain(c,a,b,peak,peak,seed+i,lod);
     }
     drawProps(true);
   },[4,2,1][lod]??1);

@@ -2,6 +2,7 @@ import { hash } from '../math.js';
 import { project } from '../world/grid.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { snowRoof } from './settlement.js';
+import { thatchGrain, wallGrain } from './farm-materials.js';
 
 const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
 const up=([x,y],z)=>[x,y-z];
@@ -47,6 +48,7 @@ function storage(c,point,turn,frozen,lod){
     poly(c,[g[i],g[j],e[j],e[i]],lit?'#886847':'#634c36');
     if(lod<2)for(const t of [.12,.27,.42,.57,.72,.87]){
       line(c,mix(g[i],g[j],t),mix(e[i],e[j],t),lit?'#654a34':'#493726',.28);
+      line(c,mix(g[i],g[j],t+.035),mix(e[i],e[j],t+.035),lit?'#a3835a':'#806145',.22);
     }
     if(i===1){
       const a=mix(g[i],g[j],.24),b=mix(g[i],g[j],.76);
@@ -88,9 +90,16 @@ export function makeFarmhouseSurface(building,frozen,lod=0,seed=0){
       poly(c,[e[i],e[j],b,a],lit?'#b3a184':'#8d7c65');
       poly(c,[p(0,2.4),p(1,2.4),b,a],lit?'#827a69':'#645d50');
       if(gable)poly(c,[e[i],e[j],r[i===1?1:0]],lit?'#ad9b7c':'#88765c');
+      const wallTop=t=>wallHeight+(gable?2*gableRise*Math.min(t,1-t):0);
+      wallGrain(c,p,2.4,wallTop,seed+i,lod,lit);
+      if(lod<2){
+        line(c,p(0,1.2),p(1,1.2),'#49423878',.32);
+        for(const t of [.16,.40,.65,.87])line(c,p(t,0),p(t,1.2),'#49423878',.26);
+        for(const t of [.08,.29,.55,.78])line(c,p(t,1.2),p(t,2.4),'#49423878',.26);
+      }
       for(const t of gable?[.03,.33,.5,.67,.97]:[.03,.33,.67,.97]){
-        const top=wallHeight+(gable?2*gableRise*Math.min(t,1-t):0);
-        line(c,p(t,2.4),p(t,top),'#5f4935',.82);
+        line(c,p(t,2.4),p(t,wallTop(t)),'#5f4935',.82);
+        if(lod<2)line(c,p(t+.018,2.55),p(t+.018,wallTop(t+.018)-.16),lit?'#987a55':'#7b6248',.22);
       }
       line(c,p(0,12.6),p(1,12.6),'#65503a',.67);
       if(i===0){
@@ -118,12 +127,9 @@ export function makeFarmhouseSurface(building,frozen,lod=0,seed=0){
     for(const [i,[a,b,d,f]] of planes.entries()){
       const lit=mix(a,b,.5)[0]<mix(f,d,.5)[0];
       poly(c,[a,b,d,f],frozen?(lit?'#e4ecee':'#b9c8cc'):lit?'#a78d56':'#806a44');
-      line(c,a,b,'#675234',1.45);
       if(frozen&&lod===0)snowRoof(c,a,b,f,d,!lit,seed+i);
-      if(!frozen&&lod<2)for(let k=0;k<(lod===0?94:25);k++){
-        const t=hash(seed,k,99+i),z=hash(seed,k,101+i),edge=mix(a,b,t),ridge=mix(f,d,t);
-        line(c,mix(ridge,edge,z),mix(ridge,edge,Math.min(1,z+.16+hash(seed,k,105)*.26)),k%2?'#c3a86b81':'#604d347d',.36);
-      }
+      if(!frozen)thatchGrain(c,a,b,d,f,seed+i,lod);
+      line(c,a,b,'#675234',1.45);
     }
     line(c,r[0],r[1],frozen?'#edf0f0':'#b29a63',1.15);
     if(storeInFront)storage(c,point,turn,frozen,lod);
