@@ -1,12 +1,14 @@
 import { clamp } from "../math.js";
 import { Biome, MAP_HEIGHT, MAP_WIDTH } from "../config.js";
 import { DAYS_PER_MONTH, MONTHS_PER_YEAR } from "./Calendar.js";
+import { nearestFarmhouse } from "./BuildingManager.js";
 import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE, project, snapPlacementCell, unproject } from "../world/grid.js";
 
 const YEAR_DAYS = DAYS_PER_MONTH * MONTHS_PER_YEAR;
 const MIN_SIDE = 2 * PLACEMENT_CELL_SIZE;
 const MAX_SIDE = 10;
 const WOODLAND = new Set([Biome.OAK_WOODLAND, Biome.BEECH_WOODLAND, Biome.ROYAL_FOREST]);
+const FARMHOUSE_REQUIRED = "Build a Farmhouse under Construct → Farming & Food before assigning a field.";
 export const PASTURE_TYPES = Object.freeze({pasture:"Unassigned", "cow-pasture":"Cattle", "horse-pasture":"Horses", "sheep-pasture":"Sheep"});
 // Prototype balance: one animal per map tile (64 placement cells), minimum one.
 export function pastureCapacity({u0,v0,u1,v1}) {
@@ -73,8 +75,9 @@ export class FieldManager extends EventTarget {
     this.#buildingOverlap = overlap;
   }
 
-  validate(rect) {
+  validate(rect, pastureType = null) {
     const {u0, v0, u1, v1} = rect;
+    if (!pastureType && !nearestFarmhouse(rect)) return FARMHOUSE_REQUIRED;
     if (![u0,v0,u1,v1].every(value => Number.isInteger(value * PLACEMENT_CELLS_PER_TILE))
       || u0 < 0 || v0 < 0 || u1 > MAP_WIDTH || v1 > MAP_HEIGHT) {
       return "The plot must use the placement grid inside the map.";
@@ -104,11 +107,12 @@ export class FieldManager extends EventTarget {
 
   create(rect, pastureType = null) {
     if (pastureType !== null && !Object.hasOwn(PASTURE_TYPES,pastureType)) return null;
-    if (this.validate(rect)) return null;
+    if (this.validate(rect,pastureType)) return null;
     while (this.fields.some(field => field.id === this.#nextId)) this.#nextId++;
     const id = this.#nextId++;
     const field = {...rect, id, name: (pastureType ? "Pasture #" : "Field #") + id,
-      crop: "fallow", stage: "Plowed", fertility: 100, ...(pastureType ? {pastureType} : {})};
+      crop: "fallow", stage: "Plowed", fertility: 100,
+      ...(pastureType ? {pastureType} : {farmhouseId: nearestFarmhouse(rect).id})};
     this.fields.push(field);
     this.dispatchEvent(new CustomEvent("footprintchange", {detail: field}));
     this.select(field);
@@ -240,7 +244,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
     const next = start && hover ? fieldRectangle(start, hover) : null;
     if (next && preview && ["u0","v0","u1","v1"].every(key=>preview[key]===next[key])) return;
     preview = next;
-    invalid = preview ? manager.validate(preview) : "";
+    invalid = preview ? manager.validate(preview,pastureType) : "";
     dirty = true;
   }
 
@@ -317,8 +321,8 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
     if (field) setMode(false, field.name + " designated.");
     else {
       flashUntil = performance.now()+620;
-      failure = manager.validate(preview);
-      status.textContent = failure + " Choose another corner.";
+      failure = manager.validate(preview,pastureType);
+      status.textContent = failure === FARMHOUSE_REQUIRED ? failure : failure + " Choose another corner.";
       dirty = true;
     }
   });
