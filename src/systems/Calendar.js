@@ -4,6 +4,7 @@ export const DAYS_PER_MONTH = 30;
 export const MONTHS_PER_YEAR = 12;
 export const FIRST_YEAR = 1066;
 export const TIME_SPEEDS = Object.freeze([0, 1, 3, 10]);
+const SECONDS_PER_DAY_AT_NORMAL_SPEED = 3;
 
 export const MONTHS = Object.freeze([
   ["January", "Mid Winter", "winter", "mid"],
@@ -57,6 +58,6 @@ export class Calendar {
   }
 
   advance(seconds) {
-    if (Number.isFinite(seconds) && seconds > 0) this.#tick += seconds * this.#speed;
+    if (Number.isFinite(seconds) && seconds > 0) this.#tick += seconds * this.#speed / SECONDS_PER_DAY_AT_NORMAL_SPEED;
   }
 }
