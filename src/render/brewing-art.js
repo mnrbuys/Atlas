@@ -60,7 +60,6 @@ function pyramid(c,e,peak,frozen,lod,seed,kind){
   const order=[0,1,2,3].sort((a,b)=>mix(e[a],e[(a+1)&3],.5)[1]-mix(e[b],e[(b+1)&3],.5)[1]);
   for(const i of order){const a=e[i],b=e[(i+1)&3];roofFace(c,[a,b,peak,peak],mix(a,b,.5)[0]<peak[0],frozen,lod,seed+i,kind);}
 }
-// Timber-framed or stone walls, including gable infill, then openings on top.
 function walls(c,{g,e,h,turn,gables=[],ridgeFor,rise=0,plinth=0,upper='plaster',lod,seed,openings}){
   for(let i=0;i<4;i++){
     if(!visible(i,turn))continue;
@@ -72,7 +71,7 @@ function walls(c,{g,e,h,turn,gables=[],ridgeFor,rise=0,plinth=0,upper='plaster',
       for(const s of [.02,.98])line(c,p(s,0),p(s,h),shade('#c9bda5',k),.45);
     }else{
       wallGrain(c,p,plinth+.1,top,seed+i,lod,lit);
-      const studs=upper==='studs'?(lod===0?12:lod===1?7:3):(lod<2?3:1);
+      const studs=upper==='studs'?(lod===0?14:lod===1?8:3):(lod<2?4:1);
       for(let n=0;n<=studs;n++){const s=.02+.96*n/studs;line(c,p(s,plinth),p(s,top(s)-.05),shade('#5a4230',k),n===0||n===studs?.5:.3);}
       for(const z of [plinth,h*.55,h-.15])if(z>0)line(c,p(0,z),p(1,z),shade('#5a4230',k),.38);
     }
@@ -160,12 +159,12 @@ function leanTo(c,L,[l,t,r,b],high,low,frozen,lod,seed){
     if(!visible(i,L.turn))continue;
     const j=(i+1)&3,lit=((i+L.turn)&3)===2;
     poly(c,[g[i],g[j],e[j],e[i]],lit?'#8a6a47':'#664e37');
-    if(lod<2)for(let n=1;n<8;n++)line(c,mix(g[i],g[j],n/8),mix(e[i],e[j],n/8),'#4c3828',.16);
+    if(lod<2)for(let n=1;n<9;n++)line(c,mix(g[i],g[j],n/9),mix(e[i],e[j],n/9),'#4c3828',.16);
   }
   roofFace(c,[e[1],e[2],e[3],e[0]],mix(e[1],e[2],.5)[0]<mix(e[0],e[3],.5)[0],frozen,lod,seed,'thatch');
 }
 function furnace(c,L,cx,cy,frozen,lod,effects){
-  const g=L.quad(cx-.07,cy-.07,cx+.07,cy+.07);
+  const g=L.quad(cx-.07,cy-.06,cx+.07,cy+.06);
   box(c,g,0,1.8,L.turn,['#665f53','#8e8170','#a29781']);
   const top=up(L.point(cx,cy),1.8);
   oval(c,top,1.35,.58,'#7c4b2c');oval(c,up(top,.32),1.18,.5,frozen?'#a8a59a':'#b56f3e');oval(c,up(top,.36),.9,.37,'#4b3426');
@@ -179,29 +178,30 @@ function furnace(c,L,cx,cy,frozen,lod,effects){
   }
 }
 
-// Malthouse: long malting floor range with louvred vents, a loft taking-in door
-// and hoist, and a stone kiln capped with a tiled pyramid roof and smoke cowl.
+// Malthouse (4 x 6): long two-storey malting range on a stone plinth, louvred
+// drying vents, a loft taking-in door and hoist, and a stone kiln with a tiled
+// pyramid roof and smoking cowl.
 export function makeMalthouseSurface(building,frozen,lod=0,seed=0){
   const L=layout(building),{point,quad,turn}=L,effects={};
   const surface=structureSurface(buildingBounds(building),c=>{
-    const mainC=point(.5,.64),kilnC=point(.5,.17);
-    shadow(c,mainC,4.4,2);shadow(c,kilnC,3.2,1.4);
-    for(const t of [.975,.995])oval(c,point(.5,t),1.2,.42,'#7c5c4466');
+    const mainC=point(.5,.63),kilnC=point(.5,.165);
+    shadow(c,mainC,5,2.2);shadow(c,kilnC,3.6,1.5);
+    for(const t of [.975,.995])oval(c,point(.5,t),1.3,.45,'#7c5c4466');
     const items=[];
-    items.push({y:mainC[1],draw:()=>gabled(c,L,{rect:[.14,.31,.86,.96],h:7.2,rise:5,alongT:true,plinth:3,upper:'plaster',roof:'thatch',lod,frozen,seed,openings:(i,p,lit)=>{
+    items.push({y:mainC[1],draw:()=>gabled(c,L,{rect:[.12,.30,.88,.96],h:7.4,rise:5.2,alongT:true,plinth:3,upper:'plaster',roof:'thatch',lod,frozen,seed,openings:(i,p,lit)=>{
       if(i===1||i===3){
-        for(const s of [.16,.39,.62,.85])slit(c,p,s,.025,.8,1.5);
-        for(const s of [.27,.73])windowOpening(c,p,s,.06,4.1,1.7,lit,lod,'louvre');
+        for(const s of [.12,.30,.48,.66,.84])slit(c,p,s,.022,.8,1.5);
+        for(const s of [.22,.5,.78])windowOpening(c,p,s,.055,4.2,1.7,lit,lod,'louvre');
       }else if(i===2){
         door(c,p,.5,.17,3.6,lod);
-        windowOpening(c,p,.5,.11,7.7,2.1,lit,lod,'louvre');
-        const o=outward(p,mainC),beam=p(.5,10.4),tip=[beam[0]+o[0]*2,beam[1]+o[1]*2];
+        windowOpening(c,p,.5,.11,7.8,2.1,lit,lod,'louvre');
+        const o=outward(p,mainC),beam=p(.5,10.6),tip=[beam[0]+o[0]*2,beam[1]+o[1]*2];
         line(c,beam,tip,'#5b4331',.5);
         if(lod<2){line(c,tip,[tip[0],tip[1]+2.3],'#c9b085',.12);oval(c,[tip[0],tip[1]+.35],.25,.22,'#4d3b2c');}
       }
     }})});
     items.push({y:kilnC[1],draw:()=>{
-      const g=quad(.18,.03,.82,.31),h=9,e=g.map(q=>up(q,h));
+      const g=quad(.17,.03,.83,.30),h=9.2,e=g.map(q=>up(q,h));
       walls(c,{g,e,h,turn,upper:'stone',lod,seed:seed+5,openings:(i,p,lit)=>{
         if(i===1||i===3){
           arch(c,p,.5,.14,0,1.8,'#2b211d');
@@ -210,10 +210,10 @@ export function makeMalthouseSurface(building,frozen,lod=0,seed=0){
           slit(c,p,.5,.03,5.6,1.6);
         }
       }});
-      pyramid(c,e,up(point(.5,.17),h+5.2),frozen,lod,seed+20,'tile');
-      effects.smoke=cowl(c,L,.5,.17,.07,.04,h+3.6,frozen,lod,seed+30);
+      pyramid(c,e,up(point(.5,.165),h+5.4),frozen,lod,seed+20,'tile');
+      effects.smoke=cowl(c,L,.5,.165,.065,.04,h+3.8,frozen,lod,seed+30);
     }});
-    const slots=[[.06,.55],[.94,.72],[.22,.995],[.78,.995]];
+    const slots=[[.05,.52],[.95,.70],[.2,.995],[.8,.995]];
     const offset=Math.floor(hash(seed,0,70)*4);
     const props=[p=>sackPile(c,p,seed+1,lod===2?3:4+Math.floor(hash(seed,1,70)*3)),p=>{basket(c,p);if(lod<2)basket(c,[p[0]+1.5,p[1]+.4]);},p=>{barrel(c,p,1.45,.6);if(lod<2)barrel(c,[p[0]+1.4,p[1]+.35],1.3,.55);}];
     props.forEach((draw,k)=>{const p=point(...slots[(k+offset)%4]);items.push({y:p[1],draw:()=>draw(p)});});
@@ -222,20 +222,20 @@ export function makeMalthouseSurface(building,frozen,lod=0,seed=0){
   return {...surface,effects};
 }
 
-// Brew house: close-studded timber hall with a smoke louvre and ale-stake,
-// a planked lean-to store, an open brewing furnace with copper, and a well.
+// Brew house (5 x 6): close-studded timber hall with a smoke louvre and
+// ale-stake, a planked lean-to store, an open brewing furnace with copper, and a well.
 export function makeBrewhouseSurface(building,frozen,lod=0,seed=0){
   const L=layout(building),{point}=L,effects={};
   const surface=structureSurface(buildingBounds(building),c=>{
-    const hall=point(.34,.61),h=7.8,rise=5.6;
-    shadow(c,hall,6,2.5);shadow(c,point(.86,.6),1.6,.6);
-    for(const t of [.93,.97,1])oval(c,point(.36,t),1.2,.45,'#7c5c4466');
+    const hall=point(.34,.6),h=8,rise=5.8;
+    shadow(c,hall,6.4,2.6);shadow(c,point(.88,.6),1.6,.6);
+    for(const t of [.94,.975,1])oval(c,point(.36,t),1.25,.46,'#7c5c4466');
     const items=[];
     items.push({y:hall[1],draw:()=>{
-      gabled(c,L,{rect:[.06,.32,.62,.9],h,rise,alongT:false,plinth:1,upper:'studs',roof:'thatch',lod,frozen,seed,openings:(i,p,lit)=>{
+      gabled(c,L,{rect:[.05,.30,.63,.92],h,rise,alongT:false,plinth:1,upper:'studs',roof:'thatch',lod,frozen,seed,openings:(i,p,lit)=>{
         if(i===0||i===2){
           door(c,p,.42,.09,4.4,lod);
-          for(const s of [.15,.76])windowOpening(c,p,s,.055,3.2,1.7,lit,lod,'shutter');
+          for(const s of [.14,.76])windowOpening(c,p,s,.05,3.2,1.7,lit,lod,'shutter');
           const o=outward(p,hall),root=p(.42,5.6),tip=[root[0]+o[0]*2.6,root[1]+o[1]*2.6-.4];
           line(c,root,tip,'#5b4331',.42);
           const bush=[tip[0],tip[1]+1.05];
@@ -244,17 +244,20 @@ export function makeBrewhouseSurface(building,frozen,lod=0,seed=0){
             const a=hash(seed,k,81)*Math.PI*2,r=Math.sqrt(hash(seed,k,82))*.6;
             oval(c,[bush[0]+Math.cos(a)*r,bush[1]+Math.sin(a)*r*.85],.27,.23,frozen?'#8a9686':k%3?'#5f7a43':'#7d9150');
           }
-        }else windowOpening(c,p,.5,.07,8.6,1.5,lit,lod,'louvre');
+        }else{
+          for(const s of [.3,.7])windowOpening(c,p,s,.06,3.4,1.6,lit,lod,'shutter');
+          windowOpening(c,p,.5,.07,8.8,1.5,lit,lod,'louvre');
+        }
       }});
-      effects.smoke=cowl(c,L,.34,.61,.035,.035,h+rise-.8,frozen,lod,seed+30);
+      effects.smoke=cowl(c,L,.34,.61,.035,.03,h+rise-.8,frozen,lod,seed+30);
     }});
-    const store=point(.7,.62);
-    items.push({y:store[1],draw:()=>leanTo(c,L,[.63,.4,.77,.84],5.2,3.3,frozen,lod,seed+40)});
-    const fp=point(.87,.6);
-    items.push({y:fp[1],draw:()=>furnace(c,L,.87,.6,frozen,lod,effects)});
-    const wp=point(.84,.16);
+    const store=point(.71,.62);
+    items.push({y:store[1],draw:()=>leanTo(c,L,[.64,.38,.78,.86],5.3,3.4,frozen,lod,seed+40)});
+    const fp=point(.88,.6);
+    items.push({y:fp[1],draw:()=>furnace(c,L,.88,.6,frozen,lod,effects)});
+    const wp=point(.85,.15);
     items.push({y:wp[1],draw:()=>well(c,wp,frozen,lod)});
-    const slots=[[.2,.16],[.5,.15],[.86,.93]];
+    const slots=[[.2,.15],[.5,.14],[.87,.95]];
     const offset=Math.floor(hash(seed,0,90)*3);
     const props=[p=>caskStack(c,p,seed+3),p=>{tub(c,p);if(lod<2)tub(c,[p[0]+1.8,p[1]+.55]);},p=>sackPile(c,p,seed+4,lod===2?3:5)];
     props.forEach((draw,k)=>{const p=point(...slots[(k+offset)%3]);items.push({y:p[1],draw:()=>draw(p)});});

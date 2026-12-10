@@ -3,15 +3,15 @@ import { buildingBounds, structureSurface } from './building-art.js';
 import { withBuildingTextureScale } from './building-texture-density.js';
 
 // Keep the pre-upscale model size as the reference for fixed-size details.
+// Hovels are not listed: their art fits the placed footprint directly, so wall
+// height, doors and windows stay at the same scale as the other buildings.
 const originalCells = Object.freeze({
-  'hovel-2x2': 4, 'hovel-2x3': 6, 'hovel-3x3': 9,
   farmhouse: 20, granary: 16, bakery: 16, 'timber-church': 20, 'stone-church': 20,
 });
 export const isChurch = type => type === 'timber-church' || type === 'stone-church';
 
 export function buildingArtScale({type,u0,v0,u1,v1}) {
-  const key = type.startsWith('hovel-') ? type.replace(/-stone$/, '') : type;
-  const baseline = originalCells[key];
+  const baseline = originalCells[type];
   if (!baseline) return 1;
   const area = (u1-u0)*(v1-v0)/PLACEMENT_CELL_SIZE**2;
   return Number.isFinite(area) && area > baseline ? Math.sqrt(area/baseline) : 1;
@@ -58,7 +58,6 @@ function churchFallback(building,frozen,lod) {
 
 export function paintPlacedBuilding(paint,building,frozen,lod,variant,previewing) {
   const scale=buildingArtScale(building);
-  // Preserve the model proportions while painting directly into a denser canvas.
   const model=scale===1?building:{...building,u1:building.u1/scale,v1:building.v1/scale};
   const surface=withBuildingTextureScale(scale,()=>{
     try {
