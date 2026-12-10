@@ -47,33 +47,23 @@ function supplies(c,[x,y],kind,seed,lod){
   }
 }
 
-function drawLoadingStair(c,quad,floor,turn,frozen,lod){
-  const edges=[.76,.838,.890,.942,.994];
-  const rise=floor/4;
-  const front=(2+turn)&3;
-  const steps=Array.from({length:4},(_,i)=>({
-    ground:quad(.388,edges[i],.612,edges[i+1]),
-    top:floor-i*rise,
-  }));
-  if(front!==1&&front!==2)steps.reverse();
-  for(const {ground,top} of steps){
-    const tread=ground.map(p=>up(p,top));
-    for(const i of [1,2,3]){
-      const face=(i+turn)&3;
-      if(face!==1&&face!==2)continue;
-      const j=(i+1)&3;
-      // Only the exposed height is visible on the front; the side shows the stringer.
-      const base=i===2?top-rise:Math.max(0,top-rise-.58);
-      poly(c,[tread[i],tread[j],up(ground[j],base),up(ground[i],base)],
-        i===2?(face===2?'#705034':'#59402e'):'#493729');
-      if(i!==2&&lod<2)line(c,tread[i],tread[j],'#84633f',.28);
-    }
-    poly(c,tread,frozen?'#b5b6a3':'#b38b58');
-    if(lod===0){
-      line(c,mix(tread[0],tread[3],.48),mix(tread[1],tread[2],.48),frozen?'#83877a':'#8c6844',.22);
-    }
-    line(c,tread[3],tread[2],frozen?'#d8dbce':'#d0ab75',lod===2?.55:.42);
+function drawLoadingLadder(c,point,floor,frozen,lod){
+  const rails=[.414,.586].map(s=>[point(s,.982),up(point(s,.758),floor+.36)]);
+  const timber=frozen?'#9c8d75':'#a47d50';
+  const highlight=frozen?'#c5c6b7':'#c6a16c';
+  c.save();
+  c.lineCap='round';
+  for(const t of [.22,.43,.64,.85]){
+    const [a,b]=rails.map(([foot,head])=>mix(foot,head,t));
+    line(c,a,b,'#4c3828',lod===2?.62:.72);
+    line(c,up(a,.10),up(b,.10),timber,.36);
   }
+  for(const [foot,head] of rails){
+    line(c,foot,head,'#4c3828',lod===2?.78:.90);
+    line(c,[foot[0]-.10,foot[1]],[head[0]-.10,head[1]],timber,.50);
+    if(lod===0)line(c,mix(foot,head,.07),mix(foot,head,.96),highlight,.18);
+  }
+  c.restore();
 }
 
 export function makeGranarySurface(building,frozen,lod=0,seed=0){
@@ -92,8 +82,8 @@ export function makeGranarySurface(building,frozen,lod=0,seed=0){
     const props=slots.map(([s,t,edge],i)=>({p:point(s,t),front:[1,2].includes((edge+turn)&3),kind:(i+offset)%3,i})).filter(({i})=>i<3||hash(seed,i,84)>.48);
     const drawProps=front=>{if(lod<2)props.filter(p=>p.front===front).sort((a,b)=>a.p[1]-b.p[1]).forEach(({p,kind,i})=>supplies(c,p,kind,seed+i,lod));};
     drawProps(false);
-    const stairInFront=turn===0||turn===3;
-    if(!stairInFront)drawLoadingStair(c,quad,floor,turn,frozen,lod);
+    const ladderInFront=turn===0||turn===3;
+    if(!ladderInFront)drawLoadingLadder(c,point,floor,frozen,lod);
     const posts=[.27,.73].flatMap(s=>[.24,.68].map(t=>point(s,t))).sort((a,b)=>a[1]-b[1]);
     for(const p of posts){
       oval(c,p,1.45,.59,'#222b2050');
@@ -122,7 +112,7 @@ export function makeGranarySurface(building,frozen,lod=0,seed=0){
         if(lod<2)for(const z of [11.88,12.34,12.8])line(c,p(.35,z),p(.65,z),lit?'#a58257':'#866646',.25);
       }
     }
-    if(stairInFront)drawLoadingStair(c,quad,floor,turn,frozen,lod);
+    if(ladderInFront)drawLoadingLadder(c,point,floor,frozen,lod);
     const lower=quad(.165,.135,.835,.795).map(p=>up(p,wall-.26));
     const eaves=lower.map(p=>up(p,.94)),peak=up(point(.5,.465),22.2);
     for(const i of [0,1,2,3].sort((a,b)=>mix(eaves[a],eaves[(a+1)&3],.5)[1]-mix(eaves[b],eaves[(b+1)&3],.5)[1])){
