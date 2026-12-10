@@ -39,12 +39,12 @@ function apron(c,ground,sides,seed,lod){
 }
 function square(p,h){return [[-h,-h],[h,-h],[h,h],[-h,h]].map(([u,v])=>add(p,...project(u,v)));}
 function chimney(c,p,frozen,lod){
-  const cap=lift(p,3.2),top=square(cap,.0575),base=square(add(p,0,1.1),.0575);
+  const cap=lift(p,2.2),top=square(cap,.05),base=square(add(p,0,1.1),.05);
   for(const [i,[a,b]] of faces.entries()){
-    poly(c,[top[a],top[b],base[b],base[a]],i?'#635d50':'#928775');
-    if(lod===0)for(const t of [.29,.58])line(c,at(top[a],base[a],t),at(top[b],base[b],t),'#554d41',.20);
+    poly(c,[top[a],top[b],base[b],base[a]],i?'#655b4c':'#81725d');
+    if(lod===0)line(c,at(top[a],base[a],.48),at(top[b],base[b],.48),'#655849',.16);
   }
-  poly(c,top,frozen?'#d2d7d2':'#ada18c');poly(c,square(cap,.0325),'#302b25');return cap;
+  poly(c,top,frozen?'#b9bdb5':'#8c7c66');poly(c,square(cap,.026),'#443a2e');return cap;
 }
 function barrel(c,p){
   oval(c,p,1.9,.7,'#2c30264d');poly(c,[add(p,-1.55,-3.3),add(p,1.55,-3.3),add(p,1.85,-1.6),add(p,1.35,0),add(p,-1.35,0),add(p,-1.85,-1.6)],'#765737','#4b3929');
