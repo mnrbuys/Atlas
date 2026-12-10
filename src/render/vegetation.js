@@ -2,7 +2,6 @@ import { BIOME_PALETTES, Biome } from "../config.js";
 import { clamp, hash, mix, perlin } from "../math.js";
 import { unproject } from "../world/grid.js";
 import { path, polygon } from "./chunk-surface.js";
-
 import { paintFoliage } from "./foliage-sprites.js";
 import { paintDetailedRock } from "./rocks.js";
 import { reedClump } from "./shore-detail.js";
@@ -87,21 +86,14 @@ export function castShadow(context, plant, detail) {
 export function makeVegetationPainter(terrain, waterways, landUse, shoreline, roads, settlements) {
   const stepX = 10;
   const stepY = 7.5;
-
   function density(u, v) {
-    const col = Math.floor(u);
-    const row = Math.floor(v);
-    const a = u - col;
-    const b = v - row;
+    const col = Math.floor(u), row = Math.floor(v), a = u - col, b = v - row;
     const cover = (x, y) => WOOD.has(terrain.biome[terrain.index(x, y)]) ? 1 : 0;
     return mix(mix(cover(col, row), cover(col + 1, row), a),
       mix(cover(col, row + 1), cover(col + 1, row + 1), a), b);
   }
-
-  return (context, [left, top, right, bottom], tier, moving, season, inField) => {
-    const plants = [];
-    const detail = tier === 2;
-    const coast = {};
+  return (context, [left, top, right, bottom], tier, moving, season, inField, deferFoliage) => {
+    const plants = [], detail = tier === 2, coast = {};
     for (let j = Math.floor((top - 18) / stepY); j <= Math.ceil((bottom + 43) / stepY); j++) {
       for (let i = Math.floor((left - 29) / stepX); i <= Math.ceil((right + 25) / stepX); i++) {
         const x = (i + (hash(i, j, 38) - .5) * 1.18) * stepX;
@@ -114,45 +106,37 @@ export function makeVegetationPainter(terrain, waterways, landUse, shoreline, ro
           shoreline.sampleWorld(x, y, coast);
           if (coast.distance < coast.width + .10) continue;
         }
-        const biome = terrain.biome[index];
-        const marker = hash(i, j, 40);
-        const banks = waterways.distance(x, y);
+        const biome = terrain.biome[index], marker = hash(i, j, 40), banks = waterways.distance(x, y);
         if (banks < 3) continue;
         const woodland = density(u - .5, v - .5);
         const cluster = perlin(x / 54, y / 41, 18) * .44 + perlin(x / 155, y / 115, 51) * .41;
         const riparian = banks < 20 && !WET.has(biome) ? .12 : 0;
         const chance = clamp(woodland * .83 + cluster + riparian
           + (ROCK.has(biome) ? -.39 : HEATH.has(biome) ? -.16 : .035), .007, .89);
-        const variation = hash(i, j, 55);
-        const shrub = marker >= chance;
+        const variation = hash(i, j, 55), shrub = marker >= chance;
         const scrubChance = HEATH.has(biome) ? .25 : banks < 17 ? .17 : .11;
         if (!shrub || (!ROCK.has(biome) && marker < chance + scrubChance + Math.max(0, cluster) * .17)) {
-          const species = shrub ? shrubSpecies(biome, banks, variation)
-            : treeSpecies(terrain, index, banks, woodland, variation);
+          const species = shrub ? shrubSpecies(biome, banks, variation) : treeSpecies(terrain, index, banks, woodland, variation);
           let size = shrub ? 7.1 + hash(i, j, 51) * 12 : (15 + hash(i, j, 51) * 20) * (woodland > .36 ? 1 : .78);
           if (species === "birch" || species === "pine") size *= 1.10;
-          const crown = y - size * (shrub ? .31 : .54);
-          const clearance = size * (shrub ? .37 : .52);
+          const crown = y - size * (shrub ? .31 : .54), clearance = size * (shrub ? .37 : .52);
           if (banks < 5 + clearance || waterways.distance(x, crown) < clearance + 2
             || roads.distance(x, y) < clearance + 5 || roads.distance(x, crown) < clearance + 5
             || landUse.trackNear(x, y, clearance + 5) || landUse.trackNear(x, crown, clearance + 5)
             || settlements.contains(x, crown, clearance)) continue;
           if (terrain.coast[index] < 28) {
             const coastBuffer = shrub ? .87 : 1.18;
-            const overShore = [[x,y], [x,crown], [x-clearance,crown], [x+clearance,crown]]
-              .some(([px, py]) => {
-                shoreline.sampleWorld(px, py, coast);
-                return coast.distance < coastBuffer;
-              });
+            const overShore = [[x,y], [x,crown], [x-clearance,crown], [x+clearance,crown]].some(([px, py]) => {
+              shoreline.sampleWorld(px, py, coast);
+              return coast.distance < coastBuffer;
+            });
             if (overShore) continue;
           }
           const light = clamp(.48 + terrain.hillshade[index] * .72
             + (hash(i, j, 53) - .5) * .32 + perlin(x / 106, y / 76, 72) * .27, 0, .999);
-          const variant = Math.floor(light * 17);
-          plants.push({ x, y, size, species, variant, shrub, season });
+          plants.push({x, y, size, species, variant: Math.floor(light * 17), shrub, season});
         } else if (marker > .55 && x > left - 9 && x < right + 9 && y > top - 9 && y < bottom + 9) {
-          // Talus gathers in strips and pockets instead of covering a slope evenly.
-          const talus = perlin(x / 26, y / 18, 701) * .28 + perlin(x / 87, y / 58, 702) * .35;
+          const talus = perlin(x / 26, y / 18, 701) * .28 + perlin(x / 87, y / 118, 702) * .35;
           if (detail && ROCK.has(biome) && marker < .68 - talus) continue;
           context.globalAlpha = clamp(1 + terrain.hillshade[index] * .68, .46, 1);
           addScatter(context, x, y, biome, i, j, marker, banks, detail, moving);
@@ -162,7 +146,10 @@ export function makeVegetationPainter(terrain, waterways, landUse, shoreline, ro
     }
     for (const plant of plants) castShadow(context, plant, detail);
     plants.sort((a, b) => a.y - b.y || a.x - b.x);
-    for (const plant of plants) paintFoliage(context, plant, detail);
+    for (const plant of plants) {
+      plant.depthSorted = Boolean(deferFoliage?.(plant));
+      if (!plant.depthSorted) paintFoliage(context, plant, detail);
+    }
     return plants;
   };
 }
