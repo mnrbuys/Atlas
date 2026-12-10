@@ -3,6 +3,7 @@ import { fieldCorners } from "./FieldManager.js";
 import { buildingBounds, makeBuildingSurface, makeScenerySurface, sceneryBounds } from "../render/building-art.js";
 import { makeHovelSurface, hovelAppearance } from "../render/hovel-art.js";
 import { makeChurchSurface } from "../render/church-art.js";
+import { isPasture, makePastureSurface, pastureGates, pastureRoadRevision } from "../render/pasture-art.js";
 const intersects=([l,t,r,b],[left,top,right,bottom])=>r>=left&&l<=right&&b>=top&&t<=bottom;
 export function buildingLOD(zoom,previous=2){return 2-terrainDetailTier(zoom,2-previous);}
 function drawEffects({active,wheel,light,ink,effects,phase},seconds){
@@ -24,23 +25,35 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
   const selection=new pixi.Graphics(),layer=new pixi.Container({sortableChildren:true}),preview=new pixi.Container(),outline=new pixi.Graphics();
   preview.addChild(outline);world.addChild(selection,layer,preview);
   const entries=new Map(),textures=new Map(),sites=settlements.sites.map((site,i)=>({site,key:i,bounds:sceneryBounds(site)}));
-  let ghost=null,ghostKey="",previousPlacement=null,dirty=true,currentLOD=2;
+  const pasturePlans=new WeakMap();
+  let ghost=null,ghostKey="",previousPlacement=null,dirty=true,currentLOD=2,roadRevision=pastureRoadRevision;
   manager.addEventListener("selection",()=>{dirty=true;});manager.addEventListener("footprintchange",()=>{dirty=true;});
+  function gatePlan(rect){
+    let plan=pasturePlans.get(rect);
+    if(plan?.revision!==pastureRoadRevision){
+      // A stable site seed keeps the no-road gate consistent from preview to placement.
+      const id=Math.imul(Math.round(rect.u0/PLACEMENT_CELL_SIZE),73856093)^Math.imul(Math.round(rect.v0/PLACEMENT_CELL_SIZE),19349663);
+      const gates=pastureGates({...rect,id});
+      plan={revision:pastureRoadRevision,gates,key:gates.map(({edge,t})=>`${edge}:${t}`).join(',')};
+      pasturePlans.set(rect,plan);
+    }
+    return plan;
+  }
   function add(asset,parent){const {surface,texture}=asset,sprite=new pixi.Sprite(texture);
     sprite.position.set(surface.left,surface.top);sprite.width=surface.width;sprite.height=surface.height;parent.addChild(sprite);asset.users++;return sprite;}
   function cached(key,draw){let asset=textures.get(key);if(!asset){const surface=draw();asset={surface,texture:pixi.Texture.from(surface.canvas,true),users:0};}
     textures.delete(key);textures.set(key,asset);return asset;}
   function discard(sprite,asset){sprite.destroy();asset.users--;}
   function remove(entry){entry.asset.users--;if(entry.snow)entry.snow.asset.users--;entry.group.destroy({children:true});}
-  function buildingAsset(site,lod,frozen){
+  function buildingAsset(site,lod,frozen,plan){
     const {type,rotation,waterEdge,u0,v0,u1,v1}=site;
     const hovel=type.startsWith('hovel-');
     const church=type==='timber-church'||type==='stone-church';
     const appearanceSeed=hovel?(site.appearanceSeed??hovelAppearance(site.id??0)):undefined;
     const local={type,rotation,waterEdge,u0:0,v0:0,u1:u1-u0,v1:v1-v0,appearanceSeed};
-    const variant=hovel?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/${appearanceSeed.wallStyle??'legacy'}`:'';
-    const paint=hovel?makeHovelSurface:church?makeChurchSurface:makeBuildingSurface;
-    return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant].join('/'),()=>paint(local,frozen,lod));
+    const variant=hovel?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/${appearanceSeed.wallStyle??'legacy'}`:plan?.key??'';
+    const paint=hovel?makeHovelSurface:church?makeChurchSurface:plan?makePastureSurface:makeBuildingSurface;
+    return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant].join('/'),()=>paint(local,frozen,lod,plan?.gates));
   }
   function addEffects(group,effects,phase){
     if(!effects.smoke&&!effects.forge&&!effects.wheel)return null;
@@ -53,12 +66,13 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
   }
   function sync(site,snow,lod,sceneryKey){
     const scenery=sceneryKey!==undefined;
-    const assetFor=frozen=>scenery?cached('town/'+[sceneryKey,lod,frozen].join('/'),()=>makeScenerySurface(site,frozen,lod)):buildingAsset(site,lod,frozen);
+    const plan=!scenery&&isPasture(site.type)?gatePlan(site):undefined;
+    const assetFor=frozen=>scenery?cached('town/'+[sceneryKey,lod,frozen].join('/'),()=>makeScenerySurface(site,frozen,lod)):buildingAsset(site,lod,frozen,plan);
     let entry=entries.get(site);
-    if(entry?.lod!==lod){if(entry)remove(entry);const asset=assetFor(false),group=new pixi.Container();
+    if(entry?.lod!==lod||entry?.gateKey!==plan?.key){if(entry)remove(entry);const asset=assetFor(false),group=new pixi.Container();
       group.zIndex=scenery?(site.y+site.size*.58)/16*100:(site.u1+site.v1)*100;
       if(!scenery)group.position.set(...project(site.u0,site.v0));layer.addChild(group);
-      entry={asset,group,sprite:add(asset,group),lod,scenery};entries.set(site,entry);}
+      entry={asset,group,sprite:add(asset,group),lod,scenery,gateKey:plan?.key};entries.set(site,entry);}
     if(snow>0){if(!entry.snow){const asset=assetFor(true),sprite=add(asset,entry.group);
       if(entry.effect)entry.group.setChildIndex(sprite,entry.group.getChildIndex(entry.sprite)+1);entry.snow={asset,sprite};}
       entry.snow.sprite.alpha=snow;
@@ -73,7 +87,7 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
     for(let v=rect.v0+PLACEMENT_CELL_SIZE;v<rect.v1;v+=PLACEMENT_CELL_SIZE)outline.moveTo(...project(rect.u0,v)).lineTo(...project(rect.u1,v));
     outline.stroke({color,width:1/zoom,alpha:.35});}
   return {
-    changed(placement){const changed=dirty||previousPlacement!==placement;dirty=false;previousPlacement=placement;return changed;},
+    changed(placement){const changed=dirty||previousPlacement!==placement||roadRevision!==pastureRoadRevision;dirty=false;previousPlacement=placement;roadRevision=pastureRoadRevision;return changed;},
     draw(camera,snow,placement){
       const lod=buildingLOD(camera.zoom,currentLOD);currentLOD=lod;
       const bounds=camera.bounds(),visible=new Set();
@@ -82,9 +96,10 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
       for(const [site,entry] of entries){if(visible.has(site))continue;remove(entry);entries.delete(site);}
       drawFootprint(selection,visible.has(manager.selected)?manager.selected:null,0xffd263,.15,2/camera.zoom);
       const frozen=snow>.60,rect=placement?.rect;
-      const key=rect?[placement.type,placement.rotation,placement.waterEdge,lod,frozen].join('/'):'';
+      const plan=rect&&isPasture(placement.type)?gatePlan(rect):undefined;
+      const key=rect?[placement.type,placement.rotation,placement.waterEdge,lod,frozen,plan?.key].join('/'):'';
       if(ghostKey!==key){if(ghost)discard(ghost.sprite,ghost.asset);ghostKey=key;ghost=null;
-        if(rect){const asset=buildingAsset({...rect,...placement},lod,frozen);ghost={asset,sprite:add(asset,preview)};}}
+        if(rect){const asset=buildingAsset({...rect,...placement},lod,frozen,plan);ghost={asset,sprite:add(asset,preview)};}}
       if(ghost){const [x,y]=project(rect.u0,rect.v0),{left,top}=ghost.asset.surface;
         ghost.sprite.position.set(x+left,y+top);ghost.sprite.alpha=.66;ghost.sprite.tint=placement.reason?0xff9e92:0xb3f0b3;}
       for(const [key,asset] of textures){if(textures.size<=192)break;if(asset.users>0)continue;textures.delete(key);asset.texture.destroy(true);}
