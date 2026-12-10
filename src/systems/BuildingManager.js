@@ -21,6 +21,7 @@ const catalog = [
   ["hovel-3x3-stone","Stone Hovel · 4 × 4","housing",4,4,"hovel","Housing"],
   ["timber-church","Timber Church","civic",5,7,"church","Worship"],
   ["stone-church","Stone Church","civic",5,7,"church","Worship"],
+  ["tavern","Tavern","civic",5,5,"workshop","Hospitality"],
   ["farmhouse","Farmhouse","food",5,6,"cottage","Agriculture"],
   ["granary","Granary","food",4,4,"barn","Storage"],
   ["water-mill","Water Mill","food",4,4,"mill","Mid Production","water",{"Wheat Grain":2},{Flour:2}],
@@ -34,24 +35,24 @@ const catalog = [
   ["horse-pasture","Horse Pasture","livestock",12,8,"pasture","Husbandry"],
   ["dairy","Dairy","livestock",4,4,"cottage","Food Production",null,{"Raw Milk":2},{Cheese:1}],
   ["butcher","Butcher","livestock",4,4,"workshop","Food Production",null,{Livestock:1},{Meat:2,Hides:1}],
-  ["tannery","Tannery","livestock",8,8,"yard","Mid Production",null,{Hides:2},{Leather:1}],
-  ["logging-camp","Logging Camp","wood",8,8,"yard","Extraction","wood",{},{Logs:2}],
-  ["sawyer-yard","Sawyer Yard","wood",12,8,"yard","Mid Production",null,{Logs:2},{Planks:3}],
-  ["charcoal-burner","Charcoal Burner","wood",8,8,"kiln","Mid Production",null,{Logs:2},{Charcoal:2}],
+  ["tannery","Tannery","livestock",5,6,"yard","Mid Production",null,{Hides:2},{Leather:1}],
+  ["logging-camp","Logging Camp","wood",5,5,"yard","Extraction","wood",{},{Logs:2}],
+  ["sawyer-yard","Sawyer Yard","wood",5,6,"yard","Mid Production",null,{Logs:2},{Planks:3}],
+  ["charcoal-burner","Charcoal Burner","wood",4,4,"kiln","Mid Production",null,{Logs:2},{Charcoal:2}],
   ["woodworker","Woodworker","wood",4,4,"workshop","Crafting",null,{Planks:2},{"Wooden Goods":1}],
   ["hunters-lodge","Hunter's Lodge","gathering",4,4,"cottage","Gathering",null,{},{Game:1}],
-  ["fishery","Fishery","gathering",8,4,"yard","Gathering","water",{},{Fish:2}],
+  ["fishery","Fishery","gathering",4,5,"yard","Gathering","water",{},{Fish:2}],
   ["fish-pond","Fish Pond","gathering",8,8,"pond","Husbandry",null,{},{Fish:1}],
-  ["salt-house","Salt House","gathering",8,8,"workshop","Gathering",null,{Brine:2},{Salt:1}],
-  ["smokehouse","Smokehouse","gathering",4,4,"kiln","Food Production",null,{Fish:2,Firewood:1},{"Smoked Fish":2}],
+  ["salt-house","Salt House","gathering",4,5,"workshop","Gathering",null,{Brine:2},{Salt:1}],
+  ["smokehouse","Smokehouse","gathering",3,4,"kiln","Food Production",null,{Fish:2,Firewood:1},{"Smoked Fish":2}],
   ["surface-mine","Surface Mine","mining",4,4,"quarry","Extraction","rock",{},{Ore:1}],
-  ["deep-mine","Deep Mine","mining",8,8,"quarry","Extraction","rock",{},{Ore:2}],
-  ["mason","Mason","mining",8,8,"yard","Crafting",null,{Stone:2},{"Cut Stone":2}],
-  ["potters-workshop","Potter's Workshop","mining",8,8,"kiln","Crafting",null,{Clay:2,Firewood:1},{Pottery:2}],
-  ["bloomery","Bloomery","mining",8,8,"kiln","Mid Production",null,{Ore:2,Charcoal:1},{"Iron Bloom":1}],
-  ["blacksmith","Blacksmith","mining",8,8,"workshop","Crafting",null,{"Iron Bloom":1,Charcoal:1},{Tools:1}],
-  ["storehouse","Storehouse","storage",8,8,"barn","Storage"],
-  ["trade-house","TradeHouse","storage",12,8,"market","Logistics"],
+  ["deep-mine","Deep Mine","mining",5,5,"quarry","Extraction","rock",{},{Ore:2}],
+  ["mason","Mason","mining",5,5,"yard","Crafting",null,{Stone:2},{"Cut Stone":2}],
+  ["potters-workshop","Potter's Workshop","mining",4,5,"kiln","Crafting",null,{Clay:2,Firewood:1},{Pottery:2}],
+  ["bloomery","Bloomery","mining",4,4,"kiln","Mid Production",null,{Ore:2,Charcoal:1},{"Iron Bloom":1}],
+  ["blacksmith","Blacksmith","mining",4,5,"workshop","Crafting",null,{"Iron Bloom":1,Charcoal:1},{Tools:1}],
+  ["storehouse","Storehouse","storage",5,6,"barn","Storage"],
+  ["trade-house","TradeHouse","storage",6,6,"market","Logistics"],
 ];
 const ARCHITECTURE={"water-mill":"mill",blacksmith:"forge",bloomery:"forge",farmhouse:"longhouse",granary:"longhouse",barn:"hip-barn",bakery:"bakery","sawyer-yard":"saw-shed","deep-mine":"mine-headgear"};
 export const BUILDINGS=Object.freeze(Object.fromEntries(catalog.map(([id,name,category,width,height,appearance,role,constraint,inputs,outputs])=>[id,{
@@ -142,8 +143,9 @@ export class BuildingManager extends EventTarget {
     const touches=condition=>neighbors.some(index=>index>=0&&condition(index));
     let status="Clear, dry land",waterEdge;
     if(constraint==="water"){
+      // Both waterside buildings need the bank-facing wall, not just any contact.
       const water=this.#waterAccess
-        ? (type==="water-mill"?millWaterAccess(rect,this.#waterAccess):this.#waterAccess(rect))
+        ? millWaterAccess(rect,this.#waterAccess)
         : touches(index=>terrain.channel[index])?"river":touches(index=>terrain.estuary[index])?"estuary":touches(index=>!terrain.land[index])?"sea":null;
       if(!water)return blocked(placementHint(type));
       waterEdge=water.edge;status="Adjacent to "+(water.kind??water)+(type==="water-mill"?" · 100% waterwheel efficiency":" · Fishing access");

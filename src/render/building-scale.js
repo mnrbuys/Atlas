@@ -2,17 +2,18 @@ import { PLACEMENT_CELL_SIZE, project } from '../world/grid.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { withBuildingTextureScale } from './building-texture-density.js';
 import { addShadowBeneath } from './building-shadow.js';
+import { TRADE_TYPES } from './trade-art.js';
 
 // Keep the pre-upscale model size as the reference for fixed-size details.
-// Hovels, the farmhouse, granary and barn are not listed: their art fits the
-// placed footprint directly, so wall height, doors and windows match.
+// Hovels, the farmhouse, granary, barn and the trade buildings are not listed:
+// their art fits the placed footprint directly, so walls and doors match.
 const originalCells = Object.freeze({
   bakery: 16, 'timber-church': 20, 'stone-church': 20,
 });
 export const isChurch = type => type === 'timber-church' || type === 'stone-church';
 
 // Painters that already draw their own shadow in snow as well as in summer.
-const OWN_SNOW_SHADOW=new Set(['farmhouse','granary','barn','water-mill','windmill','bakery','malthouse','brew-house']);
+const OWN_SNOW_SHADOW=new Set(['farmhouse','granary','barn','water-mill','windmill','bakery','malthouse','brew-house',...TRADE_TYPES]);
 const FLAT=new Set(['pasture','cow-pasture','sheep-pasture','horse-pasture','fish-pond']);
 
 export function buildingArtScale({type,u0,v0,u1,v1}) {

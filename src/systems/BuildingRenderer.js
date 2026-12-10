@@ -11,13 +11,15 @@ import { makeWatermillSurface, paintMillWheel } from "../render/watermill-art.js
 import { makeWindmillSurface, paintSails } from "../render/windmill-art.js";
 import { makeBakerySurface } from "../render/bakery-art.js";
 import { makeMalthouseSurface, makeBrewhouseSurface } from "../render/brewing-art.js";
+import { makeTradeSurface, TRADE_TYPES } from "../render/trade-art.js";
 import { addBuildingGreenery } from "../render/building-greenery.js";
 import { isPasture, makePastureSurface, pastureGates, pastureRoadRevision } from "../render/pasture-art.js";
 const intersects=([l,t,r,b],[left,top,right,bottom])=>r>=left&&l<=right&&b>=top&&t<=bottom;
 export const siteSeed=({u0,v0})=>Math.imul(Math.round(u0/PLACEMENT_CELL_SIZE),73856093)^Math.imul(Math.round(v0/PLACEMENT_CELL_SIZE),19349663);
-const seeded=type=>['farmhouse','granary','barn','water-mill','windmill','bakery','malthouse','brew-house'].includes(type)||isChurch(type);
+const seeded=type=>['farmhouse','granary','barn','water-mill','windmill','bakery','malthouse','brew-house',...TRADE_TYPES].includes(type)||isChurch(type);
 const plantingSeed=site=>{const seed=siteSeed(site);return (seed^(seed>>>16))&31;};
-const painters={farmhouse:makeFarmhouseSurface,granary:makeGranarySurface,barn:makeBarnSurface,'water-mill':makeWatermillSurface,windmill:makeWindmillSurface,bakery:makeBakerySurface,malthouse:makeMalthouseSurface,'brew-house':makeBrewhouseSurface};
+const painters={farmhouse:makeFarmhouseSurface,granary:makeGranarySurface,barn:makeBarnSurface,'water-mill':makeWatermillSurface,windmill:makeWindmillSurface,bakery:makeBakerySurface,malthouse:makeMalthouseSurface,'brew-house':makeBrewhouseSurface,
+  ...Object.fromEntries(TRADE_TYPES.map(type=>[type,makeTradeSurface]))};
 const previewSensitive=type=>type==='water-mill'||type==='windmill';
 export function buildingLOD(zoom,previous=2){return 2-terrainDetailTier(zoom,2-previous);}
 function drawEffects({active,wheel,light,ink,effects,phase},seconds){
