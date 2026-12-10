@@ -57,23 +57,28 @@ function ivy(c,p,s,h,seed,frozen,lod){
 // opposed cross-passage doors, shuttered windows between the studs, and an
 // attached timber store. Farmyard props and ivy vary by site. No chimney.
 export function makeFarmhouseSurface(building,frozen,lod=0,seed=0){
-  const L=layout(building),{point,quad}=L;
+  const L=layout(building),{point,quad,turn}=L;
   const surface=structureSurface(buildingBounds(building),c=>{
     const hallRect=[.08,.10,.70,.80],storeRect=[.70,.47,.88,.78],h=7,rise=5.6;
     castShadow(c,quad(...hallRect),h);
     castShadow(c,quad(...storeRect),4.2);
     for(const [k,t] of [.73,.78,.83].entries())oval(c,point(t,.366),1.1-k*.25,.45,'#7c5c4466');
     for(const [k,t] of [.05,.02].entries())oval(c,point(t,.366),1-k*.25,.42,'#7c5c4466');
-    const items=[];
-    items.push({y:point(.39,.45)[1],draw:()=>gabled(c,L,{rect:hallRect,h,rise,alongT:true,plinth:1.2,upper:'plaster',roof:'thatch',lod,frozen,seed,openings:(i,p,lit)=>{
+    const hall=()=>gabled(c,L,{rect:hallRect,h,rise,alongT:true,plinth:1.2,upper:'plaster',roof:'thatch',lod,frozen,seed,openings:(i,p,lit)=>{
       if(hash(seed,i,213)<.6)ivy(c,p,hash(seed,i,214)<.5?.045:.955,h,seed+i*31,frozen,lod);
       const doorAt=i===1?.38:i===3?.62:null;
       if(doorAt!==null){
         door(c,p,doorAt,.09,4.4,lod);
         for(const s of [.14,.38,.62,.86])if(s!==doorAt)windowOpening(c,p,s,.055,4.15,1.6,lit,lod,'shutter');
       }else for(const s of [.38,.62])windowOpening(c,p,s,.055,4.15,1.6,lit,lod,'shutter');
-    }})});
-    items.push({y:point(.79,.62)[1],draw:()=>leanTo(c,L,storeRect,5,3.4,frozen,lod,seed+40)});
+    }});
+    const store=()=>leanTo(c,L,storeRect,5,3.4,frozen,lod,seed+40);
+    // The store is attached to the hall's side wall (edge 1). When that wall
+    // faces away from the camera the store sits behind the hall and must be
+    // painted first, otherwise it overlays the rear roof slope.
+    const face=(1+turn)&3,storeInFront=face===1||face===2;
+    const hallY=point(.39,.45)[1];
+    const items=[{y:hallY,draw:storeInFront?()=>{hall();store();}:()=>{store();hall();}}];
     const hay=p=>hayRick(c,p,seed+5,frozen,lod);
     const sacks=p=>sackPile(c,p,seed+6,lod===2?3:4+Math.floor(hash(seed,1,220)*3));
     const wood=p=>woodpile(c,p,lod);
