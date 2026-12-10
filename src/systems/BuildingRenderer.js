@@ -7,18 +7,26 @@ import { makeChurchSurface } from "../render/church-art.js";
 import { makeFarmhouseSurface } from "../render/farmhouse-art.js";
 import { makeGranarySurface } from "../render/granary-art.js";
 import { makeWatermillSurface, paintMillWheel } from "../render/watermill-art.js";
+import { makeWindmillSurface, paintSails } from "../render/windmill-art.js";
 import { makeBakerySurface } from "../render/bakery-art.js";
 import { makeMalthouseSurface, makeBrewhouseSurface } from "../render/brewing-art.js";
 import { addBuildingGreenery } from "../render/building-greenery.js";
+import { weatherSurface } from "../render/weathering.js";
 import { isPasture, makePastureSurface, pastureGates, pastureRoadRevision } from "../render/pasture-art.js";
 const intersects=([l,t,r,b],[left,top,right,bottom])=>r>=left&&l<=right&&b>=top&&t<=bottom;
 const siteSeed=({u0,v0})=>Math.imul(Math.round(u0/PLACEMENT_CELL_SIZE),73856093)^Math.imul(Math.round(v0/PLACEMENT_CELL_SIZE),19349663);
-const seeded=type=>['farmhouse','granary','water-mill','bakery','malthouse','brew-house'].includes(type)||isChurch(type);
+const seeded=type=>['farmhouse','granary','water-mill','windmill','bakery','malthouse','brew-house'].includes(type)||isChurch(type);
 const plantingSeed=site=>{const seed=siteSeed(site);return (seed^(seed>>>16))&31;};
-const painters={farmhouse:makeFarmhouseSurface,granary:makeGranarySurface,'water-mill':makeWatermillSurface,bakery:makeBakerySurface,malthouse:makeMalthouseSurface,'brew-house':makeBrewhouseSurface};
+const painters={farmhouse:makeFarmhouseSurface,granary:makeGranarySurface,'water-mill':makeWatermillSurface,windmill:makeWindmillSurface,bakery:makeBakerySurface,malthouse:makeMalthouseSurface,'brew-house':makeBrewhouseSurface};
+const previewSensitive=type=>type==='water-mill'||type==='windmill';
 export function buildingLOD(zoom,previous=2){return 2-terrainDetailTier(zoom,2-previous);}
 function drawEffects({active,wheel,light,ink,effects,phase},seconds){
-  if(wheel&&effects.millWheel){
+  if(wheel&&effects.windSails){
+    wheel.clear();
+    paintSails(effects.windSails,seconds*.42+phase*6.28,0,
+      (a,b,color,width)=>wheel.moveTo(...a).lineTo(...b).stroke({color,width}),
+      (points,color)=>wheel.poly(points.flat()).fill({color}));
+  }else if(wheel&&effects.millWheel){
     wheel.clear();
     paintMillWheel(effects.millWheel,seconds*1.1+phase,0,
       (a,b,color,width)=>wheel.moveTo(...a).lineTo(...b).stroke({color,width}),
@@ -68,17 +76,17 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
     const appearanceSeed=hovel?(site.appearanceSeed??hovelAppearance(site.id??0)):undefined;
     const local={type,rotation,waterEdge,u0:0,v0:0,u1:u1-u0,v1:v1-v0,appearanceSeed};
     const variant=hovel?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/${appearanceSeed.wallStyle??'legacy'}`:seed??plan?.key??'';
-    const mill=type==='water-mill';
     const paint=hovel?makeHovelSurface:church?makeChurchSurface:painters[type]??(plan?makePastureSurface:makeBuildingSurface);
-    return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant,greenery,mill&&previewing].join('/'),()=>{
-      const surface=paintPlacedBuilding(paint,local,frozen,lod,seed??plan?.gates,previewing);
+    return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant,greenery,previewSensitive(type)&&previewing].join('/'),()=>{
+      let surface=paintPlacedBuilding(paint,local,frozen,lod,seed??plan?.gates,previewing);
+      if(hovel)surface=weatherSurface(surface,local,appearanceSeed.seed,lod);
       return greenery===null?surface:addBuildingGreenery(surface,local,greenery,frozen,lod);
     });
   }
   function addEffects(group,effects,phase){
     if(!effects.smoke&&!effects.forge&&!effects.wheel)return null;
     const ink=new pixi.Graphics(),wheel=effects.wheel?new pixi.Graphics():null,light=effects.forge?new pixi.Graphics():null;
-    if(wheel){wheel.position.set(...effects.wheel);if(!effects.millWheel){wheel.rotation=effects.wheelLean;wheel.scale.x=.74;}
+    if(wheel){wheel.position.set(...effects.wheel);if(!effects.millWheel&&!effects.windSails){wheel.rotation=effects.wheelLean;wheel.scale.x=.74;}
       if(effects.wheelBehind)group.addChildAt(wheel,0);else group.addChild(wheel);}
     if(light){light.circle(...effects.forge,3.2).fill({color:0xf46931,alpha:.22});light.ellipse(...effects.forge,2.1,1.28).fill({color:0xff842c,alpha:.88});
       light.ellipse(...effects.forge,1,.64).fill({color:0xffdb8b});group.addChild(light);}
