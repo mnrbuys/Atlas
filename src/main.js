@@ -28,7 +28,7 @@ async function start() {
   const query = new URLSearchParams(window.location.search);
   const calendar = new Calendar({
     year: Number(query.get("year") ?? 1066),
-    month: Number(query.get("month") ?? 1),
+    month: Number(query.get("month") ?? 3),
     day: Number(query.get("day") ?? 1),
     speed: Number(query.get("speed") ?? 1),
   });
@@ -144,14 +144,14 @@ async function start() {
   }
   window.addEventListener("resize", resize);
   resize();
+  // Open in the settlement view (Winchester) unless the URL names a place.
   const requestedPlace = query.get("place");
-  if (requestedPlace && hud.focusPlace(requestedPlace)) {
+  if (!(requestedPlace && hud.focusPlace(requestedPlace))) hud.focusPlace("winchester");
+  camera.snapToTarget();
+  const zoom = Number(query.get("zoom"));
+  if (requestedPlace && Number.isFinite(zoom) && zoom > 0) {
+    camera.flyTo(camera.x, camera.y, zoom);
     camera.snapToTarget();
-    const zoom = Number(query.get("zoom"));
-    if (Number.isFinite(zoom) && zoom > 0) {
-      camera.flyTo(camera.x, camera.y, zoom);
-      camera.snapToTarget();
-    }
   }
   let detailOpacity = opacityAt(camera.zoom);
 
@@ -181,7 +181,7 @@ async function start() {
       detailOpacity = nextOpacity;
       const { count, pending, tier } = renderer.draw(camera, detailOpacity, animate, recipe, buildMenu.placement, now);
       map.dataset.lod = String(tier);
-      hud.update(count, detailOpacity);
+      hud.update(count, detailOpacity, renderer.realm);
       needsRender = pending;
     }
     const local = weather.sample(...unproject(camera.x, camera.y));

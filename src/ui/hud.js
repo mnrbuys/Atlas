@@ -23,6 +23,7 @@ export function createHud(camera, roads) {
   let selected = places[0];
   let activeHUD = "";
   let previousMode = null;
+  let previousView = "";
   let labelOpacity = -1;
   const mapLabels = [];
 
@@ -129,7 +130,7 @@ export function createHud(camera, roads) {
     camera.fitIsland();
   }
 
-  function update(chunkCount, detailOpacity) {
+  function update(chunkCount, detailOpacity, realm) {
     const [u, v] = unproject(camera.x, camera.y);
     const coordinates = `${clamp(Math.floor(u), 0, MAP_WIDTH - 1)} / ${clamp(Math.floor(v), 0, MAP_HEIGHT - 1)}`;
     const zoomText = `${camera.zoom.toFixed(2)}×`;
@@ -147,9 +148,15 @@ export function createHud(camera, roads) {
         tab.setAttribute("aria-pressed", String(name === mode));
         tab.querySelectorAll(".icon").forEach(drawIcon);
       }
-      el("current-view").textContent = {settlement:"Settlement", countryside:"Countryside", regional:"Regional atlas"}[mode];
       document.body.dataset.view = mode;
       previousMode = mode;
+    }
+    const base = {settlement:"Settlement", countryside:"Countryside", regional:"Regional atlas"}[mode];
+    const view = realm ? `${base} · ${realm.name}` : base;
+    if (view !== previousView) {
+      el("current-view").textContent = view;
+      el("current-view").title = realm ? `${realm.name}, ${realm.kind} (1066)` : "";
+      previousView = view;
     }
     zoomIn.disabled = camera.targetZoom >= MAX_ZOOM;
     zoomOut.disabled = camera.targetZoom <= MIN_ZOOM;
