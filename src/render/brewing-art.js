@@ -3,6 +3,7 @@ import { project } from '../world/grid.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { thatchGrain, wallGrain } from './farm-materials.js';
 import { snowRoof } from './settlement.js';
+import { castShadow } from './building-shadow.js';
 
 const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
 const up=([x,y],z)=>[x,y-z];
@@ -185,7 +186,7 @@ export function makeMalthouseSurface(building,frozen,lod=0,seed=0){
   const L=layout(building),{point,quad,turn}=L,effects={};
   const surface=structureSurface(buildingBounds(building),c=>{
     const mainC=point(.5,.63),kilnC=point(.5,.165);
-    shadow(c,mainC,5,2.2);shadow(c,kilnC,3.6,1.5);
+    castShadow(c,quad(.12,.30,.88,.96),7.4);castShadow(c,quad(.17,.03,.83,.30),9.2);
     for(const t of [.975,.995])oval(c,point(.5,t),1.3,.45,'#7c5c4466');
     const items=[];
     items.push({y:mainC[1],draw:()=>gabled(c,L,{rect:[.12,.30,.88,.96],h:7.4,rise:5.2,alongT:true,plinth:3,upper:'plaster',roof:'thatch',lod,frozen,seed,openings:(i,p,lit)=>{
@@ -228,7 +229,7 @@ export function makeBrewhouseSurface(building,frozen,lod=0,seed=0){
   const L=layout(building),{point}=L,effects={};
   const surface=structureSurface(buildingBounds(building),c=>{
     const hall=point(.34,.6),h=8,rise=5.8;
-    shadow(c,hall,6.4,2.6);shadow(c,point(.88,.6),1.6,.6);
+    castShadow(c,L.quad(.05,.30,.63,.92),h);castShadow(c,L.quad(.64,.38,.78,.86),4.4);castShadow(c,L.quad(.81,.54,.95,.66),1.8);
     for(const t of [.94,.975,1])oval(c,point(.36,t),1.25,.46,'#7c5c4466');
     const items=[];
     items.push({y:hall[1],draw:()=>{
@@ -265,3 +266,5 @@ export function makeBrewhouseSurface(building,frozen,lod=0,seed=0){
   },[4,2,1][lod]??1);
   return {...surface,effects};
 }
+
+export { mix, up, poly, line, oval, shadow, layout, box, roofFace, walls, gabled, door, windowOpening, leanTo, sackPile, barrel, basket };

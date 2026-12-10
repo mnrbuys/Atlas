@@ -3,6 +3,7 @@ import { project } from '../world/grid.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { thatchGrain, wallGrain } from './farm-materials.js';
 import { snowRoof } from './settlement.js';
+import { castShadow } from './building-shadow.js';
 
 const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
 const up=([x,y],z)=>[x,y-z];
@@ -81,7 +82,7 @@ export function makeBakerySurface(building,frozen,lod=0,seed=0){
     const g=quad(.08,.08,.68,.57),h=6.9,e=g.map(p=>up(p,h));
     const ridge=[up(mix(e[0],e[3],.5),4.15),up(mix(e[1],e[2],.5),4.15)];
     const oven=point(.785,.75),cart=point(.245,.765),house=point(.38,.32);
-    shadow(c,house,6.0,2.4);shadow(c,oven,3.0,1.25);shadow(c,cart,1.9,.75);
+    castShadow(c,g,h);castShadow(c,quad(.61,.60,.96,.91),3);shadow(c,cart,1.9,.75);
     for(const t of [.61,.68,.75])oval(c,point(.46,t),1.15,.42,'#81634a69');
     const scene=[
       {p:house,draw:()=>{

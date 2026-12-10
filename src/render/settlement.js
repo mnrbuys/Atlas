@@ -140,12 +140,11 @@ export function drawHouse(context, site, tier, season) {
   const [back, right, front, left] = eaves;
   const crestA = [mix(back[0], left[0], .5), mix(back[1], left[1], .5) - roof];
   const crestB = [mix(right[0], front[0], .5), mix(right[1], front[1], .5) - roof];
+  // Cast shadow in every season; the snow texture fully covers summer in deep winter.
   context.beginPath();
   context.ellipse(x + size * .84, y + size * .23, size * 1.30, size * .44, -.16, 0, 2 * Math.PI);
-  if (season !== "winter") {
-    context.fillStyle = "#1b261c77";
-    context.fill();
-  }
+  context.fillStyle = "#1b261c77";
+  context.fill();
   context.lineWidth = fine ? .52 : 1;
   polygon(context, [left, front, floor[2], floor[3]], tower ? "#afab92" : "#c4b596", "#554835");
   polygon(context, [front, right, floor[1], floor[2]], tower ? "#747664" : "#8e7d5f", "#554835");

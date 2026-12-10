@@ -1,14 +1,19 @@
 import { PLACEMENT_CELL_SIZE, project } from '../world/grid.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { withBuildingTextureScale } from './building-texture-density.js';
+import { addShadowBeneath } from './building-shadow.js';
 
 // Keep the pre-upscale model size as the reference for fixed-size details.
-// Hovels are not listed: their art fits the placed footprint directly, so wall
-// height, doors and windows stay at the same scale as the other buildings.
+// Hovels and the farmhouse are not listed: their art fits the placed footprint
+// directly, so wall height, doors and windows match the other buildings.
 const originalCells = Object.freeze({
-  farmhouse: 20, granary: 16, bakery: 16, 'timber-church': 20, 'stone-church': 20,
+  granary: 16, bakery: 16, 'timber-church': 20, 'stone-church': 20,
 });
 export const isChurch = type => type === 'timber-church' || type === 'stone-church';
+
+// Painters that already draw their own shadow in snow as well as in summer.
+const OWN_SNOW_SHADOW=new Set(['farmhouse','granary','water-mill','bakery','malthouse','brew-house']);
+const FLAT=new Set(['pasture','cow-pasture','sheep-pasture','horse-pasture','fish-pond']);
 
 export function buildingArtScale({type,u0,v0,u1,v1}) {
   const baseline = originalCells[type];
@@ -22,6 +27,14 @@ export function placedArtBounds(building) {
   if (scale === 1 && !isChurch(building.type) && !building.type.startsWith('hovel-')) return bounds;
   const extra = 40*(scale-1)+5*scale;
   return bounds.map((n,i)=>n+(i<2?-extra:extra));
+}
+
+// Hovels, churches and generic buildings skip their shadow in the snow
+// texture, which fully covers the summer texture in deep winter.
+function snowShadow(surface,{type,u1,v1}) {
+  if(OWN_SNOW_SHADOW.has(type)||FLAT.has(type))return surface;
+  const ground=[[.15,.15],[.85,.15],[.85,.85],[.15,.85]].map(([a,b])=>project(a*u1,b*v1));
+  return addShadowBeneath(surface,ground,isChurch(type)?7:6.5);
 }
 
 const reported = new Set();
@@ -69,9 +82,12 @@ export function paintPlacedBuilding(paint,building,frozen,lod,variant,previewing
       return churchFallback(model,frozen,lod);
     }
   });
-  if(scale===1)return surface;
-  const {left,top,width,height,resolution}=surface;
-  const effects={...surface.effects};
-  for(const key of ['smoke','forge','wheel'])if(effects[key])effects[key]=effects[key].map(n=>n*scale);
-  return {...surface,left:left*scale,top:top*scale,width:width*scale,height:height*scale,resolution:resolution/scale,effects};
+  let result=surface;
+  if(scale!==1){
+    const {left,top,width,height,resolution}=surface;
+    const effects={...surface.effects};
+    for(const key of ['smoke','forge','wheel'])if(effects[key])effects[key]=effects[key].map(n=>n*scale);
+    result={...surface,left:left*scale,top:top*scale,width:width*scale,height:height*scale,resolution:resolution/scale,effects};
+  }
+  return frozen?snowShadow(result,building):result;
 }
