@@ -1,6 +1,7 @@
 import { hash } from '../math.js';
 import { PLACEMENT_CELL_SIZE as CELL, project } from '../world/grid.js';
 import { buildingBounds, structureSurface } from './building-art.js';
+import { fieldPoly, polyEdges } from '../systems/field-shape.js';
 
 export const isPasture = type => ['pasture','cow-pasture','horse-pasture','sheep-pasture'].includes(type);
 export let pastureRoadRevision = 0;
@@ -8,25 +9,33 @@ let roadOccupies = () => false;
 export function setPastureRoadProbe(probe) { roadOccupies = probe; pastureRoadRevision++; }
 export function pastureRoadsChanged() { pastureRoadRevision++; }
 
-export function pastureGates({u0,v0,u1,v1,id=0}, occupied=roadOccupies) {
-  const width=Math.round((u1-u0)/CELL), height=Math.round((v1-v0)/CELL);
-  const edges=[
-    [width,i=>[u0+i*CELL,v0-CELL]], [height,i=>[u1,v0+i*CELL]],
-    [width,i=>[u1-(i+1)*CELL,v1]], [height,i=>[u0-CELL,v1-(i+1)*CELL]],
-  ];
+// Gates go where a road runs alongside a side of the pasture: up to three,
+// longest stretch first. `edge` indexes the plot's sides in vertex order; for
+// rectangles that is top, right, bottom, left as before.
+export function pastureGates(field, occupied=roadOccupies) {
+  const sides=polyEdges(fieldPoly(field));
   const runs=[];
-  for(const [edge,[count,cell]] of edges.entries()) {
+  for(const [edge,{a,b,out,cells}] of sides.entries()) {
+    const count=Math.max(1,cells);
     let start=-1;
     for(let i=0;i<=count;i++) {
-      if(i<count && occupied(...cell(i))) { if(start<0)start=i; continue; }
+      if(i<count) {
+        const t=(i+.5)/count;
+        // Step half a cell outside the side, then take the cell under that point.
+        const u=a[0]+(b[0]-a[0])*t+out[0]*CELL*.72, v=a[1]+(b[1]-a[1])*t+out[1]*CELL*.72;
+        if(occupied(Math.floor(u/CELL)*CELL,Math.floor(v/CELL)*CELL)) { if(start<0)start=i; continue; }
+      }
       if(start<0)continue;
       runs.push({edge,t:(start+i)/(2*count),length:i-start});
       start=-1;
     }
   }
   if(runs.length) return runs.sort((a,b)=>b.length-a.length||a.edge-b.edge||a.t-b.t).slice(0,3);
-  const seed=Math.imul(id||1,2654435761);
-  return [{edge:Math.floor(hash(seed,0,427)*4),t:.23+.54*hash(seed,1,427)}];
+  const seed=Math.imul(field.id||1,2654435761);
+  // Without a road, hang one gate on the longest side.
+  const longest=sides.reduce((best,side,i)=>side.cells>sides[best].cells?i:best,0);
+  const edge=sides.length===4&&!field.poly?Math.floor(hash(seed,0,427)*4):longest;
+  return [{edge,t:.23+.54*hash(seed,1,427)}];
 }
 
 const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
@@ -66,13 +75,17 @@ function hedge(c,a,b,frozen,lod,seed) {
     }
   }
 }
+// `building` is in local coordinates (bounding box starting at 0,0); a shaped
+// pasture also carries its local `poly`.
 export function makePastureSurface(building,frozen,lod,gates) {
-  const {u1,v1}=building;
-  const corners=[project(0,0),project(u1,0),project(u1,v1),project(0,v1)];
+  const corners=fieldPoly(building).map(([u,v])=>project(u,v));
+  const n=corners.length;
+  // Paint far sides first so near hedges overlap them.
+  const order=[...corners.keys()].sort((i,j)=>mix(corners[i],corners[(i+1)%n],.5)[1]-mix(corners[j],corners[(j+1)%n],.5)[1]);
   const surface=structureSurface(buildingBounds(building),c=>{
     // Leave the entire interior transparent: the original terrain is the floor.
-    for(const i of [0,3,1,2]) {
-      const a=corners[i],b=corners[(i+1)&3],length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    for(const i of order) {
+      const a=corners[i],b=corners[(i+1)%n],length=Math.hypot(b[0]-a[0],b[1]-a[1]);
       const openings=gates.filter(g=>g.edge===i).sort((a,b)=>a.t-b.t);
       let from=0;
       for(const [j,g] of openings.entries()) {

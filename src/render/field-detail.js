@@ -1,4 +1,5 @@
 import { makeFieldSurface as originalFieldSurface } from './cropland.js';
+import { fieldCorners } from '../systems/FieldManager.js';
 import { project, PLACEMENT_CELL_SIZE } from '../world/grid.js';
 import { hash } from '../math.js';
 
@@ -12,6 +13,13 @@ export function makeFieldSurface(field, frozen, soil, terrain, waterways, season
   const scaleY = surface.canvas.height / surface.height;
   ctx.save();
   ctx.setTransform(scaleX, 0, 0, scaleY, -scaleX * surface.left, -scaleY * surface.top);
+  // Furrows run across the bounding box, so keep them inside the plot's outline.
+  ctx.beginPath();
+  fieldCorners(field).forEach((p, i) => i ? ctx.lineTo(...p) : ctx.moveTo(...p));
+  ctx.closePath();
+  ctx.clip();
+  // Draw only where the soil was painted, preserving the feathered margin.
+  ctx.globalCompositeOperation = 'source-atop';
   const {u0,u1,v0,v1,id} = field;
   const alongU = u1-u0 >= v1-v0;
   const start = alongU ? u0 : v0, end = alongU ? u1 : v1;

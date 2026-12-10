@@ -22,8 +22,9 @@ function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, 
   let surface;
   let x=0,y=0;
   if (gates) {
-    const {u0,v0,u1,v1,pastureType:type}=field;
-    surface=makePastureSurface({u0:0,v0:0,u1:u1-u0,v1:v1-v0,type},frost,lod,gates);
+    const {u0,v0,u1,v1,pastureType:type,poly}=field;
+    const local={u0:0,v0:0,u1:u1-u0,v1:v1-v0,type,...(poly ? {poly:poly.map(([u,v])=>[u-u0,v-v0])} : {})};
+    surface=makePastureSurface(local,frost,lod,gates);
     [x,y]=project(u0,v0);
   } else {
     let base = (lod === 0 ? CLOSE_SOIL : SOIL_COLORS)[field.stage] ?? SOIL_COLORS.Plowed;
