@@ -1,6 +1,7 @@
 import { PLACEMENT_CELL_SIZE, project, terrainDetailTier } from "../world/grid.js";
 import { fieldCorners } from "./FieldManager.js";
-import { buildingBounds, makeBuildingSurface, makeScenerySurface, sceneryBounds } from "../render/building-art.js";
+import { makeBuildingSurface, makeScenerySurface, sceneryBounds } from "../render/building-art.js";
+import { isChurch, paintPlacedBuilding, placedArtBounds } from "../render/building-scale.js";
 import { makeHovelSurface, hovelAppearance } from "../render/hovel-art.js";
 import { makeChurchSurface } from "../render/church-art.js";
 import { makeFarmhouseSurface } from "../render/farmhouse-art.js";
@@ -9,7 +10,6 @@ import { makeWatermillSurface, paintMillWheel } from "../render/watermill-art.js
 import { isPasture, makePastureSurface, pastureGates, pastureRoadRevision } from "../render/pasture-art.js";
 const intersects=([l,t,r,b],[left,top,right,bottom])=>r>=left&&l<=right&&b>=top&&t<=bottom;
 const siteSeed=({u0,v0})=>Math.imul(Math.round(u0/PLACEMENT_CELL_SIZE),73856093)^Math.imul(Math.round(v0/PLACEMENT_CELL_SIZE),19349663);
-const isChurch=type=>type==='timber-church'||type==='stone-church';
 const seeded=type=>type==='farmhouse'||type==='granary'||type==='water-mill'||isChurch(type);
 export function buildingLOD(zoom,previous=2){return 2-terrainDetailTier(zoom,2-previous);}
 function drawEffects({active,wheel,light,ink,effects,phase},seconds){
@@ -64,7 +64,7 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
     const variant=hovel?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/${appearanceSeed.wallStyle??'legacy'}`:seed??plan?.key??'';
     const mill=type==='water-mill';
     const paint=hovel?makeHovelSurface:church?makeChurchSurface:type==='farmhouse'?makeFarmhouseSurface:type==='granary'?makeGranarySurface:mill?makeWatermillSurface:plan?makePastureSurface:makeBuildingSurface;
-    return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant,mill&&previewing].join('/'),()=>paint(local,frozen,lod,seed??plan?.gates,previewing));
+    return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant,mill&&previewing].join('/'),()=>paintPlacedBuilding(paint,local,frozen,lod,seed??plan?.gates,previewing));
   }
   function addEffects(group,effects,phase){
     if(!effects.smoke&&!effects.forge&&!effects.wheel)return null;
@@ -103,7 +103,7 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
       const lod=buildingLOD(camera.zoom,currentLOD);currentLOD=lod;
       const bounds=camera.bounds(),visible=new Set();
       for(const {site,key,bounds:area} of sites){if(!intersects(area,bounds))continue;visible.add(site);sync(site,snow,lod,key);}
-      for(const building of manager.buildings){if(!intersects(buildingBounds(building),bounds))continue;visible.add(building);sync(building,snow,lod);}
+      for(const building of manager.buildings){if(!intersects(placedArtBounds(building),bounds))continue;visible.add(building);sync(building,snow,lod);}
       for(const [site,entry] of entries){if(visible.has(site))continue;remove(entry);entries.delete(site);}
       drawFootprint(selection,visible.has(manager.selected)?manager.selected:null,0xffd263,.15,2/camera.zoom);
       const frozen=snow>.60,rect=placement?.rect;
