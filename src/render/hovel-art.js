@@ -1,16 +1,18 @@
 import { project } from '../world/grid.js';
 import { structureSurface, buildingBounds } from './building-art.js';
-import { roofTiles, snowRoof } from './settlement.js';
+import { snowRoof } from './settlement.js';
 
 const ROOFS=['#a58953','#947648','#b19a68','#796442','#a18b56'];
 const WALLS=['#8a7150','#917656','#826a4e','#977c5a','#8e7455'];
+const STONE=['#a59a83','#a69f8e','#969387','#b0a38b','#9b9586'];
 const WOOD=['#604a36','#73543c','#594633','#826044','#6b523b'];
 const faces=[[3,2],[2,1]];
 const at=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
 const add=([x,y],dx,dy)=>[x+dx,y+dy];
 const lift=(p,h)=>add(p,0,-h);
 const shade=(hex,k)=>'#'+hex.slice(1).match(/../g).map(c=>Math.min(255,Math.round(parseInt(c,16)*k)).toString(16).padStart(2,'0')).join('');
-function poly(c,p,fill,edge){c.beginPath();p.forEach((q,i)=>i?c.lineTo(...q):c.moveTo(...q));c.closePath();c.fillStyle=fill;c.fill();if(edge){c.strokeStyle=edge;c.lineWidth=.7;c.stroke();}}
+function trace(c,p){c.beginPath();p.forEach((q,i)=>i?c.lineTo(...q):c.moveTo(...q));c.closePath();}
+function poly(c,p,fill,edge){trace(c,p);c.fillStyle=fill;c.fill();if(edge){c.strokeStyle=edge;c.lineWidth=.7;c.stroke();}}
 function line(c,a,b,color,width=1){c.beginPath();c.moveTo(...a);c.lineTo(...b);c.strokeStyle=color;c.lineWidth=width;c.stroke();}
 function oval(c,p,x,y,color){c.beginPath();c.ellipse(...p,x,y,0,0,Math.PI*2);c.fillStyle=color;c.fill();}
 function random(seed,n){let x=Math.imul((seed|0)+n*127,1664525)+1013904223;x^=x>>>16;return (x>>>0)/4294967296;}
@@ -137,8 +139,45 @@ function openings(c,a,b,light,lod,door,windows){
     if(lod===0){for(const h of [5.4,7.4]){line(c,p(l-.045,h),p(l,h),shade('#b0946a',light),.38);line(c,p(r,h),p(r+.045,h),shade('#b0946a',light),.38);}line(c,p(l-.015,4.6),p(r+.015,4.6),shade('#ad936a',light),.48);}
   }
 }
+function masonry(c,[a,b,d,e],base,light,seed,lod){
+  poly(c,[a,b,d,e],shade(base,light*.77),'#595248');
+  if(lod===2){poly(c,[a,b,d,e],shade(base,light),'#595248');return;}
+  const rows=lod===0?5:3;
+  const p=(x,y)=>at(at(a,e,y),at(b,d,y),x);
+  for(let row=0;row<rows;row++){
+    const y0=(row+.06)/rows,y1=(row+.94)/rows;
+    const cuts=[0,...[1,2,3,4].map(i=>(i+(roll(seed,row*17+i)-.5)*.7+(row%2?.32:-.12))/5),1];
+    for(let i=0;i<cuts.length-1;i++){
+      const x0=cuts[i]+.012,x1=cuts[i+1]-.012;
+      poly(c,[p(x0,y0+.018),p(x1-.017,y0),p(x1,y1-.025),p(x0+.018,y1)],shade(base,light*(.88+.23*roll(seed,row*19+i+101))));
+    }
+  }
+}
+function thatch(c,lower,upper,base,lit,frozen,lod,seed){
+  const [a,b,d,e]=upper,light=lit?1.13:.77;
+  // The cut edge is thick and irregular, with strands running down the slope.
+  const count=lod===2?6:lod===1?13:23;
+  const fringe=Array.from({length:count+1},(_,i)=>add(at(lower[0],lower[1],i/count),0,.1+roll(seed,i)*.65));
+  const edge=frozen?'#847b66':shade(base,light*.68);
+  poly(c,[a,b,...fringe.slice().reverse()],edge);
+  poly(c,[a,e,lower[3],fringe[0]],edge);
+  poly(c,[b,d,lower[2],fringe[count]],edge);
+  poly(c,upper,frozen?(lit?'#e5edf1':'#bac8cd'):shade(base,light));
+  if(frozen){if(lod===0)snowRoof(c,a,b,e,d,!lit,seed);return;}
+  if(lod===2)return;
+  const p=(x,y)=>at(at(e,d,x),at(a,b,x),y);
+  c.save();trace(c,upper);c.clip();c.lineCap='round';
+  const strands=lod===0?132:38;
+  for(let i=0;i<strands;i++){
+    const n=500+i*5,x=roll(seed,n),y=roll(seed,n+1),len=.10+.36*roll(seed,n+2);
+    line(c,p(x,y),p(Math.max(0,Math.min(1,x+(roll(seed,n+3)-.5)*.065)),Math.min(1,y+len)),shade(base,light*(.76+.49*roll(seed,n+4)))+'b5',lod===0?.34:.53);
+  }
+  c.restore();
+  for(let i=0;i<=count;i++)line(c,at(a,b,i/count),fringe[i],shade(base,light*(.78+.29*roll(seed,900+i))),.31);
+}
 export function makeHovelSurface(building,frozen,lod=0){
   const {variant,roof,wall,timber,seed}=building.appearanceSeed??hovelAppearance(building.id??1),effects={};
+  const stone=building.type.endsWith('-stone');
   const [left,top,right,bottom]=buildingBounds(building);
   const surface=structureSurface([left-4,top-4,right+4,bottom+4],c=>{
     const scale=.5;c.scale(scale,scale);
@@ -149,7 +188,7 @@ export function makeHovelSurface(building,frozen,lod=0){
     const rotate=edge=>edge.map(i=>(i+turn)&3);
     const front=rotate(faces[baseAlongV?1:0]),other=rotate(faces[baseAlongV?0:1]);
     const rear=opposite(front),sides=[front,other,rear,opposite(other)];
-    const height=12.5+variant*.35,peak=21+variant*.5;
+    const height=12.5+variant*.35,peak=21+variant*.5,thickness=1.6;
     const ends=alongV?[[0,1],[3,2]]:[[0,3],[1,2]];
     const e=g.map(p=>lift(p,height)),ridge=ends.map(([a,b])=>lift(at(e[a],e[b],.5),peak-height));
     apron(c,g,sides,seed,lod);
@@ -157,24 +196,30 @@ export function makeHovelSurface(building,frozen,lod=0){
     yard(c,g,sides,seed,frozen,lod,true);
     for(const [i,[a,b]] of faces.entries()){
       const k=i?.75:1.15,fa=lift(g[a],2.4),fb=lift(g[b],2.4);
-      poly(c,[fa,fb,g[b],g[a]],shade('#8d8775',k),'#594b3d');poly(c,[e[a],e[b],fb,fa],shade(WALLS[wall],k),'#594633');
+      poly(c,[fa,fb,g[b],g[a]],shade('#8d8775',k),'#594b3d');
+      if(stone){masonry(c,[e[a],e[b],fb,fa],STONE[wall],k,seed+i,lod);continue;}
+      poly(c,[e[a],e[b],fb,fa],shade(WALLS[wall],k),'#594633');
       if(lod<2){const n=lod===0?6:4;for(let j=1;j<n;j++){const p=at(e[a],fa,j/n),q=at(e[b],fb,j/n);line(c,p,q,shade(WOOD[timber],k),.65);if(lod===0)line(c,lift(at(p,q,.05),.45),lift(at(p,q,.95),.45),shade(WALLS[wall],k*1.16),.32);}line(c,e[a],fa,shade(WOOD[timber],k),.85);line(c,e[b],fb,shade(WOOD[timber],k),.85);}
     }
     const [[a,b],[d0,d1]]=ends,k=alongV?1.15:.75;
-    poly(c,[e[d0],e[d1],ridge[1]],shade(WALLS[wall],k*.94),'#504332');
-    if(lod<2){const n=lod===0?6:3;for(let j=1;j<n;j++)line(c,at(ridge[1],e[d0],j/n),at(ridge[1],e[d1],j/n),shade(WOOD[timber],k),.6);}
-    if(lod===0)for(const i of [d0,d1])line(c,e[i],ridge[1],shade(WOOD[timber],k),.9);
+    if(stone)masonry(c,[ridge[1],ridge[1],e[d1],e[d0]],STONE[wall],k*.94,seed+7,lod);
+    else{
+      poly(c,[e[d0],e[d1],ridge[1]],shade(WALLS[wall],k*.94),'#504332');
+      if(lod<2){const n=lod===0?6:3;for(let j=1;j<n;j++)line(c,at(ridge[1],e[d0],j/n),at(ridge[1],e[d1],j/n),shade(WOOD[timber],k),.6);}
+      if(lod===0)for(const i of [d0,d1])line(c,e[i],ridge[1],shade(WOOD[timber],k),.9);
+    }
     for(const [i,edge] of sides.entries())ivy(c,g,edge,height,(seed^Math.imul(i+1,0x27d4eb2d))>>>0,frozen,lod,i%2===0);
     const frontFace=faceIndex(front),rearFace=faceIndex(rear);
     if(frontFace>=0)openings(c,...front.map(i=>g[i]),frontFace===0?1.15:.75,lod,true,[.20,.80]);
-    if(rearFace>=0)openings(c,...rear.map(i=>g[i]),rearFace===0?1.15:.75,lod,false,building.type==='hovel-2x2'?[.5]:[.30,.70]);
+    if(rearFace>=0)openings(c,...rear.map(i=>g[i]),rearFace===0?1.15:.75,lod,false,building.type.startsWith('hovel-2x2')?[.5]:[.30,.70]);
     for(const [i,f] of [[e[a],e[d0],ridge[1],ridge[0]],[e[b],e[d1],ridge[1],ridge[0]]].entries()){
-      const lit=i===(alongV?0:1);poly(c,f,frozen?(lit?'#e5edf1':'#bac8cd'):shade(ROOFS[roof],lit?1.15:.75),'#4c4133');
-      if(lod===0){if(frozen)snowRoof(c,f[0],f[1],f[3],f[2],!lit,seed+i);else roofTiles(c,f,true,seed+i,!lit);}
+      const lit=i===(alongV?0:1);
+      thatch(c,f,f.map(p=>lift(p,thickness)),ROOFS[roof],lit,frozen,lod,seed+i);
     }
-    if(lod===0)line(c,ridge[0],ridge[1],frozen?'#edf0f0':'#bd9f6d',1.25);
+    const upperRidge=ridge.map(p=>lift(p,thickness));
+    if(lod<2){c.save();c.lineCap='round';line(c,...upperRidge,frozen?'#edf0f0':shade(ROOFS[roof],1.11),lod===0?1.25:.85);c.restore();}
     const reverse=baseAlongV?turn===1||turn===2:turn>=2;
-    const flue=chimney(c,at(ridge[0],ridge[1],reverse?.6:.4),frozen,lod);if(lod===0)effects.smoke=flue.map(n=>n*scale);
+    const flue=chimney(c,at(upperRidge[0],upperRidge[1],reverse?.6:.4),frozen,lod);if(lod===0)effects.smoke=flue.map(n=>n*scale);
     yard(c,g,sides,seed,frozen,lod,false);
   },lod===0?4:lod===1?2:1);
   return {...surface,effects};
