@@ -1,7 +1,8 @@
-import { makeRoadPainter } from './roads.js';
+import { makeRoadPainter, roadPlacementCell } from './roads.js';
 import { Road, ROAD_SURFACES } from '../world/roads.js';
 import { TILE_HEIGHT, PLACEMENT_CELL_SIZE } from '../world/grid.js';
 import { hash } from '../math.js';
+import { setPastureRoadProbe, pastureRoadsChanged } from './pasture-art.js';
 
 const roadWidth = surface => ROAD_SURFACES[surface].widthCells * TILE_HEIGHT * PLACEMENT_CELL_SIZE;
 const bucketSize = 64;
@@ -79,6 +80,7 @@ function paintDeckRamp(ctx, ramp, bridge, tier) {
 
 export function makeCellRoadPainter(roads, waterways, landAt) {
   const base=makeRoadPainter(roads,waterways,landAt);
+  setPastureRoadProbe((u,v)=>base.occupies(roadPlacementCell(u,v,PLACEMENT_CELL_SIZE)));
   const ground=new Set(), bridges=new Set(), buckets=new Map();
   let dirty=true;
   function change(prepared,add){
@@ -151,7 +153,7 @@ export function makeCellRoadPainter(roads, waterways, landAt) {
         for(const ramp of bridge.ramps)paintDeckRamp(ctx,ramp,bridge,tier);
       }
     },
-    add(prepared){base.add(prepared);change(prepared,true);},
-    remove(section){base.remove(section);change(section,false);},
+    add(prepared){base.add(prepared);change(prepared,true);pastureRoadsChanged();},
+    remove(section){base.remove(section);change(section,false);pastureRoadsChanged();},
   };
 }
