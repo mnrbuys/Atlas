@@ -1,129 +1,150 @@
 import { hash } from '../math.js';
 import { project } from '../world/grid.js';
 import { buildingBounds, structureSurface } from './building-art.js';
-import { roofTiles, snowRoof } from './settlement.js';
 
-const mix=(a,b,t)=>a.map((x,i)=>x+(b[i]-x)*t);
-const up=([x,y],z)=>[x,y-z];
-const shade=(hex,k)=>'#'+hex.slice(1).match(/../g).map(n=>Math.min(255,Math.round(parseInt(n,16)*k)).toString(16).padStart(2,'0')).join('');
-function poly(c,p,fill,edge){c.beginPath();p.forEach((q,i)=>i?c.lineTo(...q):c.moveTo(...q));c.closePath();c.fillStyle=fill;c.fill();if(edge){c.strokeStyle=edge;c.lineWidth=.48;c.stroke();}}
+const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+const lift=([x,y],z)=>[x,y-z];
+const shade=(hex,k)=>'#'+hex.slice(1).match(/../g).map(s=>Math.min(255,Math.round(parseInt(s,16)*k)).toString(16).padStart(2,'0')).join('');
+function polygon(c,points,color){c.beginPath();points.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));c.closePath();c.fillStyle=color;c.fill();}
 function line(c,a,b,color,width){c.beginPath();c.moveTo(...a);c.lineTo(...b);c.strokeStyle=color;c.lineWidth=width;c.stroke();}
-function oval(c,x,y,rx,ry,color){c.beginPath();c.ellipse(x,y,rx,ry,0,Math.PI*2);c.fillStyle=color;c.fill();}
-function muddyPath(c,point,frozen,lod){
-  const start=point(.5,.07),end=point(.5,-.17),dx=end[0]-start[0],dy=end[1]-start[1];
-  const length=Math.hypot(dx,dy),angle=Math.atan2(dy,dx);
-  const mud=frozen?'#79664f':'#75543a';
-  for(const [t,rx,ry,alpha] of [[.06,2.4,1.8,'df'],[.36,2.7,1.65,'cb'],[.64,2.25,1.5,'a4'],[.87,1.8,1.18,'73']]){
-    c.save();c.translate(start[0]+dx*t,start[1]+dy*t);c.rotate(angle);c.scale(rx,ry);
-    const g=c.createRadialGradient(0,0,0,0,0,1);g.addColorStop(0,mud+alpha);g.addColorStop(.43,mud+alpha);g.addColorStop(1,mud+'00');
-    c.fillStyle=g;c.fillRect(-1,-1,2,2);c.restore();
+function oval(c,[x,y],rx,ry,color){c.beginPath();c.ellipse(x,y,rx,ry,0,0,Math.PI*2);c.fillStyle=color;c.fill();}
+const fronts=[1,2];
+
+function opening(c,p,t,w,z,h,kind,stone,light,lod){
+  const arch=(width,base,height)=>[[t-width,base],[t+width,base],[t+width,base+height*.66],[t+width*.62,base+height*.88],[t,base+height],[t-width*.62,base+height*.88],[t-width,base+height*.66]].map(([u,v])=>p(u,v));
+  polygon(c,arch(w*1.25,z,h+.38),shade(stone?'#c5b69a':'#967655',light));
+  polygon(c,arch(w,z,h),kind==='door'?'#503a2b':'#302d2a');
+  if(kind==='door'){
+    if(lod<2){for(const s of [-.54,0,.54])line(c,p(t+s*w,z+.2),p(t+s*w,z+h*.72),'#79563a',.20);line(c,p(t-w*.8,z+h*.35),p(t+w*.8,z+h*.35),'#342d26',.28);}
+    if(lod===0)oval(c,p(t+w*.48,z+h*.42),.15,.12,'#b29a6e');
+  }else if(kind==='bell'){
+    for(const y of [.22,.39,.56])line(c,p(t-w*.83,z+h*y),p(t+w*.83,z+h*y),shade('#806b51',light),.25);
+  }else if(lod<2){
+    polygon(c,[p(t-w*.73,z+.22),p(t+w*.73,z+.22),p(t+w*.73,z+h*.64),p(t,z+h*.86),p(t-w*.73,z+h*.64)],stone?'#52616a':'#596362');
+    line(c,p(t,z+.22),p(t,z+h*.81),'#a2967a',.20);
+    if(lod===0)line(c,p(t-w*.7,z+h*.43),p(t+w*.7,z+h*.43),'#9a8d75',.18);
   }
-  if(lod===0)for(let i=0;i<13;i++){
-    const t=(i+.5)/14,s=Math.sin(i*12.7)*.92;
-    c.fillStyle=i%2?'#b091676e':'#48342563';
-    c.fillRect(start[0]+dx*t-dy*s/length,start[1]+dy*t+dx*s/length,.29,.21);
-  }
+  if(kind!=='door')line(c,p(t-w*1.32,z-.10),p(t+w*1.32,z-.10),shade(stone?'#b4a58c':'#89684b',light),.28);
 }
-function opening(c,a,b,t,half,z,height,door,stone,light,lod){
-  const p=(s,h)=>up(mix(a,b,t+s*half),z+h*height);
-  const arch=w=>[p(-w,0),p(w,0),p(w,.68),p(w*.72,.89),p(0,1),p(-w*.72,.89),p(-w,.68)];
-  poly(c,arch(1.22),shade(stone?'#b4a389':'#957454',light));
-  poly(c,arch(1),shade(door?'#57422f':'#302c27',light));
-  if(lod===0){
-    if(door)for(const s of [-.45,.32])line(c,p(s,.03),p(s,.79),shade('#92704b',light),.32);
-    else for(const h of [.22,.42,.62])line(c,p(-.82,h),p(.82,h),shade('#6b6051',light),.36);
+
+function roofFace(c,a,b,d,e,color,frozen,lod,seed){
+  const p=(s,t)=>mix(mix(a,b,s),mix(e,d,s),t);
+  polygon(c,[a,b,d,e],frozen?shade('#dbe5e7',color):shade('#65594d',color));
+  const rows=lod===0?10:lod===1?6:3;
+  for(let j=0;j<rows;j++){
+    const t=j/rows,next=(j+1)/rows;
+    if(!frozen&&lod<2){
+      const n=lod===0?9:5;
+      for(let k=0;k<n;k++){
+        const l=Math.max(0,(k-(j%2)*.38)/n),r=Math.min(1,(k+1-(j%2)*.38)/n);
+        polygon(c,[p(l,t),p(r,t),p(r,next),p(l,next)],shade('#695d50',color*(.89+hash(seed,j*19+k,52)*.22)));
+        if(k>0)line(c,p(l,t),p(l,next),'#342e2870',.18);
+      }
+    }
+    line(c,p(0,t),p(1,t),frozen?'#7b89854a':'#332d267a',lod===2?.22:.29);
   }
+  line(c,a,b,frozen?'#aab9ba':'#3e342c',.48);
 }
-function spruce(c,[x,y],seed,frozen,lod){
-  const h=19+hash(seed,0,411)*8,w=h*(.13+hash(seed,1,411)*.035);
-  line(c,[x,y],[x,y-h*.74],'#5b4734',.92);
-  const tiers=lod===0?7:lod===1?5:3;
-  for(let i=0;i<tiers;i++){
-    const t=i/(tiers-1),z=h*(.21+t*.66),r=w*(1-t*.81),b=y-z;
-    const tip=[x+(hash(seed,i,412)-.5)*.6,b-h*(.23-t*.10)];
-    const left=[x-r,b+.28],right=[x+r*.86,b+.55],mid=[x+.14,b+1.15];
-    poly(c,[tip,left,mid,right],frozen?'#4c6056':'#2f4939');
-    poly(c,[tip,left,mid],frozen?'#788e80':'#4c6950');
-    if(lod===0){
-      line(c,[x-r*.79,b-.03],[x-.15,b-.76],frozen?'#c2cdc0':'#6d8661',.33);
-      line(c,[x+r*.18,b+.10],[x+r*.65,b+.39],frozen?'#9caea1':'#4d674d',.25);
+
+function plant(c,p,tree,seed,frozen,lod){
+  if(tree){
+    const h=10+hash(seed,0,60)*3,w=1.65+hash(seed,1,60)*.55;
+    line(c,p,lift(p,h*.75),'#574333',.42);
+    const tiers=lod===0?8:lod===1?5:3;
+    for(let i=0;i<tiers;i++){
+      const t=i/(tiers-1),[x,y]=lift(p,h*(.17+.69*t)),r=w*(1-.83*t);
+      const tip=[x+(hash(seed,i,61)-.5)*.24,y-h*(.23-.09*t)],l=[x-r,y],m=[x+.09,y+.42],b=[x+r*.86,y+.12];
+      polygon(c,[tip,l,m,b],frozen?'#4b635b':'#304c3b');polygon(c,[tip,l,m],frozen?'#85998c':'#527356');
+      if(lod===0)line(c,[x-r*.76,y-.05],[x-.12,y-.34],frozen?'#c7d2c8':'#77946c',.19);
+    }
+  }else{
+    const r=.82+hash(seed,0,62)*.4,colors=['#cf8eaa','#d9b364','#ac8abd','#ded0a5'];
+    const bloom=colors[Math.floor(hash(seed,1,62)*colors.length)];
+    oval(c,lift(p,.46),r,r*.62,frozen?'#788477':'#526947');
+    for(let i=0;i<(lod===0?15:7);i++){
+      const a=hash(seed,i,63)*Math.PI*2,d=Math.sqrt(hash(seed,i,64));
+      const q=[p[0]+Math.cos(a)*d*r*.87,p[1]-.58+Math.sin(a)*d*r*.52];
+      oval(c,q,.25,.19,frozen?'#aeb9aa':i%3?'#718953':'#8c9d64');
+      if(!frozen&&i%3)oval(c,lift(q,.07),.13,.10,bloom);
     }
   }
 }
-const blooms=['#c37f9c','#d7ad60','#aa8bb9','#d9c8a4'];
-function bush(c,[x,y],seed,frozen,lod){
-  const r=1.5+hash(seed,0,413)*.8,color=blooms[Math.floor(hash(seed,1,413)*blooms.length)];
-  oval(c,x,y-.92,r,r*.65,frozen?'#6a7868':'#526744');
-  for(let i=0;i<(lod===0?16:7);i++){
-    const a=hash(seed,i,414)*Math.PI*2,d=Math.sqrt(hash(seed,i,415));
-    const px=x+Math.cos(a)*d*r*.87,py=y-1.08+Math.sin(a)*d*r*.49;
-    oval(c,px,py,.46,.34,frozen?'#a1aa97':i%3===0?'#87955e':'#657d50');
-    if(!frozen&&i%3!==0)oval(c,px,py-.13,lod===0?.25:.31,.20,color);
-  }
-}
+
 export function makeChurchSurface(building,frozen,lod=0,seed=0){
   const stone=building.type==='stone-church',turn=(building.rotation??0)&3;
-  const wall=stone?'#a3957e':'#8c6b48',roof=stone?'#655b4b':'#756047';
-  const surface=structureSurface(buildingBounds(building),c=>{
-    c.scale(.5,.5);
-    const u=(building.u1-building.u0)*2,v=(building.v1-building.v0)*2;
-    function point(s,t){const [x,y]=[[s,t],[1-t,s],[1-s,1-t],[t,1-s]][turn];return project(x*u,y*v);}
-    muddyPath(c,point,frozen,lod);
-    const centre=point(.5,.52),span=Math.abs(project(u,0)[0]-project(0,v)[0]);
-    if(!frozen){c.save();c.translate(centre[0]+7,centre[1]+3);c.rotate(.19);c.scale(span*.53,span*.19);const g=c.createRadialGradient(0,0,.24,0,0,1);g.addColorStop(0,'#17211a83');g.addColorStop(.58,'#17211a50');g.addColorStop(1,'#17211a00');c.fillStyle=g;c.fillRect(-1,-1,2,2);c.restore();}
-    const left=hash(seed,0,416)<.5;
-    const trees=[{p:point(left?.11:.89,.18+hash(seed,1,416)*.09),tree:true,seed:seed+11}];
-    if(hash(seed,2,416)>.46)trees.push({p:point(left?.92:.08,.83+hash(seed,3,416)*.08),tree:true,seed:seed+23});
-    const shrubs=lod===2?[]:[[.15,.42],[.86,.46],[.18,.74],[.82,.74],[.72,.97]].map(([s,t],i)=>({p:point(s,t+(hash(seed,i,417)-.5)*.07),tree:false,seed:seed+41+i})).filter((_,i)=>i<2||hash(seed,i,418)>.4);
-    const plants=[...trees,...shrubs];
-    for(const {p:[x,y],tree} of plants)oval(c,x+(tree?2:.55),y+.34,tree?3.5:2,tree?1.18:.68,'#20291f52');
-    const drawPlant=({p,tree,seed})=>tree?spruce(c,p,seed,frozen,lod):bush(c,p,seed,frozen,lod);
-    const parts=[{kind:'tower',l:.26,r:.74,a:.07,b:.34,h:25,rise:7},{kind:'nave',l:.09,r:.91,a:.34,b:.75,h:14,rise:7},{kind:'chancel',l:.22,r:.78,a:.75,b:.94,h:11,rise:5}];
-    const scene=[...parts.map(part=>({depth:point(.5,(part.a+part.b)/2)[1],part})),...plants.map(plant=>({depth:plant.p[1],plant}))].sort((a,b)=>a.depth-b.depth);
-    for(const {part,plant} of scene){
-      if(plant){drawPlant(plant);continue;}
-      const {kind,l,r,a,b,h,rise}=part;
-      const tower=kind==='tower',g=[point(l,a),point(r,a),point(r,b),point(l,b)],e=g.map(p=>up(p,h));
-      const ridge=[up(mix(e[0],e[1],.5),rise),up(mix(e[3],e[2],.5),rise)],peak=up(mix(e[0],e[2],.5),rise);
+  const u=building.u1-building.u0,v=building.v1-building.v0;
+  const point=(s,t)=>{const [x,y]=[[s,t],[1-t,s],[1-s,1-t],[t,1-s]][turn];return project(x*u,y*v);};
+  const bounds=buildingBounds(building);
+  const towerHeight=stone?15.6:14.2,spireHeight=stone?12.4:11.4;
+  const tip=lift(point(.5,.205),towerHeight+spireHeight+2.3);
+  bounds[1]=Math.min(bounds[1],tip[1]-1);
+  const surface=structureSurface(bounds,c=>{
+    const [x,y]=point(.52,.51),span=Math.abs(project(u,0)[0]-project(0,v)[0]);
+    c.save();c.translate(x+3,y+1.6);c.scale(Math.max(1,span*.57),Math.max(1,span*.21));
+    const shadow=c.createRadialGradient(0,0,.13,0,0,1);shadow.addColorStop(0,'#1c261d76');shadow.addColorStop(.57,'#1c261d42');shadow.addColorStop(1,'#1c261d00');c.fillStyle=shadow;c.fillRect(-1,-1,2,2);c.restore();
+    for(const t of [.018,.044,.070])oval(c,point(.5,t),1.25,.48,frozen?'#80745f83':'#82604783');
+    const side=hash(seed,0,65)<.5;
+    const plants=[{p:point(side?.10:.90,.25+hash(seed,1,65)*.06),tree:true,seed:seed+11}];
+    if(hash(seed,2,65)>.40)plants.push({p:point(side?.91:.09,.83+hash(seed,3,65)*.06),tree:true,seed:seed+23});
+    if(lod<2)for(const [i,[s,t]] of [[.13,.12],[.87,.13],[.10,.66],[.90,.69],[.20,.95],[.81,.94]].entries())if(i<2||hash(seed,i,66)>.38)plants.push({p:point(s,t),tree:false,seed:seed+40+i});
+    for(const {p,tree} of plants)oval(c,[p[0]+.5,p[1]+.12],tree?1.7:1.0,tree?.58:.35,'#20291f55');
+    const parts=[{kind:'tower',l:.28,r:.72,a:.075,b:.335,h:towerHeight,rise:spireHeight},{kind:'nave',l:.17,r:.83,a:.33,b:.74,h:8.2,rise:4.7},{kind:'chancel',l:.26,r:.74,a:.735,b:.94,h:6.5,rise:3.5}];
+    const scene=[...parts.map(part=>({y:point(.5,(part.a+part.b)/2)[1],part})),...plants.map(plant=>({y:plant.p[1],plant}))].sort((a,b)=>a.y-b.y);
+    for(const item of scene){
+      if(item.plant){const {p,tree,seed}=item.plant;plant(c,p,tree,seed,frozen,lod);continue;}
+      const {kind,l,r,a,b,h,rise}=item.part,tower=kind==='tower';
+      const g=[point(l,a),point(r,a),point(r,b),point(l,b)],e=g.map(p=>lift(p,h));
+      const ridge=[lift(mix(e[0],e[1],.5),rise),lift(mix(e[3],e[2],.5),rise)];
       for(let i=0;i<4;i++){
-        const j=(i+1)&3,edge=(i+turn)&3;
-        if(edge!==1&&edge!==2)continue;
-        const light=edge===1?.75:1.13,p=g[i],q=g[j];
-        poly(c,[e[i],e[j],q,p],shade(wall,light),'#534637');
-        if(lod<2){
-          const rows=Math.ceil(h/(stone?2.45:1.75));
-          for(let row=1;row<rows;row++){
-            const z=h*row/rows,x=up(p,z),y=up(q,z);
-            line(c,x,y,shade(stone?'#716450':'#503b29',light),.38);
-            if(stone&&lod===0)for(let k=1;k<5;k++){
-              const t=(k+(row%2)*.35)/5,at=mix(x,y,t);
-              line(c,at,up(at,h/rows*.9),shade('#766754',light),.32);
+        const face=(i+turn)&3,j=(i+1)&3;
+        if(!fronts.includes(face))continue;
+        const light=face===2?1.08:.79,p=(t,z)=>lift(mix(g[i],g[j],t),z);
+        const panel=(l,r,b,t,color)=>polygon(c,[p(l,b),p(r,b),p(r,t),p(l,t)],color);
+        const gable=!tower&&(i===0||i===2);
+        panel(0,1,0,h,shade(stone?'#a39782':'#9b7955',light));
+        if(gable)polygon(c,[e[i],e[j],ridge[i===0?0:1]],shade(stone?'#a39782':'#9b7955',light));
+        panel(0,1,0,.65,shade(stone?'#817663':'#71634f',light));
+        if(stone){
+          const rows=Math.ceil(h/(lod===0?1.05:lod===1?1.6:2.6)),n=tower?4:6;
+          for(let row=0;row<rows;row++){
+            const z=.65+(h-.65)*row/rows,next=.65+(h-.65)*(row+1)/rows;
+            if(lod<2)for(let k=0;k<=n;k++){
+              const left=Math.max(0,(k-(row%2)*.48)/n),right=Math.min(1,(k+1-(row%2)*.48)/n);
+              if(right<=left)continue;
+              panel(left,right,z,next,shade('#a39782',light*(.88+hash(seed+i,row*17+k,69)*.22)));
+              if(left>0)line(c,p(left,z),p(left,next),'#574c3e80',.18);
             }
+            line(c,p(0,z),p(1,z),'#5f554789',.20);
           }
-          for(const k of [i,j])line(c,g[k],e[k],shade(stone?'#b7a88d':'#5e452e',light),stone?1.15:.8);
+          for(const t of [.045,.955])line(c,p(t,.64),p(t,h),shade('#c3b59b',light),.48);
+        }else{
+          for(let z=1.1;z<h;z+=lod===2?1.35:.72){line(c,p(0,z),p(1,z),'#503923a0',.22);if(lod===0)line(c,p(.04,z+.19),p(.96,z+.19),'#c5a07966',.15);}
+          for(const t of [.045,.955])line(c,p(t,.65),p(t,h+(gable?rise*.09:0)),shade('#5e442f',light),.54);
+          for(const [a,b] of [[.07,.23],[.77,.93]])line(c,p(a,1),p(b,h*.84),shade('#654832',light),.40);
+          if(gable)line(c,p(.5,h),p(.5,h+rise),shade('#634731',light),.40);
         }
-        if(tower){opening(c,p,q,.5,.13,h-8,5,false,stone,light,lod);if(i===0)opening(c,p,q,.5,.22,0,9,true,stone,light,lod);}
-        else if(i===1||i===3){for(const t of kind==='nave'?[.28,.72]:[.5])opening(c,p,q,t,kind==='nave'?.075:.11,4,5,false,stone,light,lod);}
-        else if(kind==='chancel'&&i===2)opening(c,p,q,.5,.095,4,5,false,stone,light,lod);
-        if(!tower&&(i===0||i===2))poly(c,[e[i],e[j],ridge[i===0?0:1]],shade(wall,light),'#534637');
+        if(tower){
+          panel(0,1,h-.52,h,shade(stone?'#c1b196':'#674a35',light));
+          for(const t of [.32,.68])opening(c,p,t,.09,h-4.1,2.9,'bell',stone,light,lod);
+          if(i===0){opening(c,p,.5,.21,0,4.35,'door',stone,light,lod);line(c,p(.24,.07),p(.76,.07),'#a7977c',.35);}
+        }else if(i===1||i===3){
+          for(const t of kind==='nave'?[.29,.71]:[.5])opening(c,p,t,kind==='nave'?.09:.14,2.4,3.2,'window',stone,light,lod);
+        }else if(kind==='chancel'&&i===2)opening(c,p,.5,.15,2.15,3.45,'window',stone,light,lod);
       }
       if(tower){
-        for(const i of [0,1,2,3].sort((a,b)=>mix(e[a],e[(a+1)&3],.5)[1]-mix(e[b],e[(b+1)&3],.5)[1])){
-          const j=(i+1)&3,lit=mix(e[i],e[j],.5)[0]<peak[0];
-          poly(c,[e[i],e[j],peak],frozen?(lit?'#e1e9e9':'#b5c3c6'):shade(roof,lit?1.12:.72),'#44392e');
-          if(lod===0&&!frozen)for(const t of [.22,.44,.66,.84])line(c,mix(e[i],peak,t),mix(e[j],peak,t),'#3f352b8c',.48);
+        const rim=e.map(p=>mix(mix(e[0],e[2],.5),p,1.08)),peak=lift(point(.5,(a+b)/2),h+rise);
+        for(const i of [0,1,2,3].sort((i,j)=>mix(rim[i],rim[(i+1)&3],.5)[1]-mix(rim[j],rim[(j+1)&3],.5)[1])){
+          const j=(i+1)&3,k=mix(rim[i],rim[j],.5)[0]<peak[0]?1.12:.76;
+          roofFace(c,rim[i],rim[j],peak,peak,k,frozen,lod,seed+i+71);
+          line(c,rim[i],peak,frozen?'#aab8b7':'#4b4036',.24);
         }
-        line(c,peak,up(peak,4.4),'#443d34',.65);
-        line(c,[peak[0]-1.45,peak[1]-3],[peak[0]+1.45,peak[1]-3],'#443d34',.65);
+        line(c,peak,lift(peak,2.3),'#4a4035',.36);
+        line(c,[peak[0]-.67,peak[1]-1.56],[peak[0]+.67,peak[1]-1.56],'#4a4035',.34);
       }else{
-        const planes=[[e[0],e[3],ridge[1],ridge[0]],[e[1],e[2],ridge[1],ridge[0]]];
-        planes.sort((a,b)=>mix(a[0],a[1],.5)[1]-mix(b[0],b[1],.5)[1]);
-        for(const [i,f] of planes.entries()){
-          const lit=mix(f[0],f[1],.5)[0]<mix(ridge[0],ridge[1],.5)[0];
-          poly(c,f,frozen?(lit?'#e1e9e9':'#b5c3c6'):shade(roof,lit?1.13:.76),'#44392e');
-          if(lod===0){if(frozen)snowRoof(c,f[0],f[1],f[3],f[2],!lit,317+i);else roofTiles(c,f,false,317+i,!lit);}
-        }
-        if(lod<2)line(c,ridge[0],ridge[1],frozen?'#e3e7e4':'#99836a',.65);
+        const faces=[[e[0],e[3],ridge[1],ridge[0]],[e[1],e[2],ridge[1],ridge[0]]];
+        faces.sort((a,b)=>mix(a[0],a[1],.5)[1]-mix(b[0],b[1],.5)[1]);
+        for(const [i,f] of faces.entries())roofFace(c,...f,mix(f[0],f[1],.5)[0]<mix(ridge[0],ridge[1],.5)[0]?1.10:.79,frozen,lod,seed+i+(kind==='nave'?80:90));
+        line(c,...ridge,frozen?'#e7eeee':'#9b856d',.36);
       }
     }
   },[4,2,1][lod]??1);

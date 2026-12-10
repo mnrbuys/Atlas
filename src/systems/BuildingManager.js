@@ -19,8 +19,8 @@ const catalog = [
   ["hovel-2x2-stone","Stone Hovel · 3 × 3","housing",3,3,"hovel","Housing"],
   ["hovel-2x3-stone","Stone Hovel · 3 × 4","housing",3,4,"hovel","Housing"],
   ["hovel-3x3-stone","Stone Hovel · 4 × 4","housing",4,4,"hovel","Housing"],
-  ["timber-church","Timber Church","civic",5,6,"church","Worship"],
-  ["stone-church","Stone Church","civic",5,6,"church","Worship"],
+  ["timber-church","Timber Church","civic",5,7,"church","Worship"],
+  ["stone-church","Stone Church","civic",5,7,"church","Worship"],
   ["farmhouse","Farmhouse","food",5,6,"cottage","Agriculture"],
   ["granary","Granary","food",5,5,"barn","Storage"],
   ["water-mill","Water Mill","food",4,4,"mill","Mid Production","water",{"Wheat Grain":2},{Flour:2}],
@@ -167,7 +167,7 @@ export class BuildingManager extends EventTarget {
   }
   select(building){if(building===this.selected||(building&&!this.buildings.includes(building)))return;this.selected=building;this.dispatchEvent(new Event("selection"));}
   demolish(building){const index=this.buildings.indexOf(building);if(index<0)return;this.buildings.splice(index,1);if(this.selected===building)this.select(null);this.dispatchEvent(new CustomEvent("footprintchange",{detail:building}));}
-  stockBatch(building){const {recipe,capacity}=BUILDINGS[building.type];if(!recipe||total(recipe.inputs)+total(building.inventory.input)>capacity)return false;for(const [item,amount] of Object.entries(recipe.inputs))building.inventory.input[item]=(building.inventory.input[item]??0)+amount;return true;}
+  stockBatch(building){const {recipe,capacity}=BUILDINGS[building.type];if(!recipe||total(building.inventory.input)+total(recipe.inputs)>capacity)return false;for(const [item,amount] of Object.entries(recipe.inputs))building.inventory.input[item]=(building.inventory.input[item]??0)+amount;return true;}
   advance(tick){
     if(tick<=this.tick)return;const days=tick-this.tick;this.tick=tick;
     for(const building of this.buildings){
