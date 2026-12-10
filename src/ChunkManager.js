@@ -27,6 +27,9 @@ function centerFirst(chunks, camera, chunkSize) {
   const distance = ([, [x, y]]) => ((x + .5) * chunkSize - u) ** 2 + ((y + .5) * chunkSize - v) ** 2;
   return new Map([...chunks].sort((a, b) => distance(a) - distance(b)));
 }
+function fieldGroundBounds({u0,v0,u1,v1}) {
+  return [project(u0,v1)[0]-2,project(u0,v0)[1]-2,project(u1,v0)[0]+2,project(u1,v1)[1]+2];
+}
 export class ChunkManager {
   #tier = 0;
   constructor(pixi, world, terrain, shoreline, roads, fieldManager, buildingManager, roadManager) {
@@ -93,8 +96,8 @@ export class ChunkManager {
         waterways.paint(context, bounds, tier, grass, cleared);
         roadLayer.paint(context, bounds, true, tier);
         paintShoreDetails(context, bounds, shoreline, tier, grass, cleared);
-        const nearby = buildingManager.buildings.map(buildingBounds).filter(([l,t,r,b]) =>
-          l <= bounds[2]+65 && r >= bounds[0]-65 && t <= bounds[3]+65 && b >= bounds[1]-65);
+        const nearby = [...buildingManager.buildings.map(buildingBounds), ...fieldManager.fields.map(fieldGroundBounds)]
+          .filter(([l,t,r,b]) => l <= bounds[2]+65 && r >= bounds[0]-65 && t <= bounds[3]+65 && b >= bounds[1]-65);
         const defer = ({x,y,size}) => nearby.some(([l,t,r,b]) =>
           x+size*.5>=l && x-size*.5<=r && y+size*.12>=t && y-size<=b);
         const plants = paintVegetation(context, bounds, tier, grass, season, cleared, defer);
