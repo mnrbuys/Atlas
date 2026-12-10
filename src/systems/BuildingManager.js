@@ -36,7 +36,7 @@ const catalog = [
   ["tannery","Tannery","livestock",8,8,"yard","Mid Production",null,{Hides:2},{Leather:1}],
   ["logging-camp","Logging Camp","wood",8,8,"yard","Extraction","wood",{},{Logs:2}],
   ["sawyer-yard","Sawyer Yard","wood",12,8,"yard","Mid Production",null,{Logs:2},{Planks:3}],
-  ["charcoal-burner","Charcoal Burner","wood",8,8,"kiln","Mid Production",null,{Logs:2},{Charcoal:1}],
+  ["charcoal-burner","Charcoal Burner","wood",8,8,"kiln","Mid Production",null,{Logs:2},{Charcoal:2}],
   ["woodworker","Woodworker","wood",4,4,"workshop","Crafting",null,{Planks:2},{"Wooden Goods":1}],
   ["hunters-lodge","Hunter's Lodge","gathering",4,4,"cottage","Gathering",null,{},{Game:1}],
   ["fishery","Fishery","gathering",8,4,"yard","Gathering","water",{},{Fish:2}],
@@ -46,7 +46,7 @@ const catalog = [
   ["surface-mine","Surface Mine","mining",4,4,"quarry","Extraction","rock",{},{Ore:1}],
   ["deep-mine","Deep Mine","mining",8,8,"quarry","Extraction","rock",{},{Ore:2}],
   ["mason","Mason","mining",8,8,"yard","Crafting",null,{Stone:2},{"Cut Stone":2}],
-  ["potters-workshop","Potter's Workshop","mining",8,8,"kiln","Mid Production",null,{Clay:2,Firewood:1},{Pottery:2}],
+  ["potters-workshop","Potter's Workshop","mining",8,8,"kiln","Crafting",null,{Clay:2,Firewood:1},{Pottery:2}],
   ["bloomery","Bloomery","mining",8,8,"kiln","Mid Production",null,{Ore:2,Charcoal:1},{"Iron Bloom":1}],
   ["blacksmith","Blacksmith","mining",8,8,"workshop","Crafting",null,{"Iron Bloom":1,Charcoal:1},{Tools:1}],
   ["storehouse","Storehouse","storage",8,8,"barn","Storage"],
@@ -141,7 +141,7 @@ export class BuildingManager extends EventTarget {
   }
   select(building){if(building===this.selected||(building&&!this.buildings.includes(building)))return;this.selected=building;this.dispatchEvent(new Event("selection"));}
   demolish(building){const index=this.buildings.indexOf(building);if(index<0)return;this.buildings.splice(index,1);if(this.selected===building)this.select(null);this.dispatchEvent(new CustomEvent("footprintchange",{detail:building}));}
-  stockBatch(building){const {recipe,capacity}=BUILDINGS[building.type];if(!recipe||total(recipe.inputs)+total(building.inventory.input)>capacity)return false;for(const [item,amount] of Object.entries(recipe.inputs))building.inventory.input[item]=(building.inventory.input[item]??0)+amount;return true;}
+  stockBatch(building){const {recipe,capacity}=BUILDINGS[building.type];if(!recipe||total(building.inventory.input)+total(recipe.inputs)>capacity)return false;for(const [item,amount] of Object.entries(recipe.inputs))building.inventory.input[item]=(building.inventory.input[item]??0)+amount;return true;}
   advance(tick){
     if(tick<=this.tick)return;const days=tick-this.tick;this.tick=tick;
     for(const building of this.buildings){
