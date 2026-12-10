@@ -11,7 +11,7 @@ const add=([x,y],dx,dy)=>[x+dx,y+dy];
 const lift=(p,h)=>add(p,0,-h);
 const shade=(hex,k)=>'#'+hex.slice(1).match(/../g).map(c=>Math.min(255,Math.round(parseInt(c,16)*k)).toString(16).padStart(2,'0')).join('');
 function poly(c,p,fill,edge){c.beginPath();p.forEach((q,i)=>i?c.lineTo(...q):c.moveTo(...q));c.closePath();c.fillStyle=fill;c.fill();if(edge){c.strokeStyle=edge;c.lineWidth=.7;c.stroke();}}
-function line(c,a,b,color,width){c.beginPath();c.moveTo(...a);c.lineTo(...b);c.strokeStyle=color;c.lineWidth=width;c.stroke();}
+function line(c,a,b,color,width=1){c.beginPath();c.moveTo(...a);c.lineTo(...b);c.strokeStyle=color;c.lineWidth=width;c.stroke();}
 function oval(c,p,x,y,color){c.beginPath();c.ellipse(...p,x,y,0,0,Math.PI*2);c.fillStyle=color;c.fill();}
 function random(seed,n){let x=Math.imul((seed|0)+n*127,1664525)+1013904223;x^=x>>>16;return (x>>>0)/4294967296;}
 function roll(seed,n){let x=seed^Math.imul(n+1,0x9e3779b9);x=Math.imul(x^(x>>>16),0x7feb352d);x=Math.imul(x^(x>>>15),0x846ca68b);return ((x^(x>>>16))>>>0)/4294967296;}
@@ -31,12 +31,15 @@ function apron(c,ground,front,seed,lod){
 }
 function square(p,h){return [[-h,-h],[h,-h],[h,h],[-h,h]].map(([u,v])=>add(p,...project(u,v)));}
 function chimney(c,p,frozen,lod){
-  const cap=lift(p,4.8),top=square(cap,.115),base=square(add(p,0,2.2),.115);
+  // Half the former width and one third of the height above the ridge.
+  const cap=lift(p,1.6),top=square(cap,.0575),base=square(add(p,0,1.1),.0575);
   for(const [i,[a,b]] of faces.entries()){
-    poly(c,[top[a],top[b],base[b],base[a]],i?'#635d50':'#928775','#494237');
-    if(lod===0)for(const t of [.25,.5,.75])line(c,at(top[a],base[a],t),at(top[b],base[b],t),'#554d41',.34);
+    poly(c,[top[a],top[b],base[b],base[a]],i?'#635d50':'#928775');
+    if(lod===0)line(c,at(top[a],base[a],.45),at(top[b],base[b],.45),'#554d41',.20);
   }
-  poly(c,top,frozen?'#d2d7d2':'#ada18c','#554d41');poly(c,square(cap,.065),'#302b25');return cap;
+  poly(c,top,frozen?'#d2d7d2':'#ada18c');
+  poly(c,square(cap,.0325),'#302b25');
+  return cap;
 }
 function barrel(c,p){
   oval(c,p,1.9,.7,'#2c30264d');poly(c,[add(p,-1.55,-3.3),add(p,1.55,-3.3),add(p,1.85,-1.6),add(p,1.35,0),add(p,-1.35,0),add(p,-1.85,-1.6)],'#765737','#4b3929');
@@ -44,10 +47,20 @@ function barrel(c,p){
   oval(c,lift(p,3.35),1.6,.68,'#b08c5f');oval(c,lift(p,3.35),1.18,.43,'#5d462e');
 }
 function chair(c,p){
-  const feet=square(p,.074),seat=feet.map(q=>lift(q,2));oval(c,p,1.8,.65,'#2c30264d');
-  for(let i=0;i<4;i++)line(c,feet[i],seat[i],'#4b3928',.52);
-  poly(c,seat,'#967248','#54412d');for(const i of [0,1])line(c,seat[i],lift(seat[i],2.35),'#5f482f',.56);
-  for(const h of [1.35,2.25])line(c,lift(seat[0],h),lift(seat[1],h),'#8e6d47',.55);
+  c.save();c.translate(...p);c.scale(.5,.5);
+  const feet=square([0,0],.074),seat=feet.map(q=>lift(q,2));
+  const under=seat.map(q=>add(q,0,.26));
+  const back=seat.slice(0,2).map(q=>lift(add(q,0,-.16),2.19));
+  oval(c,[.16,.22],1.8,.65,'#2c30264d');
+  for(const i of [0,1,3,2])line(c,feet[i],under[i],i===2?'#795938':'#4b3928',.52);
+  for(const [a,b] of faces)poly(c,[seat[a],seat[b],under[b],under[a]],'#63472e');
+  poly(c,seat,'#967248');
+  for(const t of [.33,.66])line(c,at(seat[0],seat[1],t),at(seat[3],seat[2],t),'#674c33',.18);
+  for(const i of [0,1])line(c,seat[i],back[i],'#61472e',.58);
+  for(const t of [.36,.66])line(c,at(seat[0],seat[1],t),at(back[0],back[1],t),'#775536',.38);
+  const rail=back.map(q=>add(q,0,.42));
+  poly(c,[...back,rail[1],rail[0]],'#a27b50');
+  c.restore();
 }
 function woodpile(c,p){
   oval(c,p,3.1,.85,'#2c30264d');
