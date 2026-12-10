@@ -10,17 +10,20 @@ export const BUILD_CATEGORIES = Object.freeze([
   {id:"gathering",name:"Gathering",icon:"🏹"},
   {id:"mining",name:"Mines & Smithing",icon:"⛏️"},
   {id:"storage",name:"Storage & Logistics",icon:"📦"},
+  {id:"civic",name:"Civic",icon:"⛪"},
 ]);
 const catalog = [
   ["hovel-2x2","Hovel · 2 × 2","housing",2,2,"hovel","Housing"],
   ["hovel-2x3","Hovel · 2 × 3","housing",2,3,"hovel","Housing"],
   ["hovel-3x3","Hovel · 3 × 3","housing",3,3,"hovel","Housing"],
+  ["timber-church","Timber Church","civic",3,4,"church","Worship"],
+  ["stone-church","Stone Church","civic",3,4,"church","Worship"],
   ["farmhouse","Farmhouse","food",8,8,"cottage","Agriculture"],
   ["granary","Granary","food",4,4,"barn","Storage"],
   ["water-mill","Water Mill","food",8,8,"mill","Mid Production","water",{"Wheat Grain":2},{Flour:2}],
   ["bakery","Bakery","food",4,4,"workshop","Food Production",null,{Flour:2,Firewood:1},{Bread:3}],
   ["malthouse","Malthouse","food",8,8,"workshop","Mid Production",null,{Barley:2},{Malt:2}],
-  ["brew-house","Brew House","food",8,8,"workshop","Food Production",null,{Malt:2},{Ale:2}],
+  ["brew-house","Brew House","food",8,8,"workshop","Mid Production",null,{Malt:2},{Ale:2}],
   ["barn","Barn","livestock",12,8,"barn","Storage"],
   ["cow-pasture","Cow Pasture","livestock",12,8,"pasture","Husbandry",null,{Fodder:1},{"Raw Milk":2}],
   ["sheep-pasture","Sheep Pasture","livestock",12,8,"pasture","Husbandry",null,{Fodder:1},{Wool:2}],
@@ -35,14 +38,14 @@ const catalog = [
   ["hunters-lodge","Hunter's Lodge","gathering",4,4,"cottage","Gathering",null,{},{Game:1}],
   ["fishery","Fishery","gathering",8,4,"yard","Gathering","water",{},{Fish:2}],
   ["fish-pond","Fish Pond","gathering",8,8,"pond","Husbandry",null,{},{Fish:1}],
-  ["salt-house","Salt House","gathering",8,8,"workshop","Gathering",null,{Brine:2},{Salt:1}],
+  ["salt-house","Salt House","gathering",8,8,"workshop","Gathering",null,{Brine:2},{Salt:2}],
   ["smokehouse","Smokehouse","gathering",4,4,"kiln","Food Production",null,{Fish:2,Firewood:1},{"Smoked Fish":2}],
   ["surface-mine","Surface Mine","mining",4,4,"quarry","Extraction","rock",{},{Ore:1}],
   ["deep-mine","Deep Mine","mining",8,8,"quarry","Extraction","rock",{},{Ore:2}],
   ["mason","Mason","mining",8,8,"yard","Crafting",null,{Stone:2},{"Cut Stone":2}],
-  ["potters-workshop","Potter's Workshop","mining",8,8,"kiln","Crafting",null,{Clay:2,Firewood:1},{Pottery:2}],
+  ["potters-workshop","Potter's Workshop","mining",8,8,"kiln","Crafting",null,{Clay:2},{Pottery:2}],
   ["bloomery","Bloomery","mining",8,8,"kiln","Mid Production",null,{Ore:2,Charcoal:1},{"Iron Bloom":1}],
-  ["blacksmith","Blacksmith","mining",8,8,"workshop","Crafting",null,{"Iron Bloom":1,Charcoal:1},{Tools:1}],
+  ["blacksmith","Blacksmith","mining",4,4,"workshop","Crafting",null,{"Iron Bloom":1,Charcoal:1},{Tools:1}],
   ["storehouse","Storehouse","storage",8,8,"barn","Storage"],
   ["trade-house","TradeHouse","storage",12,8,"market","Logistics"],
 ];
@@ -126,7 +129,7 @@ export class BuildingManager extends EventTarget {
   }
   select(building){if(building===this.selected||(building&&!this.buildings.includes(building)))return;this.selected=building;this.dispatchEvent(new Event("selection"));}
   demolish(building){const index=this.buildings.indexOf(building);if(index<0)return;this.buildings.splice(index,1);if(this.selected===building)this.select(null);this.dispatchEvent(new CustomEvent("footprintchange",{detail:building}));}
-  stockBatch(building){const {recipe,capacity}=BUILDINGS[building.type];if(!recipe||total(recipe.inputs)+total(building.inventory.input)>capacity)return false;for(const [item,amount] of Object.entries(recipe.inputs))building.inventory.input[item]=(building.inventory.input[item]??0)+amount;return true;}
+  stockBatch(building){const {recipe,capacity}=BUILDINGS[building.type];if(!recipe||total(building.inventory.input)+total(recipe.inputs)>capacity)return false;for(const [item,amount] of Object.entries(recipe.inputs))building.inventory.input[item]=(building.inventory.input[item]??0)+amount;return true;}
   advance(tick){
     if(tick<=this.tick)return;const days=tick-this.tick;this.tick=tick;
     for(const building of this.buildings){
