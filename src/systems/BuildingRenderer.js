@@ -2,6 +2,7 @@ import { PLACEMENT_CELL_SIZE, project, terrainDetailTier } from "../world/grid.j
 import { fieldCorners } from "./FieldManager.js";
 import { buildingBounds, makeBuildingSurface, makeScenerySurface, sceneryBounds } from "../render/building-art.js";
 import { makeHovelSurface, hovelAppearance } from "../render/hovel-art.js";
+import { makeChurchSurface } from "../render/church-art.js";
 const intersects=([l,t,r,b],[left,top,right,bottom])=>r>=left&&l<=right&&b>=top&&t<=bottom;
 export function buildingLOD(zoom,previous=2){return 2-terrainDetailTier(zoom,2-previous);}
 function drawEffects({active,wheel,light,ink,effects,phase},seconds){
@@ -34,20 +35,20 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
   function buildingAsset(site,lod,frozen){
     const {type,rotation,waterEdge,u0,v0,u1,v1}=site;
     const hovel=type.startsWith('hovel-');
+    const church=type==='timber-church'||type==='stone-church';
     const appearanceSeed=hovel?(site.appearanceSeed??hovelAppearance(site.id??0)):undefined;
     const local={type,rotation,waterEdge,u0:0,v0:0,u1:u1-u0,v1:v1-v0,appearanceSeed};
-    // Include every randomized property in the cache key, especially wallStyle.
-    // Otherwise distinct houses can incorrectly share the first rendered texture.
     const variant=hovel?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/${appearanceSeed.wallStyle??'legacy'}`:'';
-    return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant].join('/'),
-      ()=>hovel?makeHovelSurface(local,frozen,lod):makeBuildingSurface(local,frozen,lod));
+    const paint=hovel?makeHovelSurface:church?makeChurchSurface:makeBuildingSurface;
+    return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant].join('/'),()=>paint(local,frozen,lod));
   }
   function addEffects(group,effects,phase){
     if(!effects.smoke&&!effects.forge&&!effects.wheel)return null;
     const ink=new pixi.Graphics(),wheel=effects.wheel?new pixi.Graphics():null,light=effects.forge?new pixi.Graphics():null;
     if(wheel){wheel.position.set(...effects.wheel);wheel.rotation=effects.wheelLean;wheel.scale.x=.74;
       if(effects.wheelBehind)group.addChildAt(wheel,0);else group.addChild(wheel);}
-    if(light){light.circle(...effects.forge,3.2).fill({color:0xf46926,alpha:.22});light.ellipse(...effects.forge,2.1,1.28).fill({color:0xff842c,alpha:.88});group.addChild(light);}
+    if(light){light.circle(...effects.forge,3.2).fill({color:0xf46926,alpha:.22});light.ellipse(...effects.forge,2.1,1.28).fill({color:0xff842c,alpha:.88});
+      light.ellipse(...effects.forge,1,.64).fill({color:0xffdb8b});group.addChild(light);}
     group.addChild(ink);return {active:{last:-Infinity},wheel,light,ink,effects,phase};
   }
   function sync(site,snow,lod,sceneryKey){
