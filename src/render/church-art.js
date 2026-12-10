@@ -1,3 +1,4 @@
+import { hash } from '../math.js';
 import { project } from '../world/grid.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { roofTiles, snowRoof } from './settlement.js';
@@ -7,6 +8,7 @@ const up=([x,y],z)=>[x,y-z];
 const shade=(hex,k)=>'#'+hex.slice(1).match(/../g).map(n=>Math.min(255,Math.round(parseInt(n,16)*k)).toString(16).padStart(2,'0')).join('');
 function poly(c,p,fill,edge){c.beginPath();p.forEach((q,i)=>i?c.lineTo(...q):c.moveTo(...q));c.closePath();c.fillStyle=fill;c.fill();if(edge){c.strokeStyle=edge;c.lineWidth=.48;c.stroke();}}
 function line(c,a,b,color,width){c.beginPath();c.moveTo(...a);c.lineTo(...b);c.strokeStyle=color;c.lineWidth=width;c.stroke();}
+function oval(c,x,y,rx,ry,color){c.beginPath();c.ellipse(x,y,rx,ry,0,Math.PI*2);c.fillStyle=color;c.fill();}
 function muddyPath(c,point,frozen,lod){
   const start=point(.5,.07),end=point(.5,-.17),dx=end[0]-start[0],dy=end[1]-start[1];
   const length=Math.hypot(dx,dy),angle=Math.atan2(dy,dx);
@@ -32,7 +34,34 @@ function opening(c,a,b,t,half,z,height,door,stone,light,lod){
     else for(const h of [.22,.42,.62])line(c,p(-.82,h),p(.82,h),shade('#6b6051',light),.36);
   }
 }
-export function makeChurchSurface(building,frozen,lod=0){
+function spruce(c,[x,y],seed,frozen,lod){
+  const h=19+hash(seed,0,411)*8,w=h*(.13+hash(seed,1,411)*.035);
+  line(c,[x,y],[x,y-h*.74],'#5b4734',.92);
+  const tiers=lod===0?7:lod===1?5:3;
+  for(let i=0;i<tiers;i++){
+    const t=i/(tiers-1),z=h*(.21+t*.66),r=w*(1-t*.81),b=y-z;
+    const tip=[x+(hash(seed,i,412)-.5)*.6,b-h*(.23-t*.10)];
+    const left=[x-r,b+.28],right=[x+r*.86,b+.55],mid=[x+.14,b+1.15];
+    poly(c,[tip,left,mid,right],frozen?'#4c6056':'#2f4939');
+    poly(c,[tip,left,mid],frozen?'#788e80':'#4c6950');
+    if(lod===0){
+      line(c,[x-r*.79,b-.03],[x-.15,b-.76],frozen?'#c2cdc0':'#6d8661',.33);
+      line(c,[x+r*.18,b+.10],[x+r*.65,b+.39],frozen?'#9caea1':'#4d674d',.25);
+    }
+  }
+}
+const blooms=['#c37f9c','#d7ad60','#aa8bb9','#d9c8a4'];
+function bush(c,[x,y],seed,frozen,lod){
+  const r=1.5+hash(seed,0,413)*.8,color=blooms[Math.floor(hash(seed,1,413)*blooms.length)];
+  oval(c,x,y-.92,r,r*.65,frozen?'#6a7868':'#526744');
+  for(let i=0;i<(lod===0?16:7);i++){
+    const a=hash(seed,i,414)*Math.PI*2,d=Math.sqrt(hash(seed,i,415));
+    const px=x+Math.cos(a)*d*r*.87,py=y-1.08+Math.sin(a)*d*r*.49;
+    oval(c,px,py,.46,.34,frozen?'#a1aa97':i%3===0?'#87955e':'#657d50');
+    if(!frozen&&i%3!==0)oval(c,px,py-.13,lod===0?.25:.31,.20,color);
+  }
+}
+export function makeChurchSurface(building,frozen,lod=0,seed=0){
   const stone=building.type==='stone-church',turn=(building.rotation??0)&3;
   const wall=stone?'#a3957e':'#8c6b48',roof=stone?'#655b4b':'#756047';
   const surface=structureSurface(buildingBounds(building),c=>{
@@ -42,9 +71,18 @@ export function makeChurchSurface(building,frozen,lod=0){
     muddyPath(c,point,frozen,lod);
     const centre=point(.5,.52),span=Math.abs(project(u,0)[0]-project(0,v)[0]);
     if(!frozen){c.save();c.translate(centre[0]+7,centre[1]+3);c.rotate(.19);c.scale(span*.53,span*.19);const g=c.createRadialGradient(0,0,.24,0,0,1);g.addColorStop(0,'#17211a83');g.addColorStop(.58,'#17211a50');g.addColorStop(1,'#17211a00');c.fillStyle=g;c.fillRect(-1,-1,2,2);c.restore();}
+    const left=hash(seed,0,416)<.5;
+    const trees=[{p:point(left?.11:.89,.18+hash(seed,1,416)*.09),tree:true,seed:seed+11}];
+    if(hash(seed,2,416)>.46)trees.push({p:point(left?.92:.08,.83+hash(seed,3,416)*.08),tree:true,seed:seed+23});
+    const shrubs=lod===2?[]:[[.15,.42],[.86,.46],[.18,.74],[.82,.74],[.72,.97]].map(([s,t],i)=>({p:point(s,t+(hash(seed,i,417)-.5)*.07),tree:false,seed:seed+41+i})).filter((_,i)=>i<2||hash(seed,i,418)>.4);
+    const plants=[...trees,...shrubs];
+    for(const {p:[x,y],tree} of plants)oval(c,x+(tree?2:.55),y+.34,tree?3.5:2,tree?1.18:.68,'#20291f52');
+    const drawPlant=({p,tree,seed})=>tree?spruce(c,p,seed,frozen,lod):bush(c,p,seed,frozen,lod);
     const parts=[{kind:'tower',l:.26,r:.74,a:.07,b:.34,h:25,rise:7},{kind:'nave',l:.09,r:.91,a:.34,b:.75,h:14,rise:7},{kind:'chancel',l:.22,r:.78,a:.75,b:.94,h:11,rise:5}];
-    parts.sort((a,b)=>point(.5,(a.a+a.b)/2)[1]-point(.5,(b.a+b.b)/2)[1]);
-    for(const {kind,l,r,a,b,h,rise} of parts){
+    const scene=[...parts.map(part=>({depth:point(.5,(part.a+part.b)/2)[1],part})),...plants.map(plant=>({depth:plant.p[1],plant}))].sort((a,b)=>a.depth-b.depth);
+    for(const {part,plant} of scene){
+      if(plant){drawPlant(plant);continue;}
+      const {kind,l,r,a,b,h,rise}=part;
       const tower=kind==='tower',g=[point(l,a),point(r,a),point(r,b),point(l,b)],e=g.map(p=>up(p,h));
       const ridge=[up(mix(e[0],e[1],.5),rise),up(mix(e[3],e[2],.5),rise)],peak=up(mix(e[0],e[2],.5),rise);
       for(let i=0;i<4;i++){
