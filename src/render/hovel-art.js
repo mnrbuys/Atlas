@@ -31,15 +31,12 @@ function apron(c,ground,front,seed,lod){
 }
 function square(p,h){return [[-h,-h],[h,-h],[h,h],[-h,h]].map(([u,v])=>add(p,...project(u,v)));}
 function chimney(c,p,frozen,lod){
-  // Half the former width and one third of the height above the ridge.
-  const cap=lift(p,1.6),top=square(cap,.0575),base=square(add(p,0,1.1),.0575);
+  const cap=lift(p,3.2),top=square(cap,.0575),base=square(add(p,0,1.1),.0575);
   for(const [i,[a,b]] of faces.entries()){
     poly(c,[top[a],top[b],base[b],base[a]],i?'#635d50':'#928775');
-    if(lod===0)line(c,at(top[a],base[a],.45),at(top[b],base[b],.45),'#554d41',.20);
+    if(lod===0)for(const t of [.29,.58])line(c,at(top[a],base[a],t),at(top[b],base[b],t),'#554d41',.20);
   }
-  poly(c,top,frozen?'#d2d7d2':'#ada18c');
-  poly(c,square(cap,.0325),'#302b25');
-  return cap;
+  poly(c,top,frozen?'#d2d7d2':'#ada18c');poly(c,square(cap,.0325),'#302b25');return cap;
 }
 function barrel(c,p){
   oval(c,p,1.9,.7,'#2c30264d');poly(c,[add(p,-1.55,-3.3),add(p,1.55,-3.3),add(p,1.85,-1.6),add(p,1.35,0),add(p,-1.35,0),add(p,-1.85,-1.6)],'#765737','#4b3929');
@@ -58,15 +55,43 @@ function chair(c,p){
   for(const t of [.33,.66])line(c,at(seat[0],seat[1],t),at(seat[3],seat[2],t),'#674c33',.18);
   for(const i of [0,1])line(c,seat[i],back[i],'#61472e',.58);
   for(const t of [.36,.66])line(c,at(seat[0],seat[1],t),at(back[0],back[1],t),'#775536',.38);
-  const rail=back.map(q=>add(q,0,.42));
-  poly(c,[...back,rail[1],rail[0]],'#a27b50');
-  c.restore();
+  const rail=back.map(q=>add(q,0,.42));poly(c,[...back,rail[1],rail[0]],'#a27b50');c.restore();
 }
 function woodpile(c,p){
   oval(c,p,3.1,.85,'#2c30264d');
   for(let row=0;row<3;row++)for(let col=0;col<4-row%2;col++){
     const q=add(p,(col-1.5+(row%2)*.5)*1.13,-.45-row*.8);
     line(c,add(q,1.65,-.88),q,'#765536',.87);oval(c,q,.5,.39,'#bb9667');oval(c,q,.19,.14,'#916943');
+  }
+}
+function flowers(c,p,seed,frozen,lod){
+  const color=['#e3cf91','#c59b9e','#ded9b9'][Math.floor(roll(seed,213)*3)];
+  for(let i=0;i<(lod===0?7:4);i++){
+    const root=add(p,(roll(seed,220+i)-.5)*3.3,(roll(seed,230+i)-.5)*.8);
+    const tip=add(root,(roll(seed,240+i)-.5)*.55,-.65-roll(seed,250+i)*1.1);
+    line(c,root,tip,frozen?'#737654':'#57683e',.24);
+    oval(c,at(root,tip,.45),.34,.16,frozen?'#818260':'#758450');
+    if(!frozen)oval(c,tip,.31,.25,color);
+  }
+}
+function bush(c,p,seed,frozen,lod){
+  oval(c,p,2.15,.72,'#2c30264d');oval(c,lift(p,.92),1.84,1.12,frozen?'#505c49':'#3e5135');
+  for(let i=0;i<(lod===0?13:7);i++){
+    const t=roll(seed,270+i)*Math.PI*2,r=Math.sqrt(roll(seed,285+i));
+    oval(c,add(p,Math.cos(t)*r*1.47,-1.05+Math.sin(t)*r*.88),.46+roll(seed,300+i)*.31,.38,
+      frozen?(i%3?'#71806a':'#a9b0a1'):(i%3?'#64764a':'#879358'));
+  }
+}
+function ivy(c,g,side,height,seed,frozen,lod){
+  if(lod===2||roll(seed,201)>=.46)return;
+  const [a,b]=side,centre=roll(seed,202)<.5?.24:.74;
+  const count=lod===0?15:8,climb=height*(.57+roll(seed,203)*.24),light=a===3?1.06:.83;
+  let previous=at(g[a],g[b],centre);
+  for(let i=1;i<=count;i++){
+    const t=i/count,along=centre+Math.sin(t*7)*.055+(roll(seed,320+i)-.5)*.045;
+    const p=lift(at(g[a],g[b],along),climb*t),leaf=lift(at(g[a],g[b],along+(i%2?.048:-.048)),climb*t+.18);
+    line(c,previous,p,shade('#53603d',light),.35);line(c,p,leaf,shade('#52643e',light),.22);
+    oval(c,leaf,.43,.27,shade(frozen?'#6d765b':i%3?'#6d814a':'#879658',light));previous=p;
   }
 }
 function yard(c,g,front,seed,frozen,lod){
@@ -78,9 +103,11 @@ function yard(c,g,front,seed,frozen,lod){
   }
   const [a,b]=front,side=a===3?-1:1,other=a===3?faces[1]:faces[0];
   const slots=[add(at(g[a],g[b],.08),side*1.8,1.65),add(at(g[a],g[b],.92),side*1.8,1.65),add(at(...other.map(i=>g[i]),.47),-side*2.45,1.65)];
-  // Use the placement's stored seed so the props never reroll on redraw or zoom.
   const order=[0,1,2].sort((a,b)=>roll(seed,160+a)-roll(seed,160+b));
-  [barrel,chair,woodpile].filter((_,i)=>roll(seed,150+i)<.55).map((draw,i)=>({draw,p:slots[order[i]]})).sort((a,b)=>a.p[1]-b.p[1]).forEach(({draw,p})=>draw(c,p));
+  const items=[barrel,chair,woodpile].filter((_,i)=>roll(seed,150+i)<.55).map((draw,i)=>({draw,p:slots[order[i]]}));
+  if(roll(seed,204)<.58)items.push({draw:flowers,p:add(at(g[a],g[b],roll(seed,205)<.5?.20:.80),side*2.6,2.85)});
+  if(roll(seed,206)<.42)items.push({draw:bush,p:add(at(...other.map(i=>g[i]),roll(seed,207)<.5?.14:.85),-side*2.5,2.1)});
+  items.sort((a,b)=>a.p[1]-b.p[1]).forEach(({draw,p})=>draw(c,p,seed,frozen,lod));
 }
 function entrance(c,a,b,light,lod){
   const p=(t,h)=>lift(at(a,b,t),h);
@@ -115,6 +142,7 @@ export function makeHovelSurface(building,frozen,lod=0){
     if(lod<2){const n=lod===0?6:3;for(let j=1;j<n;j++)line(c,at(ridge[1],e[d0],j/n),at(ridge[1],e[d1],j/n),shade(WOOD[timber],k),.6);}
     if(lod===0)for(const i of [d0,d1])line(c,e[i],ridge[1],shade(WOOD[timber],k),.9);
     entrance(c,...front.map(i=>g[i]),alongV?.75:1.15,lod);
+    ivy(c,g,faces[alongV?0:1],height,seed,frozen,lod);
     for(const [i,f] of [[e[a],e[d0],ridge[1],ridge[0]],[e[b],e[d1],ridge[1],ridge[0]]].entries()){
       const lit=i===(alongV?0:1);poly(c,f,frozen?(lit?'#e5edf1':'#bac8cd'):shade(ROOFS[roof],lit?1.15:.75),'#4c4133');
       if(lod===0){if(frozen)snowRoof(c,f[0],f[1],f[3],f[2],!lit,seed+i);else roofTiles(c,f,true,seed+i,!lit);}
