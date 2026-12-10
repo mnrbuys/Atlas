@@ -13,16 +13,16 @@ export const BUILD_CATEGORIES = Object.freeze([
   {id:"civic",name:"Civic",icon:"⛪"},
 ]);
 const catalog = [
-  ["hovel-2x2","Hovel · 2 × 2","housing",2,2,"hovel","Housing"],
-  ["hovel-2x3","Hovel · 2 × 3","housing",2,3,"hovel","Housing"],
-  ["hovel-3x3","Hovel · 3 × 3","housing",3,3,"hovel","Housing"],
-  ["hovel-2x2-stone","Stone Hovel · 2 × 2","housing",2,2,"hovel","Housing"],
-  ["hovel-2x3-stone","Stone Hovel · 2 × 3","housing",2,3,"hovel","Housing"],
-  ["hovel-3x3-stone","Stone Hovel · 3 × 3","housing",3,3,"hovel","Housing"],
-  ["timber-church","Timber Church","civic",4,5,"church","Worship"],
-  ["stone-church","Stone Church","civic",4,5,"church","Worship"],
-  ["farmhouse","Farmhouse","food",4,5,"cottage","Agriculture"],
-  ["granary","Granary","food",4,4,"barn","Storage"],
+  ["hovel-2x2","Hovel · 3 × 3","housing",3,3,"hovel","Housing"],
+  ["hovel-2x3","Hovel · 3 × 4","housing",3,4,"hovel","Housing"],
+  ["hovel-3x3","Hovel · 4 × 4","housing",4,4,"hovel","Housing"],
+  ["hovel-2x2-stone","Stone Hovel · 3 × 3","housing",3,3,"hovel","Housing"],
+  ["hovel-2x3-stone","Stone Hovel · 3 × 4","housing",3,4,"hovel","Housing"],
+  ["hovel-3x3-stone","Stone Hovel · 4 × 4","housing",4,4,"hovel","Housing"],
+  ["timber-church","Timber Church","civic",5,6,"church","Worship"],
+  ["stone-church","Stone Church","civic",5,6,"church","Worship"],
+  ["farmhouse","Farmhouse","food",5,6,"cottage","Agriculture"],
+  ["granary","Granary","food",5,5,"barn","Storage"],
   ["water-mill","Water Mill","food",4,4,"mill","Mid Production","water",{"Wheat Grain":2},{Flour:2}],
   ["bakery","Bakery","food",4,4,"workshop","Food Production",null,{Flour:2,Firewood:1},{Bread:3}],
   ["malthouse","Malthouse","food",8,8,"workshop","Mid Production",null,{Barley:2},{Malt:2}],
@@ -77,6 +77,30 @@ export function buildingFootprint(type,u,v,rotation){
   const {width,height}=BUILDINGS[type],sideways=rotation%2!==0;
   return {u0:u,v0:v,u1:u+(sideways?height:width)*PLACEMENT_CELL_SIZE,v1:v+(sideways?width:height)*PLACEMENT_CELL_SIZE};
 }
+
+// The wheel is centered on its wall. Probe wall centers first so a shared
+// corner cannot make an adjoining wall win a tie. Fall back to the interior
+// quarter points for angled banks, then to the original footprint check.
+function millWaterAccess(rect,probe){
+  const contact=probe(rect);
+  if(!contact||!Number.isFinite(contact.distance))return contact;
+  const {u0,v0,u1,v1}=rect;
+  const point=(edge,t)=>[
+    [u0+(u1-u0)*t,v0],[u1,v0+(v1-v0)*t],
+    [u1-(u1-u0)*t,v1],[u0,v1-(v1-v0)*t],
+  ][edge];
+  const sample=(edge,t)=>{
+    const [u,v]=point(edge,t),hit=probe({u0:u,v0:v,u1:u,v1:v});
+    return hit&&Number.isFinite(hit.distance)&&(hit.kind==='river')===(contact.kind==='river')?{...hit,edge}:null;
+  };
+  const rank=(a,b)=>a.distance-b.distance||Number(b.edge===contact.edge)-Number(a.edge===contact.edge)||a.edge-b.edge;
+  const edges=[0,1,2,3];
+  const centers=edges.map(edge=>sample(edge,.5)).filter(Boolean).sort(rank);
+  if(centers.length)return centers[0];
+  const sides=edges.flatMap(edge=>[sample(edge,.25),sample(edge,.75)]).filter(Boolean).sort(rank);
+  return sides[0]??contact;
+}
+
 export function productionStatus(building){
   const {recipe,capacity}=BUILDINGS[building.type];
   if(!recipe)return "No production recipe";
@@ -115,7 +139,9 @@ export class BuildingManager extends EventTarget {
     const touches=condition=>neighbors.some(index=>index>=0&&condition(index));
     let status="Clear, dry land",waterEdge;
     if(constraint==="water"){
-      const water=this.#waterAccess?this.#waterAccess(rect):touches(index=>terrain.channel[index])?"river":touches(index=>terrain.estuary[index])?"estuary":touches(index=>!terrain.land[index])?"sea":null;
+      const water=this.#waterAccess
+        ? (type==="water-mill"?millWaterAccess(rect,this.#waterAccess):this.#waterAccess(rect))
+        : touches(index=>terrain.channel[index])?"river":touches(index=>terrain.estuary[index])?"estuary":touches(index=>!terrain.land[index])?"sea":null;
       if(!water)return blocked(placementHint(type));
       waterEdge=water.edge;status="Adjacent to "+(water.kind??water)+(type==="water-mill"?" · 100% waterwheel efficiency":" · Fishing access");
     }
@@ -141,7 +167,7 @@ export class BuildingManager extends EventTarget {
   }
   select(building){if(building===this.selected||(building&&!this.buildings.includes(building)))return;this.selected=building;this.dispatchEvent(new Event("selection"));}
   demolish(building){const index=this.buildings.indexOf(building);if(index<0)return;this.buildings.splice(index,1);if(this.selected===building)this.select(null);this.dispatchEvent(new CustomEvent("footprintchange",{detail:building}));}
-  stockBatch(building){const {recipe,capacity}=BUILDINGS[building.type];if(!recipe||total(building.inventory.input)+total(recipe.inputs)>capacity)return false;for(const [item,amount] of Object.entries(recipe.inputs))building.inventory.input[item]=(building.inventory.input[item]??0)+amount;return true;}
+  stockBatch(building){const {recipe,capacity}=BUILDINGS[building.type];if(!recipe||total(recipe.inputs)+total(building.inventory.input)>capacity)return false;for(const [item,amount] of Object.entries(recipe.inputs))building.inventory.input[item]=(building.inventory.input[item]??0)+amount;return true;}
   advance(tick){
     if(tick<=this.tick)return;const days=tick-this.tick;this.tick=tick;
     for(const building of this.buildings){
