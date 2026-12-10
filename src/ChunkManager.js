@@ -10,6 +10,8 @@ import { makeLandUse } from "./render/land-use.js";
 import { makeSettlements } from "./render/settlement.js";
 import { paintShoreDetails } from "./render/shore-detail.js";
 import { makeVegetationPainter } from "./render/vegetation.js";
+import { makeDepthFoliage } from "./render/depth-foliage.js";
+import { buildingBounds } from "./render/building-art.js";
 import { paintSpringFlowers } from "./render/seasonal.js";
 import { fieldCorners } from "./systems/FieldManager.js";
 import { createBuildingRenderer } from "./systems/BuildingRenderer.js";
@@ -91,22 +93,28 @@ export class ChunkManager {
         waterways.paint(context, bounds, tier, grass, cleared);
         roadLayer.paint(context, bounds, true, tier);
         paintShoreDetails(context, bounds, shoreline, tier, grass, cleared);
-        const plants = paintVegetation(context, bounds, tier, grass, season, cleared);
-        if (tier === 2) {
-          const owns = ({x, y}) => {
-            const [tx, ty] = unproject(x, y);
-            return Math.floor(tx / size) === u && Math.floor(ty / size) === v;
-          };
-          surface.plants = plants.filter(owns);
-          surface.grass = grass.filter(owns);
-        }
+        const nearby = buildingManager.buildings.map(buildingBounds).filter(([l,t,r,b]) =>
+          l <= bounds[2]+65 && r >= bounds[0]-65 && t <= bounds[3]+65 && b >= bounds[1]-65);
+        const defer = ({x,y,size}) => nearby.some(([l,t,r,b]) =>
+          x+size*.5>=l && x-size*.5<=r && y+size*.12>=t && y-size<=b);
+        const plants = paintVegetation(context, bounds, tier, grass, season, cleared, defer);
+        const owns = ({x, y}) => {
+          const [tx, ty] = unproject(x, y);
+          return Math.floor(tx / size) === u && Math.floor(ty / size) === v;
+        };
+        // Keep overlap candidates from neighbouring chunks; the depth layer deduplicates them.
+        surface.plants = plants.filter(plant => plant.depthSorted || (tier === 2 && owns(plant)));
+        if (tier === 2) surface.grass = grass.filter(owns);
         return surface;
       }, season ? Math.min(cache, 4) : cache));
     this.layers = build(world);
     this.seasonParent = new pixi.Container();
     world.addChild(this.seasonParent);
     this.fieldRenderer = createFieldRenderer(pixi, world, fieldManager, terrain, waterways);
-    this.structures = createBuildingRenderer(pixi, world, buildingManager, settlements);
+    const structureWorld = world.addChild(new pixi.Container());
+    this.structures = createBuildingRenderer(pixi, structureWorld, buildingManager, settlements);
+    // BuildingRenderer creates selection, depth-sorted objects, then placement preview.
+    this.drawDepthFoliage = makeDepthFoliage(pixi, structureWorld.children[1]);
     this.seasons = new Map();
     this.seasonOrder = "";
     this.seasonLayerFor = style => {
@@ -122,7 +130,7 @@ export class ChunkManager {
     const invalidate = corners => {
       const xs = corners.map(([x]) => x);
       const ys = corners.map(([, y]) => y);
-      const margin = 72;
+      const margin = 96;
       const bounds = [Math.min(...xs) - margin, Math.min(...ys) - margin,
         Math.max(...xs) + margin, Math.max(...ys) + margin];
       const variants = [this.layers, ...[...this.seasons.values()].map(entry => entry.layers)];
@@ -158,7 +166,7 @@ export class ChunkManager {
     const season = this.seasons.get(this.motionStyle)?.layers[2].active;
     return [...base].flatMap(([id, sprite]) => (season?.get(id) ?? sprite)[key] ?? []);
   }
-  motionPlants() {return this.motionData("plants");}
+  motionPlants() {return this.motionData("plants").filter(plant => !plant.depthSorted);}
   motionGrass() {return this.motionData("grass");}
   drawSeasons(wanted, tier, opacity, recipe) {
     const active = opacity > 0 ? recipe : [];
@@ -191,6 +199,7 @@ export class ChunkManager {
     if (opacity <= 0) {
       for (const layer of this.layers) layer.sync(null);
       this.drawSeasons(null, 0, 0, []);
+      this.drawDepthFoliage(this.layers,-1,0,camera.bounds(),this.seasons,[],[]);
       return { count: 0, pending: false, tier: -1 };
     }
     const bounds = camera.bounds();
@@ -210,6 +219,7 @@ export class ChunkManager {
     }
     const ready = pending ? new Map([...wanted].filter(([key]) => layer.active.has(key))) : wanted;
     const seasonalPending = this.drawSeasons(ready, tier, opacity, recipe);
+    this.drawDepthFoliage(this.layers,tier,opacity,bounds,this.seasons,recipe,this.buildingManager.buildings);
     return {count, pending: pending || seasonalPending, basePending: pending, tier};
   }
 }
