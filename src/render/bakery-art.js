@@ -1,7 +1,7 @@
 import { hash } from '../math.js';
 import { project } from '../world/grid.js';
 import { buildingBounds, structureSurface } from './building-art.js';
-import { thatchGrain } from './farm-materials.js';
+import { thatchGrain, wallGrain } from './farm-materials.js';
 import { snowRoof } from './settlement.js';
 
 const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
@@ -27,17 +27,17 @@ function drawOven(c,point,quad,turn,frozen,lod,seed){
     const face=(i+turn)&3;if(face!==1&&face!==2)continue;
     const a=base[i],b=base[(i+1)&3];
     line(c,up(a,.68),up(b,.68),'#51483d',.19);
-    if(lod<2)for(const t of [.22,.49,.76])line(c,mix(a,b,t),up(mix(a,b,t),.68),'#51483d',.16);
+    if(lod<2)for(const t of [.14,.32,.49,.66,.84])line(c,up(mix(a,b,t),(t*7)%1>.5?.68:0),up(mix(a,b,t),(t*7)%1>.5?1.35:.68),'#51483d',.16);
   }
   const p=point(.785,.741);
   const rx=Math.max(1.6,Math.abs(point(.94,.59)[0]-point(.63,.89)[0])*.48);
   const dome=c.createRadialGradient(p[0]-.58,p[1]-3.2,.12,p[0],p[1]-2.05,rx*1.16);
   dome.addColorStop(0,frozen?'#d9e0db':'#bc9470');dome.addColorStop(.57,frozen?'#a7ada2':'#9b7153');dome.addColorStop(1,'#655044');
   oval(c,up(p,2.38),rx,1.76,dome);
-  if(lod<2)for(let i=0;i<(lod===0?18:8);i++){
+  if(lod<2)for(let i=0;i<(lod===0?30:16);i++){
     const a=hash(seed,i,31)*Math.PI*2,r=Math.sqrt(hash(seed,i,32))*.83;
     const q=[p[0]+Math.cos(a)*rx*r,p[1]-2.38+Math.sin(a)*1.62*r];
-    line(c,q,[q[0]+.18+hash(seed,i,33)*.27,q[1]+.05],i%2?'#dec09b66':'#624d3b75',.14);
+    line(c,q,[q[0]+.18+hash(seed,i,33)*.27,q[1]+.05],i%2?'#dec09b66':'#624d3b75',lod===0?.14:.2);
   }
   if(![1,2].includes((2+turn)&3))return;
   const a=point(.64,.878),b=point(.93,.878);
@@ -87,14 +87,20 @@ export function makeBakerySurface(building,frozen,lod=0,seed=0){
       {p:house,draw:()=>{
         for(let i=0;i<4;i++){
           const face=(i+turn)&3,j=(i+1)&3;if(face!==1&&face!==2)continue;
-          const lit=face===2,p=(t,z)=>up(mix(g[i],g[j],t),z);
+          const lit=face===2,p=(t,z)=>up(mix(g[i],g[j],t),z),gable=i===1||i===3;
           const panel=(l,r,b,t,color)=>poly(c,[p(l,b),p(r,b),p(r,t),p(l,t)],color);
+          const top=t=>h+(gable?8.3*Math.min(t,1-t):0);
           panel(0,1,0,h,lit?'#c2af8d':'#9d896e');panel(0,1,0,1.25,lit?'#928777':'#73695b');
-          if(i===1||i===3)poly(c,[e[i],e[j],ridge[i===1?1:0]],lit?'#b5a080':'#8c775d');
+          if(gable)poly(c,[e[i],e[j],ridge[i===1?1:0]],lit?'#b5a080':'#8c775d');
+          wallGrain(c,p,1.3,top,seed+i,lod,lit);
           if(lod<2){
             line(c,p(0,.62),p(1,.62),'#5f554a',.19);
             for(const t of [.18,.44,.72,.91])line(c,p(t,0),p(t,.62),'#5f554a',.16);
-            for(const t of [.04,.28,.71,.96])line(c,p(t,1.25),p(t,h+(i%2?8.3*Math.min(t,1-t):0)),'#614936',.33);
+            for(const t of [.09,.33,.58,.83])line(c,p(t,.62),p(t,1.25),'#5f554a',.16);
+            for(const t of [.04,.28,.71,.96]){
+              line(c,p(t,1.25),p(t,top(t)),'#614936',.33);
+              line(c,p(t+.012,1.32),p(t+.012,top(t+.012)-.1),lit?'#a68660':'#81684c',.12);
+            }
             line(c,p(0,1.25),p(1,1.25),'#66503b',.36);line(c,p(0,6.35),p(1,6.35),'#66503b',.28);
           }
           if(i===2){

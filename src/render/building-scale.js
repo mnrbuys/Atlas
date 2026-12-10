@@ -5,7 +5,7 @@ import { withBuildingTextureScale } from './building-texture-density.js';
 // Keep the pre-upscale model size as the reference for fixed-size details.
 const originalCells = Object.freeze({
   'hovel-2x2': 4, 'hovel-2x3': 6, 'hovel-3x3': 9,
-  farmhouse: 20, granary: 16, 'timber-church': 20, 'stone-church': 20,
+  farmhouse: 20, granary: 16, bakery: 16, 'timber-church': 20, 'stone-church': 20,
 });
 export const isChurch = type => type === 'timber-church' || type === 'stone-church';
 
