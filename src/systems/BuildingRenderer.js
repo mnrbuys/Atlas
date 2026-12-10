@@ -4,9 +4,11 @@ import { buildingBounds, makeBuildingSurface, makeScenerySurface, sceneryBounds 
 import { makeHovelSurface, hovelAppearance } from "../render/hovel-art.js";
 import { makeChurchSurface } from "../render/church-art.js";
 import { makeFarmhouseSurface } from "../render/farmhouse-art.js";
+import { makeGranarySurface } from "../render/granary-art.js";
 import { isPasture, makePastureSurface, pastureGates, pastureRoadRevision } from "../render/pasture-art.js";
 const intersects=([l,t,r,b],[left,top,right,bottom])=>r>=left&&l<=right&&b>=top&&t<=bottom;
 const siteSeed=({u0,v0})=>Math.imul(Math.round(u0/PLACEMENT_CELL_SIZE),73856093)^Math.imul(Math.round(v0/PLACEMENT_CELL_SIZE),19349663);
+const seeded=type=>type==='farmhouse'||type==='granary';
 export function buildingLOD(zoom,previous=2){return 2-terrainDetailTier(zoom,2-previous);}
 function drawEffects({active,wheel,light,ink,effects,phase},seconds){
   if(wheel){
@@ -49,13 +51,12 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
     const {type,rotation,waterEdge,u0,v0,u1,v1}=site;
     const hovel=type.startsWith('hovel-');
     const church=type==='timber-church'||type==='stone-church';
-    const farmhouse=type==='farmhouse';
-    const seed=farmhouse?siteSeed(site):undefined;
+    const seed=seeded(type)?siteSeed(site):undefined;
     const appearanceSeed=hovel?(site.appearanceSeed??hovelAppearance(site.id??0)):undefined;
     const local={type,rotation,waterEdge,u0:0,v0:0,u1:u1-u0,v1:v1-v0,appearanceSeed};
     const variant=hovel?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/${appearanceSeed.wallStyle??'legacy'}`:seed??plan?.key??'';
-    const paint=hovel?makeHovelSurface:church?makeChurchSurface:farmhouse?makeFarmhouseSurface:plan?makePastureSurface:makeBuildingSurface;
-    return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant].join('/'),()=>paint(local,frozen,lod,farmhouse?seed:plan?.gates));
+    const paint=hovel?makeHovelSurface:church?makeChurchSurface:type==='farmhouse'?makeFarmhouseSurface:type==='granary'?makeGranarySurface:plan?makePastureSurface:makeBuildingSurface;
+    return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant].join('/'),()=>paint(local,frozen,lod,seed??plan?.gates));
   }
   function addEffects(group,effects,phase){
     if(!effects.smoke&&!effects.forge&&!effects.wheel)return null;
@@ -99,7 +100,7 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
       drawFootprint(selection,visible.has(manager.selected)?manager.selected:null,0xffd263,.15,2/camera.zoom);
       const frozen=snow>.60,rect=placement?.rect;
       const plan=rect&&isPasture(placement.type)?gatePlan(rect):undefined;
-      const key=rect?[placement.type,placement.rotation,placement.waterEdge,lod,frozen,plan?.key,placement.type==='farmhouse'?siteSeed(rect):null].join('/'):'';
+      const key=rect?[placement.type,placement.rotation,placement.waterEdge,lod,frozen,plan?.key,seeded(placement.type)?siteSeed(rect):null].join('/'):'';
       if(ghostKey!==key){if(ghost)discard(ghost.sprite,ghost.asset);ghostKey=key;ghost=null;
         if(rect){const asset=buildingAsset({...rect,...placement},lod,frozen,plan);ghost={asset,sprite:add(asset,preview)};}}
       if(ghost){const [x,y]=project(rect.u0,rect.v0),{left,top}=ghost.asset.surface;
