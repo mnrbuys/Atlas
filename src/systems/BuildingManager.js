@@ -127,7 +127,9 @@ export class BuildingManager extends EventTarget {
     const firstU=Math.floor(u0),firstV=Math.floor(v0),lastU=Math.ceil(u1)-1,lastV=Math.ceil(v1)-1;
     if(terrain.index(firstU,firstV)<0||terrain.index(lastU,lastV)<0)return blocked("Build inside the map bounds.");
     if(this.overlaps(rect))return blocked("That site overlaps a building.");
-    if(this.fieldManager.fields.some(field=>intersects(field,rect)))return blocked("That site overlaps a designated field.");
+    // Shaped plots only block the cells they cover, not their bounding box.
+    const fieldOverlap=this.fieldManager.overlapsRect?this.fieldManager.overlapsRect(rect):this.fieldManager.fields.some(field=>intersects(field,rect));
+    if(fieldOverlap)return blocked("That site overlaps a designated field.");
     let woodland=false;
     for(let y=firstV;y<=lastV;y++)for(let x=firstU;x<=lastU;x++){
       const index=terrain.index(x,y);
