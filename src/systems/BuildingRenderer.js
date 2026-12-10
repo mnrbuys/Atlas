@@ -9,7 +9,8 @@ import { makeWatermillSurface, paintMillWheel } from "../render/watermill-art.js
 import { isPasture, makePastureSurface, pastureGates, pastureRoadRevision } from "../render/pasture-art.js";
 const intersects=([l,t,r,b],[left,top,right,bottom])=>r>=left&&l<=right&&b>=top&&t<=bottom;
 const siteSeed=({u0,v0})=>Math.imul(Math.round(u0/PLACEMENT_CELL_SIZE),73856093)^Math.imul(Math.round(v0/PLACEMENT_CELL_SIZE),19349663);
-const seeded=type=>type==='farmhouse'||type==='granary'||type==='water-mill';
+const isChurch=type=>type==='timber-church'||type==='stone-church';
+const seeded=type=>type==='farmhouse'||type==='granary'||type==='water-mill'||isChurch(type);
 export function buildingLOD(zoom,previous=2){return 2-terrainDetailTier(zoom,2-previous);}
 function drawEffects({active,wheel,light,ink,effects,phase},seconds){
   if(wheel&&effects.millWheel){
@@ -56,7 +57,7 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
   function buildingAsset(site,lod,frozen,plan,previewing=false){
     const {type,rotation,waterEdge,u0,v0,u1,v1}=site;
     const hovel=type.startsWith('hovel-');
-    const church=type==='timber-church'||type==='stone-church';
+    const church=isChurch(type);
     const seed=seeded(type)?siteSeed(site):undefined;
     const appearanceSeed=hovel?(site.appearanceSeed??hovelAppearance(site.id??0)):undefined;
     const local={type,rotation,waterEdge,u0:0,v0:0,u1:u1-u0,v1:v1-v0,appearanceSeed};
