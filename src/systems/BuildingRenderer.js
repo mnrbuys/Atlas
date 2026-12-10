@@ -8,13 +8,14 @@ import { makeFarmhouseSurface } from "../render/farmhouse-art.js";
 import { makeGranarySurface } from "../render/granary-art.js";
 import { makeWatermillSurface, paintMillWheel } from "../render/watermill-art.js";
 import { makeBakerySurface } from "../render/bakery-art.js";
+import { makeMalthouseSurface, makeBrewhouseSurface } from "../render/brewing-art.js";
 import { addBuildingGreenery } from "../render/building-greenery.js";
 import { isPasture, makePastureSurface, pastureGates, pastureRoadRevision } from "../render/pasture-art.js";
 const intersects=([l,t,r,b],[left,top,right,bottom])=>r>=left&&l<=right&&b>=top&&t<=bottom;
 const siteSeed=({u0,v0})=>Math.imul(Math.round(u0/PLACEMENT_CELL_SIZE),73856093)^Math.imul(Math.round(v0/PLACEMENT_CELL_SIZE),19349663);
-const seeded=type=>type==='farmhouse'||type==='granary'||type==='water-mill'||type==='bakery'||isChurch(type);
-// Reuse a bounded set of planting textures for buildings with no other site-specific art.
+const seeded=type=>['farmhouse','granary','water-mill','bakery','malthouse','brew-house'].includes(type)||isChurch(type);
 const plantingSeed=site=>{const seed=siteSeed(site);return (seed^(seed>>>16))&31;};
+const painters={farmhouse:makeFarmhouseSurface,granary:makeGranarySurface,'water-mill':makeWatermillSurface,bakery:makeBakerySurface,malthouse:makeMalthouseSurface,'brew-house':makeBrewhouseSurface};
 export function buildingLOD(zoom,previous=2){return 2-terrainDetailTier(zoom,2-previous);}
 function drawEffects({active,wheel,light,ink,effects,phase},seconds){
   if(wheel&&effects.millWheel){
@@ -68,7 +69,7 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
     const local={type,rotation,waterEdge,u0:0,v0:0,u1:u1-u0,v1:v1-v0,appearanceSeed};
     const variant=hovel?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/${appearanceSeed.wallStyle??'legacy'}`:seed??plan?.key??'';
     const mill=type==='water-mill';
-    const paint=hovel?makeHovelSurface:church?makeChurchSurface:type==='farmhouse'?makeFarmhouseSurface:type==='granary'?makeGranarySurface:mill?makeWatermillSurface:type==='bakery'?makeBakerySurface:plan?makePastureSurface:makeBuildingSurface;
+    const paint=hovel?makeHovelSurface:church?makeChurchSurface:painters[type]??(plan?makePastureSurface:makeBuildingSurface);
     return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant,greenery,mill&&previewing].join('/'),()=>{
       const surface=paintPlacedBuilding(paint,local,frozen,lod,seed??plan?.gates,previewing);
       return greenery===null?surface:addBuildingGreenery(surface,local,greenery,frozen,lod);
