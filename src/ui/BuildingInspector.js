@@ -1,5 +1,13 @@
 import { PLACEMENT_CELLS_PER_TILE } from "../world/grid.js";
 import { BUILD_CATEGORIES, BUILDINGS, productionStatus } from "../systems/BuildingManager.js";
+
+export const FARMHOUSE_WORKER_CAPACITY = 4;
+export function setFarmhouseWorkerCount(building, count) {
+  if (building?.type !== "farmhouse" || !Number.isInteger(count) || count < 0 || count > FARMHOUSE_WORKER_CAPACITY) return false;
+  building.workerCount = count;
+  return true;
+}
+
 const describe = items => Object.entries(items).map(([name, count]) => name + (count === 1 ? "" : " × " + count)).join(" + ");
 const used = buffer => Object.values(buffer).reduce((sum, amount) => sum + amount, 0);
 function renderBuffer(list, buffer, expected) {
@@ -25,15 +33,29 @@ export function createBuildingInspector(panel, manager) {
   const el = name => panel.querySelector("#building-" + name);
   let selected = null;
   let previous = "";
+  const workerRow = document.createElement("div");
+  workerRow.hidden = true;
+  const workerLabel = document.createElement("label");
+  workerLabel.textContent = "Workers assigned (max " + FARMHOUSE_WORKER_CAPACITY + ") ";
+  const workerSelect = document.createElement("select");
+  for (let count = 0; count <= FARMHOUSE_WORKER_CAPACITY; count++) workerSelect.add(new Option(String(count), String(count)));
+  workerLabel.append(workerSelect);
+  workerRow.append(workerLabel);
+  el("coordinates").after(workerRow);
+  workerSelect.addEventListener("change", () => {
+    if (!selected || !manager.buildings.includes(selected)) return;
+    if (setFarmhouseWorkerCount(selected, Number(workerSelect.value))) update();
+  });
 
   function update() {
     if (!selected) return;
     const {recipe, capacity} = BUILDINGS[selected.type];
     const state = productionStatus(selected);
     const {input, output} = selected.inventory;
-    const key = JSON.stringify([selected.id, input, output, state]);
+    const key = JSON.stringify([selected.id, input, output, state, selected.workerCount]);
     if (previous === key) return;
     previous = key;
+    if (selected.type === "farmhouse") workerSelect.value = String(selected.workerCount ?? 0);
     el("state").textContent = state;
     el("input-capacity").textContent = used(input) + " / " + capacity;
     el("output-capacity").textContent = used(output) + " / " + capacity;
@@ -60,6 +82,7 @@ export function createBuildingInspector(panel, manager) {
     selected = manager.selected;
     confirm.hidden = true;
     panel.hidden = !selected;
+    workerRow.hidden = selected?.type !== "farmhouse";
     if (!selected) return;
     const {name, role, recipe, category} = BUILDINGS[selected.type];
     el("title").textContent = name;
