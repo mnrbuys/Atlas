@@ -7,6 +7,21 @@ const up=([x,y],z)=>[x,y-z];
 const shade=(hex,k)=>'#'+hex.slice(1).match(/../g).map(n=>Math.min(255,Math.round(parseInt(n,16)*k)).toString(16).padStart(2,'0')).join('');
 function poly(c,p,fill,edge){c.beginPath();p.forEach((q,i)=>i?c.lineTo(...q):c.moveTo(...q));c.closePath();c.fillStyle=fill;c.fill();if(edge){c.strokeStyle=edge;c.lineWidth=.48;c.stroke();}}
 function line(c,a,b,color,width){c.beginPath();c.moveTo(...a);c.lineTo(...b);c.strokeStyle=color;c.lineWidth=width;c.stroke();}
+function muddyPath(c,point,frozen,lod){
+  const start=point(.5,.07),end=point(.5,-.17),dx=end[0]-start[0],dy=end[1]-start[1];
+  const length=Math.hypot(dx,dy),angle=Math.atan2(dy,dx);
+  const mud=frozen?'#79664f':'#75543a';
+  for(const [t,rx,ry,alpha] of [[.06,2.4,1.8,'df'],[.36,2.7,1.65,'cb'],[.64,2.25,1.5,'a4'],[.87,1.8,1.18,'73']]){
+    c.save();c.translate(start[0]+dx*t,start[1]+dy*t);c.rotate(angle);c.scale(rx,ry);
+    const g=c.createRadialGradient(0,0,0,0,0,1);g.addColorStop(0,mud+alpha);g.addColorStop(.43,mud+alpha);g.addColorStop(1,mud+'00');
+    c.fillStyle=g;c.fillRect(-1,-1,2,2);c.restore();
+  }
+  if(lod===0)for(let i=0;i<13;i++){
+    const t=(i+.5)/14,s=Math.sin(i*12.7)*.92;
+    c.fillStyle=i%2?'#b091676e':'#48342563';
+    c.fillRect(start[0]+dx*t-dy*s/length,start[1]+dy*t+dx*s/length,.29,.21);
+  }
+}
 function opening(c,a,b,t,half,z,height,door,stone,light,lod){
   const p=(s,h)=>up(mix(a,b,t+s*half),z+h*height);
   const arch=w=>[p(-w,0),p(w,0),p(w,.68),p(w*.72,.89),p(0,1),p(-w*.72,.89),p(-w,.68)];
@@ -24,6 +39,7 @@ export function makeChurchSurface(building,frozen,lod=0){
     c.scale(.5,.5);
     const u=(building.u1-building.u0)*2,v=(building.v1-building.v0)*2;
     function point(s,t){const [x,y]=[[s,t],[1-t,s],[1-s,1-t],[t,1-s]][turn];return project(x*u,y*v);}
+    muddyPath(c,point,frozen,lod);
     const centre=point(.5,.52),span=Math.abs(project(u,0)[0]-project(0,v)[0]);
     if(!frozen){c.save();c.translate(centre[0]+7,centre[1]+3);c.rotate(.19);c.scale(span*.53,span*.19);const g=c.createRadialGradient(0,0,.24,0,0,1);g.addColorStop(0,'#17211a83');g.addColorStop(.58,'#17211a50');g.addColorStop(1,'#17211a00');c.fillStyle=g;c.fillRect(-1,-1,2,2);c.restore();}
     const parts=[{kind:'tower',l:.26,r:.74,a:.07,b:.34,h:25,rise:7},{kind:'nave',l:.09,r:.91,a:.34,b:.75,h:14,rise:7},{kind:'chancel',l:.22,r:.78,a:.75,b:.94,h:11,rise:5}];
