@@ -72,7 +72,7 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
       const name = document.createElement("strong");
       name.textContent = entry.name;
       const description = document.createElement("span");
-      const occupancy = HOVEL_OCCUPANCY.get(entry.id);
+      const occupancy = HOVEL_OCCUPANCY.get(entry.id.replace(/-stone$/, ""));
       description.textContent = occupancy === undefined
         ? entry.width + " × " + entry.height + " cells" + (entry.constraint ? " · " + placementHint(entry.id) : "")
         : `Houses ${occupancy} people`;
