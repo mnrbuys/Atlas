@@ -1,15 +1,12 @@
 import { fieldCorners, fieldGrowthPercent } from "./FieldManager.js";
+import { buildings } from "./BuildingManager.js";
 import { makeFieldSurface } from "../render/field-detail.js";
+import { foliageDepth } from "../render/depth-foliage.js";
+import { paintFoliage } from "../render/foliage-sprites.js";
 import { project, terrainDetailTier } from "../world/grid.js";
 
-const SOIL_COLORS = {
-  Plowed: 0x644638,
-  Sown: 0x8b9d54,
-  Growing: 0x466941,
-  Ripe: 0xbc964a,
-  Stubble: 0xb4a078,
-};
-const CLOSE_SOIL = {Plowed: 0x5c4033, Sown: 0x64583a, Growing: 0x505638, Ripe: 0x887044, Stubble: 0x9c835d};
+const SOIL_COLORS = {Plowed:0x644638,Sown:0x8b9d54,Growing:0x466941,Ripe:0xbc964a,Stubble:0xb4a078};
+const CLOSE_SOIL = {Plowed:0x5c4033,Sown:0x64583a,Growing:0x505638,Ripe:0x887044,Stubble:0x9c835d};
 
 function blend(from, to, alpha) {
   let color = 0;
@@ -20,7 +17,7 @@ function blend(from, to, alpha) {
   return color;
 }
 
-function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, growth, wind) {
+function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, growth, wind, makeHedge) {
   let base = (lod === 0 ? CLOSE_SOIL : SOIL_COLORS)[field.stage] ?? SOIL_COLORS.Plowed;
   if (autumn && field.stage !== "Growing" && field.stage !== "Sown") base = blend(base,0xb19b72,.24);
   if (frost && lod === 0) base = blend(base,0xe5edf1,.18);
@@ -31,20 +28,43 @@ function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, 
   sprite.position.set(surface.left,surface.top);
   sprite.width = surface.width;
   sprite.height = surface.height;
-  sprite.hedgerow = surface.plants;
+  sprite.hedgerow = surface.plants.map(plant => ({plant,sprite:makeHedge(plant)}));
   sprite.crops = surface.crops;
   sprite.cropBounds = fieldCorners(field);
   return sprite;
 }
 
+function detach(view) {
+  view.parent?.removeChild(view);
+  for (const {sprite} of view.hedgerow) sprite.parent?.removeChild(sprite);
+}
 function release(view) {
+  detach(view);
+  for (const {sprite} of view.hedgerow) sprite.destroy();
   view.destroy({texture:true,textureSource:true});
 }
 
 export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
-  const layer = world.addChild(new pixi.Container());
-  const plots = new Map();
+  const layer = world.addChild(new pixi.Container({sortableChildren:true}));
+  const plots = new Map(), textures = new Map();
   let lod = 2;
+  function makeHedge({x,y,size,species,variant,season}) {
+    const key = [species,variant,season].join("/");
+    let texture = textures.get(key);
+    if (!texture) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 192; canvas.height = 208;
+      const context = canvas.getContext("2d");
+      context.scale(2,2);
+      paintFoliage(context,{x:48,y:93,size:96,species,variant,season},true);
+      texture = pixi.Texture.from(canvas,true);
+      textures.set(key,texture);
+    }
+    const sprite = new pixi.Sprite(texture);
+    sprite.position.set(x-size*.5,y-size*93/96);
+    sprite.width = size; sprite.height = size*104/96;
+    return sprite;
+  }
 
   manager.addEventListener("footprintchange",({detail: field}) => {
     if (manager.fields.includes(field)) return;
@@ -56,12 +76,15 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
 
   return {
     get lod() { return lod; },
-    motionPlants() { return layer.children.flatMap(view => view.hedgerow ?? []); },
-    motionCropFields() { return layer.children.filter(view => view.crops.length); },
+    // A foreground DOM overlay would bypass the depth order of these sprites.
+    motionPlants() { return []; },
+    motionCropFields() { return layer.children.filter(view => view.crops?.length); },
     update(camera, recipe, _chunkLod, opacity) {
-      // Match the house renderer's zoom hysteresis, independent of chunk fading.
       lod = 2 - terrainDetailTier(camera.zoom, 2 - lod);
       layer.alpha = opacity;
+      // ChunkManager inserts the structure world immediately after the field ground layer.
+      // Its middle child is the same sortable layer used by terrain foliage.
+      const depthLayer = world.children[world.getChildIndex(layer)+1]?.children[1] ?? layer;
       const [left,top,right,bottom] = camera.bounds();
       const frost = recipe.some(({style,alpha})=>style==="winter" && alpha>=.30);
       const autumn = recipe.some(({style,alpha})=>style==="autumn" && alpha>=.30);
@@ -87,19 +110,28 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
             if (entry.shown === cached.view) entry.shown = null;
             release(cached.view);
           }
-          cached = {key,view:buildView(pixi,field,lod,frost,autumn,season,terrain,waterways,growth,wind)};
+          cached = {key,view:buildView(pixi,field,lod,frost,autumn,season,terrain,waterways,growth,wind,makeHedge)};
           entry.views.set(lod,cached);
         }
-        if (entry.shown === cached.view) continue;
-        if (entry.shown) layer.removeChild(entry.shown);
-        layer.addChild(cached.view);
-        entry.shown = cached.view;
-        changed = true;
+        if (entry.shown !== cached.view) {
+          if (entry.shown) detach(entry.shown);
+          layer.addChild(cached.view);
+          entry.shown = cached.view;
+          changed = true;
+        }
+        for (const {plant,sprite} of cached.view.hedgerow) {
+          if (sprite.parent !== depthLayer) {depthLayer.addChild(sprite);changed = true;}
+          const depth = foliageDepth(plant.x,plant.y,buildings);
+          const alpha = depthLayer === layer ? 1 : opacity;
+          if (sprite.zIndex !== depth || sprite.alpha !== alpha) changed = true;
+          sprite.zIndex = depth;
+          sprite.alpha = alpha;
+        }
       }
       for (const [id,entry] of plots) {
         if (wanted.has(id)) continue;
         if (entry.shown) {
-          layer.removeChild(entry.shown);
+          detach(entry.shown);
           entry.shown = null;
           changed = true;
         }
