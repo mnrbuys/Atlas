@@ -1,4 +1,3 @@
-import { paintFoliage } from "./foliage-sprites.js";
 import { castShadow, shrubSpecies, treeSpecies } from "./vegetation.js";
 import { paintRemnantField } from "./land-use.js";
 import { roadPlacementCell } from "./roads.js";
@@ -18,7 +17,7 @@ function line(context, a, b, width, color) {
   context.stroke();
 }
 
-function paintHedgerow(context, field, points, terrain, waterways, season) {
+function paintHedgerowShadows(context, field, points, terrain, waterways, season) {
   const plants = [];
   const shortSide = Math.min(field.u1-field.u0,field.v1-field.v0);
   const scale = clamp(shortSide+.15,.4,1);
@@ -46,7 +45,6 @@ function paintHedgerow(context, field, points, terrain, waterways, season) {
   }
   plants.sort((a,b)=>a.y-b.y || a.x-b.x);
   for (const plant of plants) castShadow(context,plant,true);
-  for (const plant of plants) paintFoliage(context,plant,true);
   return plants;
 }
 
@@ -214,7 +212,7 @@ export function makeFieldSurface(field, frozen, soil, terrain, waterways, season
   const crops = cropRows(context,field,frozen,growth,wind);
   context.restore();
   featherSoil(context,field,left,top,width,height);
-  const plants = paintHedgerow(context,field,points,terrain,waterways,season);
+  const plants = paintHedgerowShadows(context,field,points,terrain,waterways,season);
   return {canvas,left,top,width,height,plants,crops};
 }
 
