@@ -3,6 +3,7 @@ import { paintRemnantField } from "./land-use.js";
 import { roadPlacementCell } from "./roads.js";
 import { clamp, hash, mix, perlin } from "../math.js";
 import { fieldCorners } from "../systems/FieldManager.js";
+import { edgeDistance, fieldContains, fieldPoly, polyEdges } from "../systems/field-shape.js";
 import { PLACEMENT_CELL_SIZE, TILE_HEIGHT, project, unproject } from "../world/grid.js";
 import { path, polygon } from "./chunk-surface.js";
 const CROP_COLORS = {
@@ -17,14 +18,14 @@ function line(context, a, b, width, color) {
   context.stroke();
 }
 
-function paintHedgerowShadows(context, field, points, terrain, waterways, season) {
+// Hedgerow shrubs and the odd tree along every side, set just inside the plot.
+function paintHedgerowShadows(context, field, terrain, waterways, season) {
   const plants = [];
   const shortSide = Math.min(field.u1-field.u0,field.v1-field.v0);
   const scale = clamp(shortSide+.15,.4,1);
-  const inward = [project(0,1), project(-1,0), project(0,-1), project(1,0)];
-  for (let edge=0;edge<4;edge++) {
-    const [a,b]=[points[edge],points[(edge+1)%4]];
-    const [dx,dy]=inward[edge];
+  for (const [edge,{a:ua,b:ub,out}] of polyEdges(fieldPoly(field)).entries()) {
+    const a=project(...ua), b=project(...ub);
+    const [dx,dy]=project(-out[0],-out[1]);
     const count=Math.max(1,Math.round(Math.hypot(b[0]-a[0],b[1]-a[1])/7.4));
     const seed=field.id*13+edge;
     for (let i=0;i<count;i++) {
@@ -48,12 +49,14 @@ function paintHedgerowShadows(context, field, points, terrain, waterways, season
   return plants;
 }
 
+// Soft, ragged soil margin measured from the nearest side of the plot.
 function featherSoil(context, field, left, top, width, height) {
   const mask = document.createElement("canvas");
   mask.width = width;
   mask.height = height;
   const ink = mask.getContext("2d");
   const image = ink.createImageData(width, height);
+  const poly = fieldPoly(field);
   const { u0, v0, u1, v1 } = field;
   const fringe = Math.min(.17, (u1 - u0) * .29, (v1 - v0) * .29);
   for (let py = 0; py < height; py++) {
@@ -61,8 +64,8 @@ function featherSoil(context, field, left, top, width, height) {
     for (let px = 0; px < width; px++) {
       const x = left + px + .5;
       const [u, v] = unproject(x, y);
-      const distance = Math.min(u - u0, u1 - u, v - v0, v1 - v);
-      if (distance <= 0) continue;
+      if (!fieldContains(field, u, v)) continue;
+      const distance = edgeDistance(poly, u, v);
       const irregularity = distance < fringe * 1.05
         ? .54 + perlin(x / 6, y / 5, 147) * .40 + (hash(x, y, 426) - .5) * .34 : 0;
       const alpha = clamp(distance / fringe * 1.75 - irregularity, 0, 1);
@@ -151,6 +154,7 @@ function cropRows(context, field, frozen, growth, wind) {
   const rowInset = Math.min(.16,(opposite-across)*.25);
   const plantedRows = Math.max(1,Math.round((opposite-across-2*rowInset)*(full ? 11 : stubble ? 8 : 9)));
   const perRow = Math.max(1,Math.round((end-start-2*alongInset)*(full ? 22 : stubble ? 16 : 19)));
+  const poly = fieldPoly(field), shaped = Boolean(field.poly);
   const clusters = [];
   for (let j=0;j<plantedRows;j++) {
     for (let i=0;i<perRow;i++) {
@@ -158,7 +162,13 @@ function cropRows(context, field, frozen, growth, wind) {
       if (n < (full ? .035 : .13)) continue;
       const row=(j+.29+hash(i,j,id+232)*.42)/plantedRows;
       const along=(i+.22+hash(i,j,id+233)*.56)/perRow;
-      const [x,y]=point(mix(start+alongInset,end-alongInset,along),mix(across+rowInset,opposite-rowInset,row));
+      const length=mix(start+alongInset,end-alongInset,along), offset=mix(across+rowInset,opposite-rowInset,row);
+      if (shaped) {
+        // Keep crops off the field margin, including along diagonal sides.
+        const [u,v]=runsAlongU ? [length,offset] : [offset,length];
+        if (!fieldContains(field,u,v) || edgeDistance(poly,u,v) < Math.min(alongInset,rowInset)) continue;
+      }
+      const [x,y]=point(length,offset);
       clusters.push({x,y,n});
     }
   }
@@ -196,11 +206,14 @@ export function makeFieldSurface(field, frozen, soil, terrain, waterways, season
   const sx=canvas.width/width, sy=canvas.height/height;
   context.setTransform(sx,0,0,sy,-sx*left,-sy*top);
   if (lod !== 0) {
-    const alongU=field.u1-field.u0>=field.v1-field.v0;
-    const ordered=alongU ? points : [points[1],points[2],points[3],points[0]];
-    const across=alongU ? field.v1-field.v0 : field.u1-field.u0;
-    const [x,y]=project((field.u0+field.u1)/2,(field.v0+field.v1)/2);
-    paintRemnantField(context,{points:ordered,soil,seed:field.id,x,y,
+    // Plough rows follow the plot's longer axis; the outline follows its shape.
+    const {u0,v0,u1,v1}=field;
+    const box=[project(u0,v0),project(u1,v0),project(u1,v1),project(u0,v1)];
+    const alongU=u1-u0>=v1-v0;
+    const rowQuad=alongU ? box : [box[1],box[2],box[3],box[0]];
+    const across=alongU ? v1-v0 : u1-u0;
+    const [x,y]=project((u0+u1)/2,(v0+v1)/2);
+    paintRemnantField(context,{points,rowQuad,soil,seed:field.id,x,y,
       bounds:[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)],
       rows:Math.max(1,Math.round(across*4.8))},frozen ? "winter" : undefined);
     return {canvas,left,top,width,height,plants:[],crops:[]};
@@ -212,7 +225,7 @@ export function makeFieldSurface(field, frozen, soil, terrain, waterways, season
   const crops = cropRows(context,field,frozen,growth,wind);
   context.restore();
   featherSoil(context,field,left,top,width,height);
-  const plants = paintHedgerowShadows(context,field,points,terrain,waterways,season);
+  const plants = paintHedgerowShadows(context,field,terrain,waterways,season);
   return {canvas,left,top,width,height,plants,crops};
 }
 

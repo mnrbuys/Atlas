@@ -2,17 +2,19 @@ import { clamp } from "../math.js";
 import { Biome, MAP_HEIGHT, MAP_WIDTH } from "../config.js";
 import { DAYS_PER_MONTH, MONTHS_PER_YEAR } from "./Calendar.js";
 import { nearestFarmhouse } from "./BuildingManager.js";
-import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE, project, snapPlacementCell, unproject } from "../world/grid.js";
+import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE, project, unproject } from "../world/grid.js";
+import { constrain, fieldArea, fieldCells, fieldContains, fieldOverlapsRect, fieldsOverlap,
+  isSimple, joinPath, projectedPoly, shapeFromPoly, sideAllowed } from "./field-shape.js";
 
 const YEAR_DAYS = DAYS_PER_MONTH * MONTHS_PER_YEAR;
-const MIN_SIDE = 2 * PLACEMENT_CELL_SIZE;
+const MIN_CELLS = 4;
 const MAX_SIDE = 10;
 const WOODLAND = new Set([Biome.OAK_WOODLAND, Biome.BEECH_WOODLAND, Biome.ROYAL_FOREST]);
 const FARMHOUSE_REQUIRED = "Build a Farmhouse under Construct → Farming & Food before assigning a field.";
 export const PASTURE_TYPES = Object.freeze({pasture:"Unassigned", "cow-pasture":"Cattle", "horse-pasture":"Horses", "sheep-pasture":"Sheep"});
 // Prototype balance: one animal per map tile (64 placement cells), minimum one.
-export function pastureCapacity({u0,v0,u1,v1}) {
-  return Math.max(1,Math.floor((u1-u0)*(v1-v0)));
+export function pastureCapacity(field) {
+  return Math.max(1,Math.floor(fieldArea(field)));
 }
 
 export const fields = [];
@@ -35,12 +37,9 @@ export function fieldGrowthPercent(field, tick) {
   return span > 0 ? Math.round(clamp((tick - field.sowAt) / span, 0, 1) * 100) : 0;
 }
 
-export function fieldCorners({u0, v0, u1, v1}) {
-  return [project(u0,v0), project(u1,v0), project(u1,v1), project(u0,v1)];
-}
-
-function intersects(a,b) {
-  return a.u0 < b.u1 && a.u1 > b.u0 && a.v0 < b.v1 && a.v1 > b.v0;
+// Projected outline: four corners for rectangles, every vertex for shaped plots.
+export function fieldCorners(field) {
+  return projectedPoly(field);
 }
 
 function nextSowing(crop, tick) {
@@ -75,44 +74,54 @@ export class FieldManager extends EventTarget {
     this.#buildingOverlap = overlap;
   }
 
-  validate(rect, pastureType = null) {
-    const {u0, v0, u1, v1} = rect;
-    if (!pastureType && !nearestFarmhouse(rect)) return FARMHOUSE_REQUIRED;
-    if (![u0,v0,u1,v1].every(value => Number.isInteger(value * PLACEMENT_CELLS_PER_TILE))
-      || u0 < 0 || v0 < 0 || u1 > MAP_WIDTH || v1 > MAP_HEIGHT) {
-      return "The plot must use the placement grid inside the map.";
+  // True when any designated plot covers part of a grid-aligned rectangle.
+  overlapsRect(rect) {
+    return this.fields.some(field => fieldOverlapsRect(field, rect));
+  }
+
+  validate(shape, pastureType = null) {
+    const {u0, v0, u1, v1} = shape;
+    if (!pastureType && !nearestFarmhouse(shape)) return FARMHOUSE_REQUIRED;
+    if (u0 < 0 || v0 < 0 || u1 > MAP_WIDTH || v1 > MAP_HEIGHT) return "The plot must stay inside the map.";
+    if (shape.poly) {
+      const {poly} = shape;
+      if (poly.length < 3) return "Mark at least three corners.";
+      if (!poly.every((p, i) => sideAllowed(p, poly[(i + 1) % poly.length]))) return "Sides must run straight or at 45°.";
+      if (!isSimple(poly)) return "The sides of a plot cannot cross.";
     }
-    if (u1-u0 < MIN_SIDE || v1-v0 < MIN_SIDE || u1-u0 > MAX_SIDE || v1-v0 > MAX_SIDE) {
-      return "Use at least 2 × 2 cells and at most 10 map tiles per side.";
-    }
-    if (this.#buildingOverlap(rect)) return "That area overlaps a building.";
-    if (this.fields.some(field => intersects(rect, field))) return "That area overlaps a designated field or pasture.";
-    for (let v = v0; v < v1; v += PLACEMENT_CELL_SIZE) {
-      for (let u = u0; u < u1; u += PLACEMENT_CELL_SIZE) {
-        const index = this.terrain.index(Math.floor(u),Math.floor(v));
-        if (!this.terrain.land[index] || this.terrain.estuary[index]
-          || (!this.#occupiedCell && this.terrain.channel[index])) {
-          return "Fields and pastures need dry land.";
-        }
-        if (WOODLAND.has(this.terrain.biome[index])) return "Choose open ground outside dense woodland.";
-        if (!this.#occupiedCell) continue;
-        const key = (v * MAP_WIDTH * PLACEMENT_CELLS_PER_TILE + u) * PLACEMENT_CELLS_PER_TILE;
-        if (!this.#staticReasons.has(key)) this.#staticReasons.set(key, this.#occupiedCell(u,v,index));
-        const reason = this.#staticReasons.get(key);
-        if (reason) return reason;
+    if (u1-u0 > MAX_SIDE || v1-v0 > MAX_SIDE) return "Keep the plot within 10 map tiles across.";
+    const cells = fieldCells(shape);
+    if (cells.length < MIN_CELLS || u1-u0 < 2*PLACEMENT_CELL_SIZE || v1-v0 < 2*PLACEMENT_CELL_SIZE)
+      return "Use at least 2 × 2 cells.";
+    if (this.fields.some(field => fieldsOverlap(shape, field))) return "That area overlaps a designated field or pasture.";
+    for (const [u, v] of cells) {
+      if (this.#buildingOverlap({u0:u, v0:v, u1:u+PLACEMENT_CELL_SIZE, v1:v+PLACEMENT_CELL_SIZE})) return "That area overlaps a building.";
+      const index = this.terrain.index(Math.floor(u),Math.floor(v));
+      if (!this.terrain.land[index] || this.terrain.estuary[index]
+        || (!this.#occupiedCell && this.terrain.channel[index])) {
+        return "Fields and pastures need dry land.";
       }
+      if (WOODLAND.has(this.terrain.biome[index])) return "Choose open ground outside dense woodland.";
+      if (!this.#occupiedCell) continue;
+      const key = Math.round(v * PLACEMENT_CELLS_PER_TILE) * MAP_WIDTH * PLACEMENT_CELLS_PER_TILE + Math.round(u * PLACEMENT_CELLS_PER_TILE);
+      if (!this.#staticReasons.has(key)) this.#staticReasons.set(key, this.#occupiedCell(u,v,index));
+      const reason = this.#staticReasons.get(key);
+      if (reason) return reason;
     }
     return "";
   }
 
-  create(rect, pastureType = null) {
+  create(shape, pastureType = null) {
     if (pastureType !== null && !Object.hasOwn(PASTURE_TYPES,pastureType)) return null;
-    if (this.validate(rect,pastureType)) return null;
+    if (this.validate(shape,pastureType)) return null;
     while (this.fields.some(field => field.id === this.#nextId)) this.#nextId++;
     const id = this.#nextId++;
-    const field = {...rect, id, name: (pastureType ? "Pasture #" : "Field #") + id,
+    const {u0, v0, u1, v1, poly} = shape;
+    const rectangular = poly?.length === 4 && poly.every(([u, v]) => (u === u0 || u === u1) && (v === v0 || v === v1));
+    const field = {u0, v0, u1, v1, ...(poly && !rectangular ? {poly} : {}), id,
+      name: (pastureType ? "Pasture #" : "Field #") + id,
       crop: "fallow", stage: "Plowed", fertility: 100,
-      ...(pastureType ? {pastureType} : {farmhouseId: nearestFarmhouse(rect).id})};
+      ...(pastureType ? {pastureType} : {farmhouseId: nearestFarmhouse(shape).id})};
     this.fields.push(field);
     this.dispatchEvent(new CustomEvent("footprintchange", {detail: field}));
     this.select(field);
@@ -120,7 +129,7 @@ export class FieldManager extends EventTarget {
   }
 
   fieldAt(u, v) {
-    return this.fields.find(field => u >= field.u0 && u < field.u1 && v >= field.v0 && v < field.v1) ?? null;
+    return this.fields.find(field => fieldContains(field, u, v)) ?? null;
   }
 
   select(field) {
@@ -189,16 +198,19 @@ export class FieldManager extends EventTarget {
   }
 }
 
+// Placement: drag to mark a rectangle as before, or click corner by corner.
+// Each new side snaps to the grid or to 45°. Click the first corner (or press
+// Enter) to close the plot; a closing side at another angle gets one bend.
 export function bindFieldTool(map, camera, manager, {button, cancel, status, focus}) {
   const canvas = document.createElement("canvas");
   canvas.className = "field-preview";
   canvas.setAttribute("aria-hidden","true");
   map.appendChild(canvas);
   const context = canvas.getContext("2d");
-  let placing = false, pointer, start, hover, lastPosition;
+  let placing = false, pointer = null, hover = null, lastPosition = null;
+  let vertices = [], dragStart = null, dragging = false;
   let flashUntil = 0, dirty = true, ratio = 1;
-  let invalid = "", failure = "";
-  let preview, pastureType = null;
+  let invalid = "", preview = null, previewKey = "", pastureType = null;
 
   button.setAttribute("aria-label","Pastures/Fields");
   button.title = "Pastures/Fields";
@@ -235,54 +247,98 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
   choices.append(dismiss);
   document.body.append(chooser);
 
-  function cellAt(x,y) {
-    const [u,v] = unproject(...camera.worldAt(x,y));
-    return {u: snapPlacementCell(u), v: snapPlacementCell(v)};
-  }
+  const IDLE = `Drag for a rectangle, or click corners for any shape. Sides run straight or at 45°.`;
+  const DRAWING = "Click the next corner. Click the first corner or press Enter to close; Backspace undoes a corner.";
 
+  // Nearest grid intersection: corners sit between cells.
+  function gridPointAt(x,y) {
+    const [u,v] = unproject(...camera.worldAt(x,y));
+    return [Math.round(u*PLACEMENT_CELLS_PER_TILE)/PLACEMENT_CELLS_PER_TILE, Math.round(v*PLACEMENT_CELLS_PER_TILE)/PLACEMENT_CELLS_PER_TILE];
+  }
+  const near = (a,b) => Math.abs(a[0]-b[0]) < PLACEMENT_CELL_SIZE*.6 && Math.abs(a[1]-b[1]) < PLACEMENT_CELL_SIZE*.6;
+  function nextCorner() {
+    if (!hover) return null;
+    if (!vertices.length) return hover;
+    if (vertices.length >= 3 && near(hover, vertices[0])) return vertices[0];
+    return constrain(vertices.at(-1), hover);
+  }
+  function rectShape(a,b) {
+    const poly = [[Math.min(a[0],b[0]),Math.min(a[1],b[1])],[Math.max(a[0],b[0]),Math.min(a[1],b[1])],
+      [Math.max(a[0],b[0]),Math.max(a[1],b[1])],[Math.min(a[0],b[0]),Math.max(a[1],b[1])]];
+    return shapeFromPoly(poly);
+  }
+  function closedPoly(points) {
+    if (points.length < 2) return null;
+    const ring = [...points];
+    if (ring.length > 1 && near(ring.at(-1), ring[0])) ring.pop();
+    return [...ring, ...joinPath(ring.at(-1), ring[0])];
+  }
   function updatePreview() {
-    const next = start && hover ? fieldRectangle(start, hover) : null;
-    if (next && preview && ["u0","v0","u1","v1"].every(key=>preview[key]===next[key])) return;
-    preview = next;
-    invalid = preview ? manager.validate(preview,pastureType) : "";
+    let shape = null;
+    if (dragging && dragStart && hover) shape = rectShape(dragStart, hover);
+    else if (vertices.length) {
+      const next = nextCorner(), points = next && !near(next, vertices.at(-1)) ? [...vertices, next] : vertices;
+      const ring = closedPoly(points);
+      if (ring && ring.length >= 3) shape = shapeFromPoly(ring);
+    }
+    const key = shape ? shape.poly.map(p=>p.join(",")).join(";") : "";
+    if (key === previewKey) return;
+    previewKey = key;
+    preview = shape;
+    invalid = shape ? manager.validate(shape,pastureType) : "";
     dirty = true;
   }
-
   function setMode(active, message = "") {
     placing = active;
     if (!active && pointer && map.hasPointerCapture(pointer.id)) map.releasePointerCapture(pointer.id);
-    pointer = null;
-    start = null;
-    hover = null;
-    lastPosition = null;
-    preview = null;
-    flashUntil = 0;
-    invalid = "";
-    failure = "";
+    pointer = null; hover = null; lastPosition = null;
+    vertices = []; dragStart = null; dragging = false;
+    preview = null; previewKey = ""; flashUntil = 0; invalid = "";
     dirty = true;
     button.setAttribute("aria-pressed", String(active));
     cancel.hidden = !active;
     map.classList.toggle("placing-field",active);
     map.classList.toggle("field-corner-set",false);
-    status.textContent = message || (active ? `Choose a corner or drag. Each tile has ${PLACEMENT_CELLS_PER_TILE} × ${PLACEMENT_CELLS_PER_TILE} cells.` : "");
+    status.textContent = message || (active ? IDLE : "");
+  }
+  function fail(reason) {
+    flashUntil = performance.now()+620;
+    status.textContent = reason === FARMHOUSE_REQUIRED ? reason : reason + " Adjust the corners and try again.";
+    dirty = true;
+  }
+  function commit(shape) {
+    const field = manager.create(shape,pastureType);
+    if (field) setMode(false, field.name + " designated.");
+    else fail(manager.validate(shape,pastureType));
+  }
+  function closePlot() {
+    const ring = closedPoly(vertices);
+    if (!ring || ring.length < 3) { fail("Mark at least three corners."); return; }
+    commit(shapeFromPoly(ring));
   }
 
   button.addEventListener("click", () => {
     if (placing) return setMode(false);
     if (!chooser.open) chooser.showModal();
   });
-  cancel.addEventListener("click", () => {
-    setMode(false);
-    button.focus();
-  });
+  cancel.addEventListener("click", () => { setMode(false); button.focus(); });
   manager.addEventListener("selection", () => { dirty = true; });
 
   window.addEventListener("keydown", event => {
-    if (event.key !== "Escape" || chooser.open) return;
-    if (placing) {
-      setMode(false);
-      button.focus();
-    } else manager.select(null);
+    if (chooser.open) return;
+    if (event.key === "Escape") {
+      if (placing) { setMode(false); button.focus(); } else manager.select(null);
+      return;
+    }
+    if (!placing || /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return;
+    if (event.key === "Enter" && vertices.length >= 2) { event.preventDefault(); closePlot(); }
+    else if (event.key === "Backspace" && vertices.length) {
+      event.preventDefault();
+      vertices.pop();
+      status.textContent = vertices.length ? DRAWING : IDLE;
+      map.classList.toggle("field-corner-set", vertices.length > 0);
+      previewKey = "\u0000"; updatePreview();
+    }
   });
 
   map.addEventListener("pointerdown", event => {
@@ -290,12 +346,10 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
     event.stopPropagation();
     if (!event.isPrimary || event.button !== 0) return;
     map.setPointerCapture(event.pointerId);
-    pointer = {id:event.pointerId, x:event.clientX, y:event.clientY, second:Boolean(start)};
+    pointer = {id:event.pointerId, x:event.clientX, y:event.clientY};
     lastPosition = [event.clientX,event.clientY];
-    hover = cellAt(...lastPosition);
-    start ??= hover;
-    map.classList.add("field-corner-set");
-    status.textContent = "Choose the opposite corner.";
+    hover = gridPointAt(...lastPosition);
+    if (!vertices.length) dragStart = hover;
     updatePreview();
   });
 
@@ -303,54 +357,69 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
     if (!placing || !event.isPrimary) return;
     if (pointer) event.stopPropagation();
     lastPosition = [event.clientX,event.clientY];
-    hover = cellAt(...lastPosition);
+    hover = gridPointAt(...lastPosition);
+    if (pointer && dragStart && !vertices.length && Math.hypot(event.clientX-pointer.x,event.clientY-pointer.y) > 6) {
+      dragging = true;
+      map.classList.add("field-corner-set");
+    }
     updatePreview();
   });
 
   map.addEventListener("pointerup", event => {
     if (!pointer || event.pointerId !== pointer.id) return;
     event.stopPropagation();
-    const {x,y,second} = pointer;
     pointer = null;
-    const dragged = Math.hypot(event.clientX-x,event.clientY-y)>6;
-    if (!second && !dragged) return;
     lastPosition = [event.clientX,event.clientY];
-    hover = cellAt(...lastPosition);
-    updatePreview();
-    const field = manager.create(preview,pastureType);
-    if (field) setMode(false, field.name + " designated.");
-    else {
-      flashUntil = performance.now()+620;
-      failure = manager.validate(preview,pastureType);
-      status.textContent = failure === FARMHOUSE_REQUIRED ? failure : failure + " Choose another corner.";
-      dirty = true;
+    hover = gridPointAt(...lastPosition);
+    if (dragging) {
+      const shape = rectShape(dragStart, hover);
+      dragging = false; dragStart = null;
+      commit(shape);
+      return;
     }
+    dragStart = null;
+    const corner = nextCorner();
+    if (!corner) return;
+    if (vertices.length >= 3 && corner === vertices[0]) { closePlot(); return; }
+    if (vertices.length && near(corner, vertices.at(-1))) return;
+    vertices.push(corner);
+    map.classList.add("field-corner-set");
+    status.textContent = DRAWING;
+    previewKey = "\u0000"; updatePreview();
   });
 
   map.addEventListener("pointercancel", () => {
-    if (pointer) setMode(true);
+    if (!pointer) return;
+    pointer = null; dragging = false; dragStart = null;
   });
 
-  function outline(rect) {
-    fieldCorners(rect).forEach(([x,y],i) => {
+  function trace(points, close = true) {
+    points.forEach(([u,v],i) => {
+      const [sx,sy] = camera.screenAt(...project(u,v));
+      if (!i) context.moveTo(sx,sy); else context.lineTo(sx,sy);
+    });
+    if (close) context.closePath();
+  }
+  function outline(field) {
+    fieldCorners(field).forEach(([x,y],i) => {
       const [sx,sy] = camera.screenAt(x,y);
-      if (!i) context.moveTo(sx,sy);
-      else context.lineTo(sx,sy);
+      if (!i) context.moveTo(sx,sy); else context.lineTo(sx,sy);
     });
     context.closePath();
   }
-
-  function drawGrid(rect, color) {
+  function drawCells(shape, color) {
     context.beginPath();
-    function line(a,b) {
-      context.moveTo(...camera.screenAt(...a));
-      context.lineTo(...camera.screenAt(...b));
-    }
-    for (let u=rect.u0+PLACEMENT_CELL_SIZE;u<rect.u1;u+=PLACEMENT_CELL_SIZE) line(project(u,rect.v0),project(u,rect.v1));
-    for (let v=rect.v0+PLACEMENT_CELL_SIZE;v<rect.v1;v+=PLACEMENT_CELL_SIZE) line(project(rect.u0,v),project(rect.u1,v));
+    for (const [u,v] of fieldCells(shape)) trace([[u,v],[u+PLACEMENT_CELL_SIZE,v],[u+PLACEMENT_CELL_SIZE,v+PLACEMENT_CELL_SIZE],[u,v+PLACEMENT_CELL_SIZE]]);
     context.strokeStyle = color;
-    context.lineWidth = .8;
+    context.lineWidth = .7;
     context.stroke();
+  }
+  function marker([u,v], fill, size = 3.2) {
+    const [x,y] = camera.screenAt(...project(u,v));
+    context.beginPath();
+    context.moveTo(x,y-size);context.lineTo(x+size*1.6,y);context.lineTo(x,y+size);context.lineTo(x-size*1.6,y);context.closePath();
+    context.fillStyle = fill; context.fill();
+    context.strokeStyle = "#362917"; context.lineWidth = 1; context.stroke();
   }
 
   return {
@@ -369,13 +438,10 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
     },
     draw(now,moved,lod) {
       if (moved && placing && lastPosition) {
-        hover = cellAt(...lastPosition);
+        hover = gridPointAt(...lastPosition);
         updatePreview();
       }
-      if (flashUntil && now >= flashUntil) {
-        flashUntil = 0;
-        dirty = true;
-      }
+      if (flashUntil && now >= flashUntil) { flashUntil = 0; dirty = true; }
       if (!dirty && !moved) return;
       dirty = false;
       context.setTransform(ratio,0,0,ratio,0,0);
@@ -383,35 +449,43 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
       if (manager.selected && lod !== 2) {
         context.beginPath();
         outline(manager.selected);
-        context.strokeStyle = "#362917";
-        context.lineWidth = 4;
-        context.stroke();
-        context.strokeStyle = "#ffd76b";
-        context.lineWidth = 2;
-        context.stroke();
+        context.strokeStyle = "#362917"; context.lineWidth = 4; context.stroke();
+        context.strokeStyle = "#ffd76b"; context.lineWidth = 2; context.stroke();
       }
       if (!placing || !hover) return;
-      if (!preview) {
-        const u = Math.floor(hover.u), v = Math.floor(hover.v);
-        const tile = {u0:u,v0:v,u1:u+1,v1:v+1};
+      if (preview) {
         context.beginPath();
-        outline(tile);
-        context.strokeStyle = "#f6e4a879";
-        context.lineWidth = 1;
+        trace(preview.poly);
+        context.fillStyle = flashUntil ? "#f16851a0" : invalid ? "#d0a34e58" : "#cbd65d65";
+        context.fill();
+        if (preview.u1-preview.u0 <= MAX_SIDE && preview.v1-preview.v0 <= MAX_SIDE) drawCells(preview,"#f6e4a85e");
+        context.beginPath();
+        trace(preview.poly);
+        context.strokeStyle = flashUntil ? "#ff9677" : "#f7dfa1";
+        context.lineWidth = 1.6;
         context.stroke();
-        drawGrid(tile,"#f6e4a854");
       }
-      const rect = preview ?? fieldRectangle(hover,hover);
-      context.beginPath();
-      outline(rect);
-      context.fillStyle = flashUntil ? "#f16851a0" : invalid && preview && rect.u1-rect.u0>=MIN_SIDE && rect.v1-rect.v0>=MIN_SIDE
-        ? "#d0a34e58" : "#cbd65d65";
-      context.strokeStyle = flashUntil ? "#ff9677" : "#f7dfa1";
-      context.lineWidth = 1.6;
-      context.fill();
-      context.stroke();
-      if (!preview || rect.u1-rect.u0>MAX_SIDE || rect.v1-rect.v0>MAX_SIDE) return;
-      drawGrid(rect,"#f6e4a879");
+      if (vertices.length) {
+        // Placed sides solid, the live side and the closing side dashed.
+        const next = nextCorner();
+        context.beginPath(); trace(vertices,false);
+        context.strokeStyle = "#362917"; context.lineWidth = 3.2; context.stroke();
+        context.strokeStyle = "#ffe08a"; context.lineWidth = 1.6; context.stroke();
+        if (next) {
+          context.setLineDash([5,4]);
+          context.beginPath(); trace([vertices.at(-1), next],false);
+          context.strokeStyle = "#ffe08a"; context.lineWidth = 1.4; context.stroke();
+          if (vertices.length >= 2 && next !== vertices[0]) {
+            context.beginPath(); trace([next, ...joinPath(next, vertices[0]), vertices[0]],false);
+            context.strokeStyle = "#f7dfa18a"; context.lineWidth = 1; context.stroke();
+          }
+          context.setLineDash([]);
+        }
+        vertices.forEach((p,i) => marker(p, i === 0 ? (vertices.length >= 3 ? "#9fe07a" : "#ffe08a") : "#f7dfa1", i === 0 ? 3.8 : 2.8));
+        if (next && next !== vertices[0]) marker(next, "#ffffffcc", 2.4);
+      } else if (!dragging) {
+        marker(hover, "#ffffffcc", 2.6);
+      }
     },
   };
 }
