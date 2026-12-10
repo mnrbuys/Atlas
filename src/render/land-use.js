@@ -43,13 +43,15 @@ function within(plot, x, y) {
     triangleSide(x, y, point, plot.points[(i + 1) % plot.points.length]) >= -160);
 }
 
+// `points` is the plot outline (any number of corners). Plough rows are laid
+// between the a–d and b–c sides of `rowQuad`, which defaults to the outline.
 export function paintRemnantField(context, field, season) {
   const {points, soil, seed, x, y} = field;
   const winter = season === "winter";
   const [background, sun, shadow] = winter ? ["#d6e1e5", "#ecf2f1", "#aebfc5"]
     : season === "summer" ? ["#a39359", "#bfab65", "#7d6c44"]
     : season === "dormant" ? ["#655548", "#81705a", "#4f473b"] : soil;
-  const [a, b, c, d] = points;
+  const [a, b, c, d] = field.rowQuad ?? points;
   context.lineWidth = 3.3;
   context.lineJoin = "round";
   polygon(context, points, background, "#38472c");

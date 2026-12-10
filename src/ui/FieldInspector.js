@@ -1,7 +1,19 @@
 import { CROPS, PASTURE_TYPES, fieldGrowthPercent, pastureCapacity } from "../systems/FieldManager.js";
-import { PLACEMENT_CELLS_PER_TILE, project } from "../world/grid.js";
+import { fieldArea, fieldCells } from "../systems/field-shape.js";
+import { project } from "../world/grid.js";
 
 const pastureName = field => field.pastureType === "pasture" ? "Pasture" : PASTURE_TYPES[field.pastureType] ? PASTURE_TYPES[field.pastureType] + " pasture" : null;
+
+// Label position: the covered cell nearest the plot's centroid, so signs on
+// L-shaped or triangular plots never float over open ground.
+function signAnchor(field) {
+  const cells = fieldCells(field);
+  if (!cells.length) return [(field.u0+field.u1)*.5,(field.v0+field.v1)*.5];
+  const cu = cells.reduce((s,c)=>s+c[0],0)/cells.length, cv = cells.reduce((s,c)=>s+c[1],0)/cells.length;
+  const best = cells.reduce((a,c)=>(c[0]-cu)**2+(c[1]-cv)**2 < (a[0]-cu)**2+(a[1]-cv)**2 ? c : a);
+  const half = (field.u1-field.u0) > 0 ? .0625 : 0;
+  return [best[0]+half,best[1]+half];
+}
 
 export function createFieldInspector(panel, manager, signs) {
   const heading = panel.querySelector("h2");
@@ -20,6 +32,7 @@ export function createFieldInspector(panel, manager, signs) {
   const keep = panel.querySelector("#field-keep");
   const messages = panel.querySelector("#field-message");
   const markers = new Map();
+  const anchors = new WeakMap();
   let current;
   let previous = "";
 
@@ -51,8 +64,8 @@ export function createFieldInspector(panel, manager, signs) {
     demolition.textContent = "Demolish " + kind;
     keep.textContent = "Keep " + kind;
     confirmation.querySelector("p").textContent = `Remove this ${kind.toLowerCase()} and restore the original ground?`;
-    const area = (current.u1-current.u0) * (current.v1-current.v0);
-    const cells = area * PLACEMENT_CELLS_PER_TILE ** 2;
+    const cells = fieldCells(current).length;
+    const area = Math.round(fieldArea(current)*100)/100;
     size.textContent = cells + " cells";
     size.title = area + (area === 1 ? " map tile" : " map tiles");
     size.setAttribute("aria-label", size.textContent + ", " + size.title);
@@ -112,7 +125,9 @@ export function createFieldInspector(panel, manager, signs) {
         markers.delete(field);
       }
       for (const field of manager.fields) {
-        const center=project((field.u0+field.u1)*.5,(field.v0+field.v1)*.5);
+        let anchor = anchors.get(field);
+        if (!anchor) { anchor = field.poly ? signAnchor(field) : [(field.u0+field.u1)*.5,(field.v0+field.v1)*.5]; anchors.set(field,anchor); }
+        const center=project(...anchor);
         const [x,y]=camera.screenAt(...center);
         const visible = lod !== 2 && x>28 && y>72 && x<camera.width-28 && y<camera.height-65;
         let marker=markers.get(field);
@@ -127,7 +142,7 @@ export function createFieldInspector(panel, manager, signs) {
         const pasture = pastureName(field);
         const growth = pasture ? "" : fieldGrowthPercent(field,manager.tick) + "%";
         const text = pasture ? (lod===0 && field.name !== pasture ? field.name + " · " + pasture : pasture)
-          : lod === 0 ? field.name + " · " + growth : "🌾 " + CROPS[field.crop].name + " · " + growth;
+          : lod === 0 ? field.name + " · " + growth : "\uD83C\uDF3E " + CROPS[field.crop].name + " · " + growth;
         if (marker.textContent !== text) marker.textContent = text;
         marker.classList.toggle("town-field-sign",lod === 1);
         marker.style.transform="translate("+x+"px,"+y+"px) translate(-50%,-155%)";
