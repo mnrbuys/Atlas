@@ -1,5 +1,5 @@
 // Terrain data is authored in the original 500 × 800 geographic grid.
-export const MAP_SCALE = 2;
+export const MAP_SCALE = 4;
 export const MAP_WIDTH = 500 * MAP_SCALE;
 export const MAP_HEIGHT = 800 * MAP_SCALE;
 export const COASTAL_SHELF = 230 * MAP_SCALE;
