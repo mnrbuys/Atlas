@@ -55,7 +55,8 @@ export class ChunkManager {
       const cell = {u0:u,v0:v,u1:u+size,v1:v+size};
       if (buildingManager.buildings.some(b=>b.u0<cell.u1 && b.u1>u && b.v0<cell.v1 && b.v1>v))
         return "Route around existing buildings.";
-      if (fieldManager.fields.some(f=>f.u0<cell.u1 && f.u1>u && f.v0<cell.v1 && f.v1>v))
+      // Shaped plots block only the cells they cover, so roads can pass a cut corner.
+      if (fieldManager.overlapsRect(cell))
         return "Route around designated fields and pastures.";
       return sites(u,v,size);
     }});
