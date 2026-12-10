@@ -1,5 +1,13 @@
 import { CROPS, fieldGrowthPercent } from "../systems/FieldManager.js";
 import { PLACEMENT_CELLS_PER_TILE, project } from "../world/grid.js";
+
+const PASTURES = Object.freeze({
+  "cow-pasture":"Cattle pasture",
+  "horse-pasture":"Horse pasture",
+  "sheep-pasture":"Sheep pasture",
+});
+const pastureName = field => PASTURES[field.pastureType];
+
 export function createFieldInspector(panel, manager, signs) {
   const name = panel.querySelector("#field-name");
   const size = panel.querySelector("#field-tile-count");
@@ -8,6 +16,7 @@ export function createFieldInspector(panel, manager, signs) {
   const stage = panel.querySelector("#field-growth");
   const bar = panel.querySelector("#field-fertility");
   const fertility = panel.querySelector("#field-fertility-value");
+  const replow = panel.querySelector("#field-replow");
   const demolition = panel.querySelector("#field-demolish");
   const confirmation = panel.querySelector("#field-confirm");
   const messages = panel.querySelector("#field-message");
@@ -16,6 +25,11 @@ export function createFieldInspector(panel, manager, signs) {
   let previous = "";
 
   for (const [key, entry] of Object.entries(CROPS)) crop.add(new Option(entry.name,key));
+  const pastureOptions = document.createElement("optgroup");
+  pastureOptions.label = "Pastures";
+  for (const [key,label] of Object.entries(PASTURES)) pastureOptions.append(new Option(label,key));
+  crop.append(pastureOptions);
+  crop.setAttribute("aria-label","Crop or pasture");
   function collapseDemolition() {
     confirmation.hidden = true;
     demolition.hidden = false;
@@ -28,7 +42,8 @@ export function createFieldInspector(panel, manager, signs) {
     previous = "";
     if (!current) return;
     name.value = current.name;
-    crop.value = current.crop;
+    crop.value = current.pastureType ?? current.crop;
+    replow.hidden = Boolean(pastureName(current));
     const area = (current.u1-current.u0) * (current.v1-current.v0);
     const cells = area * PLACEMENT_CELLS_PER_TILE ** 2;
     size.textContent = cells + " cells";
@@ -45,11 +60,25 @@ export function createFieldInspector(panel, manager, signs) {
   });
   crop.addEventListener("change", () => {
     if (!current) return;
-    manager.changeCrop(current,crop.value);
-    messages.textContent="";
+    const wasPasture = Boolean(pastureName(current));
+    const next = crop.value;
+    if (Object.hasOwn(PASTURES,next)) {
+      manager.changeCrop(current,"fallow");
+      current.pastureType = next;
+      if (current.name === "Field #" + current.id) manager.rename(current,"Pasture #" + current.id);
+      messages.textContent = PASTURES[next] + " designated.";
+    } else {
+      delete current.pastureType;
+      manager.changeCrop(current,next);
+      if (wasPasture && current.name === "Pasture #" + current.id) manager.rename(current,"Field #" + current.id);
+      messages.textContent = "";
+    }
+    name.value = current.name;
+    replow.hidden = Boolean(pastureName(current));
+    previous = "";
   });
-  panel.querySelector("#field-replow").addEventListener("click", () => {
-    if (!current) return;
+  replow.addEventListener("click", () => {
+    if (!current || pastureName(current)) return;
     manager.replow(current);
     messages.textContent = current.crop==="fallow" ? "Field re-plowed." : "Field re-plowed. Sowing follows the crop’s season.";
   });
@@ -71,10 +100,11 @@ export function createFieldInspector(panel, manager, signs) {
     update(camera, lod) {
       if (current) {
         const percent = Math.round(current.fertility);
-        const snapshot = [current.crop,current.stage,percent].join("/");
+        const pasture = pastureName(current);
+        const snapshot = [current.crop,current.stage,percent,pasture].join("/");
         if (snapshot !== previous) {
-          stage.textContent = current.stage;
-          season.textContent = CROPS[current.crop].label;
+          stage.textContent = pasture ? "Pasture" : current.stage;
+          season.textContent = pasture ?? CROPS[current.crop].label;
           bar.value = percent;
           fertility.textContent = percent+"%";
           previous = snapshot;
@@ -98,8 +128,10 @@ export function createFieldInspector(panel, manager, signs) {
           markers.set(field,marker);
         }
         marker.hidden=false;
-        const growth = fieldGrowthPercent(field,manager.tick) + "%";
-        const text = lod === 0 ? field.name + " · " + growth : "🌾 " + CROPS[field.crop].name + " · " + growth;
+        const pasture = pastureName(field);
+        const growth = pasture ? "" : fieldGrowthPercent(field,manager.tick) + "%";
+        const text = pasture ? (lod===0 ? field.name + " · " + pasture : pasture)
+          : lod === 0 ? field.name + " · " + growth : "🌾 " + CROPS[field.crop].name + " · " + growth;
         if (marker.textContent !== text) marker.textContent = text;
         marker.classList.toggle("town-field-sign",lod === 1);
         marker.style.transform="translate("+x+"px,"+y+"px) translate(-50%,-155%)";
