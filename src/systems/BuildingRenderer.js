@@ -7,10 +7,14 @@ import { makeChurchSurface } from "../render/church-art.js";
 import { makeFarmhouseSurface } from "../render/farmhouse-art.js";
 import { makeGranarySurface } from "../render/granary-art.js";
 import { makeWatermillSurface, paintMillWheel } from "../render/watermill-art.js";
+import { makeBakerySurface } from "../render/bakery-art.js";
+import { addBuildingGreenery } from "../render/building-greenery.js";
 import { isPasture, makePastureSurface, pastureGates, pastureRoadRevision } from "../render/pasture-art.js";
 const intersects=([l,t,r,b],[left,top,right,bottom])=>r>=left&&l<=right&&b>=top&&t<=bottom;
 const siteSeed=({u0,v0})=>Math.imul(Math.round(u0/PLACEMENT_CELL_SIZE),73856093)^Math.imul(Math.round(v0/PLACEMENT_CELL_SIZE),19349663);
-const seeded=type=>type==='farmhouse'||type==='granary'||type==='water-mill'||isChurch(type);
+const seeded=type=>type==='farmhouse'||type==='granary'||type==='water-mill'||type==='bakery'||isChurch(type);
+// Reuse a bounded set of planting textures for buildings with no other site-specific art.
+const plantingSeed=site=>{const seed=siteSeed(site);return (seed^(seed>>>16))&31;};
 export function buildingLOD(zoom,previous=2){return 2-terrainDetailTier(zoom,2-previous);}
 function drawEffects({active,wheel,light,ink,effects,phase},seconds){
   if(wheel&&effects.millWheel){
@@ -21,7 +25,7 @@ function drawEffects({active,wheel,light,ink,effects,phase},seconds){
   }else if(wheel){
     wheel.clear().circle(0,0,4.5).fill({color:0x5f4831}).stroke({color:0xb69a6a,width:.65});
     for(let i=0;i<8;i++){const angle=i*Math.PI/4+seconds*1.75,x=Math.cos(angle),y=Math.sin(angle);
-      wheel.moveTo(0,0).lineTo(x*4.25,y*4.25).stroke({color:0xc4a16b,width:.52});
+      wheel.moveTo(0,0).lineTo(x*4.25,y*4.25).stroke({color:0xc4a16a,width:.52});
       wheel.moveTo(x*3.25,y*3.25).lineTo(x*4.75,y*4.75).stroke({color:0x8e6d45,width:1.1});}
     wheel.circle(0,0,.72).fill({color:0xdbc192});
   }
@@ -59,19 +63,23 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
     const hovel=type.startsWith('hovel-');
     const church=isChurch(type);
     const seed=seeded(type)?siteSeed(site):undefined;
+    const greenery=isPasture(type)?null:plantingSeed(site);
     const appearanceSeed=hovel?(site.appearanceSeed??hovelAppearance(site.id??0)):undefined;
     const local={type,rotation,waterEdge,u0:0,v0:0,u1:u1-u0,v1:v1-v0,appearanceSeed};
     const variant=hovel?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/${appearanceSeed.wallStyle??'legacy'}`:seed??plan?.key??'';
     const mill=type==='water-mill';
-    const paint=hovel?makeHovelSurface:church?makeChurchSurface:type==='farmhouse'?makeFarmhouseSurface:type==='granary'?makeGranarySurface:mill?makeWatermillSurface:plan?makePastureSurface:makeBuildingSurface;
-    return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant,mill&&previewing].join('/'),()=>paintPlacedBuilding(paint,local,frozen,lod,seed??plan?.gates,previewing));
+    const paint=hovel?makeHovelSurface:church?makeChurchSurface:type==='farmhouse'?makeFarmhouseSurface:type==='granary'?makeGranarySurface:mill?makeWatermillSurface:type==='bakery'?makeBakerySurface:plan?makePastureSurface:makeBuildingSurface;
+    return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant,greenery,mill&&previewing].join('/'),()=>{
+      const surface=paintPlacedBuilding(paint,local,frozen,lod,seed??plan?.gates,previewing);
+      return greenery===null?surface:addBuildingGreenery(surface,local,greenery,frozen,lod);
+    });
   }
   function addEffects(group,effects,phase){
     if(!effects.smoke&&!effects.forge&&!effects.wheel)return null;
     const ink=new pixi.Graphics(),wheel=effects.wheel?new pixi.Graphics():null,light=effects.forge?new pixi.Graphics():null;
     if(wheel){wheel.position.set(...effects.wheel);if(!effects.millWheel){wheel.rotation=effects.wheelLean;wheel.scale.x=.74;}
       if(effects.wheelBehind)group.addChildAt(wheel,0);else group.addChild(wheel);}
-    if(light){light.circle(...effects.forge,3.2).fill({color:0xf46926,alpha:.22});light.ellipse(...effects.forge,2.1,1.28).fill({color:0xff842c,alpha:.88});
+    if(light){light.circle(...effects.forge,3.2).fill({color:0xf46931,alpha:.22});light.ellipse(...effects.forge,2.1,1.28).fill({color:0xff842c,alpha:.88});
       light.ellipse(...effects.forge,1,.64).fill({color:0xffdb8b});group.addChild(light);}
     group.addChild(ink);return {active:{last:-Infinity},wheel,light,ink,effects,phase};
   }
@@ -108,7 +116,7 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
       drawFootprint(selection,visible.has(manager.selected)?manager.selected:null,0xffd263,.15,2/camera.zoom);
       const frozen=snow>.60,rect=placement?.rect;
       const plan=rect&&isPasture(placement.type)?gatePlan(rect):undefined;
-      const key=rect?[placement.type,placement.rotation,placement.waterEdge,lod,frozen,plan?.key,seeded(placement.type)?siteSeed(rect):null].join('/'):'';
+      const key=rect?[placement.type,placement.rotation,placement.waterEdge,lod,frozen,plan?.key,seeded(placement.type)?siteSeed(rect):null,isPasture(placement.type)?null:plantingSeed(rect)].join('/'):'';
       if(ghostKey!==key){if(ghost)discard(ghost.sprite,ghost.asset);ghostKey=key;ghost=null;
         if(rect){const asset=buildingAsset({...rect,...placement},lod,frozen,plan,true);ghost={asset,sprite:add(asset,preview)};}}
       if(ghost){const [x,y]=project(rect.u0,rect.v0),{left,top}=ghost.asset.surface;
@@ -121,7 +129,7 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
       for(const {effect} of entries.values()){if(!effect||seconds-effect.active.last<1/30)continue;drawEffects(effect,seconds);if(++updated>=72)break;}
       return updated>0;},
     pick(x,y,u,v){const frontFirst=[...entries].sort(([,a],[,b])=>b.group.zIndex-a.group.zIndex||layer.getChildIndex(b.group)-layer.getChildIndex(a.group));
-      for(const [site,{scenery,asset:{surface},group}] of frontFirst){const px=Math.floor((x-group.x-surface.left)*surface.resolution),py=Math.floor((y-group.y-surface.top)*surface.resolution);
+      for(const [site,{scenery,asset:{surface},group}] of frontFirst){const px=Math.floor((x-group.x-surface.left)*surface.canvas.width/surface.width),py=Math.floor((y-group.y-surface.top)*surface.canvas.height/surface.height);
         if(px<0||py<0||px>=surface.canvas.width||py>=surface.canvas.height)continue;
         if(surface.context.getImageData(px,py,1,1).data[3]>=175)return scenery?null:site;}
       const building=manager.buildingAt(u,v);return entries.has(building)?building:null;},
