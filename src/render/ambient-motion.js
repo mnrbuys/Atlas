@@ -75,7 +75,7 @@ export function makeAmbientMotion(map, chunks, shoreline) {
           const x = (i + hash(i, j, 248)) * 23;
           const y = (j + hash(i, j, 249)) * 15;
           shoreline.sampleWorld(x, y, sample);
-          if (sample.distance < -.50) coastal.push({x, y, phase});
+          if (sample.distance < -.50 || shoreline.freshwaterWorld(x, y) < -.15) coastal.push({x, y, phase});
         }
       lastFrame = -Infinity;
     },
@@ -92,7 +92,7 @@ export function makeAmbientMotion(map, chunks, shoreline) {
       for (const ripple of coastal) {
         const wave = seconds * .28 + ripple.phase, progress = wave % 1;
         strokeRipple(context, ripple.x + progress * 3, ripple.y - progress, 1, .09,
-          1.3 + ripple.phase * 1.7, Math.sin(Math.PI * progress) * .23);
+          1.3 + ripple.phase * 1.7, Math.sin(Math.PI * progress) * .18);
       }
       for (const {points, phase, lane, speed} of rivers) {
         const progress = (seconds * speed + phase) % 1;
@@ -104,8 +104,8 @@ export function makeAmbientMotion(map, chunks, shoreline) {
         const x = mix(a.x, b.x, t) + nx * width * lane;
         const y = mix(a.y, b.y, t) + ny * width * lane;
         if (chunks.bridgeAt(x, y)) continue;
-        const alpha = .43 * Math.sin(Math.PI * progress) ** 2 * mix(a.bank, b.bank, t);
-        strokeRipple(context, x, y, ny, -nx, clamp(width * .18, .9, 2.8), alpha);
+        const alpha = .28 * Math.sin(Math.PI * progress) ** 2 * mix(a.bank, b.bank, t);
+        strokeRipple(context, x, y, ny, -nx, clamp(width * .15, .8, 2.4), alpha);
       }
       context.globalAlpha = .91;
       for (const tuft of grass) {

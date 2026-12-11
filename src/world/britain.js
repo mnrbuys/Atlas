@@ -1,6 +1,6 @@
 // Coastline derived from Natural Earth 1:10m Admin 0 Countries (public domain).
 // Great Britain and nearby islands only. Rotated 13 degrees clockwise.
-import { MAP_SCALE } from "../config.js";
+import { TERRAIN_SCALE, TERRAIN_TILE_SPAN } from "../config.js";
 
 const COAST_OUTLINE = [
   [
@@ -482,14 +482,18 @@ const COAST_OUTLINE = [
 ];
 
 export const BRITAIN_COAST = COAST_OUTLINE.map(ring =>
-  ring.map(([u, v]) => [u * MAP_SCALE, v * MAP_SCALE])
+  ring.map(([u, v]) => [u * TERRAIN_SCALE, v * TERRAIN_SCALE])
 );
 
-export function geoToTile(longitude, latitude) {
+export function geoToTerrain(longitude, latitude) {
   const x = (longitude + 4) * 0.5735764364;
   const y = 55 - latitude;
   return [
-    (224.31652547 + (x * 0.9743700648 - y * 0.2249510543) * 83.95690458) * MAP_SCALE,
-    (373.03477338 + (x * 0.2249510543 + y * 0.9743700648) * 83.95690458) * MAP_SCALE,
+    (224.31652547 + (x * 0.9743700648 - y * 0.2249510543) * 83.95690458) * TERRAIN_SCALE,
+    (373.03477338 + (x * 0.2249510543 + y * 0.9743700648) * 83.95690458) * TERRAIN_SCALE,
   ];
+}
+
+export function geoToTile(longitude, latitude) {
+  return geoToTerrain(longitude, latitude).map(value => value * TERRAIN_TILE_SPAN);
 }

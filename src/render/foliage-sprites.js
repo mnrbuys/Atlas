@@ -7,6 +7,13 @@ const COLORS = {
   birch: ["#2c4228", "#40633a", "#68894c", "#a2af70"],
   pine: ["#203934", "#335848", "#54765a", "#83977b"],
   willow: ["#343f25", "#53633a", "#829254", "#acb578"],
+  alder: ["#223a2b", "#3c5841", "#638451", "#9cab6b"],
+  rowan: ["#35452b", "#536938", "#788e4e", "#aab677"],
+  hazel: ["#324223", "#506537", "#7b8f52", "#a8b573"],
+  hawthorn: ["#323c27", "#52613a", "#75854d", "#a0ad77"],
+  juniper: ["#273c32", "#48604d", "#68846e", "#93a88a"],
+  bilberry: ["#313d31", "#4b6743", "#719055", "#97a969"],
+  bogMyrtle: ["#384036", "#59674c", "#7e8b5f", "#a7aa74"],
   scrub: ["#273721", "#435e32", "#6d824d", "#97ab71"],
   bramble: ["#203721", "#3c5930", "#648354", "#91a66d"],
   gorse: ["#324121", "#586638", "#778843", "#a7ab64"],
@@ -26,15 +33,23 @@ const TREE_SHAPES = {
   birch: { bark: "#c6c4ad", trunk: 3.8, forks: [[29,49],[57,30],[63,59]], center: [46, 33, 13, 1.08], spread: [22, 23], lobes: 11 },
   pine: { bark: "#998164", trunk: 4.2, forks: [[29,42],[68,39],[66,55]], center: [52, 31, 19, .79], spread: [20, 19], lobes: 11 },
   willow: { bark: "#7b7650", trunk: 5.2, forks: [[24,52],[68,48],[41,34]], center: [48, 45, 21, .9], spread: [25, 18], lobes: 13 },
+  alder: {bark: "#716758", trunk: 4.4, forks: [[31,45],[61,47],[47,28]], center: [49,39,17,1.18], spread: [18,22], lobes: 10},
+  rowan: {bark: "#a2987d", trunk: 3.9, forks: [[30,57],[66,48],[49,27]], center: [49,44,13,1.02], spread: [23,18], lobes: 11, buds: ["#9e4e3c","#c66d48"]},
 };
 
 const SHRUB_SHAPES = {
+  hazel: {center: [48,53,23,.92], spread: [24,16], lobes: 11},
+  hawthorn: {center: [48,53,25,.79], spread: [24,14], lobes: 14, buds: ["#aaaa82","#ddd7ad"]},
+  juniper: {center: [49,53,18,1.22], spread: [18,18], lobes: 12, buds: ["#677885","#849a9b"]},
+  bilberry: {center: [48,66,21,.62], spread: [23,10], lobes: 10, buds: ["#626884","#858b97"]},
+  bogMyrtle: {center: [48,65,20,.70], spread: [25,9], lobes: 11, buds: ["#aa905f","#c9ac7d"]},
   scrub: {center: [48, 57, 27, .73], spread: [25, 13], lobes: 12},
   bramble: {center: [48, 60, 27, .71], spread: [26, 11], lobes: 12, buds: ["#7d4369", "#b1af7d"]},
   gorse: {center: [48, 55, 27, .76], spread: [23, 14], lobes: 12, buds: ["#d9ac42", "#f2ca64"]},
   heather: {center: [48, 60, 25, .66], spread: [22, 11], lobes: 12, buds: ["#a3758e", "#d3a3ad"]},
 };
 
+const EVERGREEN = new Set(["pine", "gorse", "juniper", "heather"]);
 const CACHE = new Map();
 const SPRITE_WIDTH = 96;
 const SPRITE_HEIGHT = 104;
@@ -178,10 +193,10 @@ function makeSprite(species, variant, detail, season) {
   const context = canvas.getContext("2d");
   context.scale(resolution, resolution);
   const frozen = season === "winter";
-  const autumn = season === "autumn" && species !== "pine";
+  const autumn = season === "autumn" && !EVERGREEN.has(species);
   const tone = autumn ? mix(-24, 10, variant / 16) : mix(-28, 23, variant / 16);
   const palette = autumn ? AUTUMN[Math.floor(hash(variant, species.length, 654) * AUTUMN.length)]
-    : frozen && species === "pine" ? FROST : COLORS[species];
+    : frozen && EVERGREEN.has(species) ? FROST : COLORS[species];
   const tones = palette.map(hex => {
     const rgb = [1, 3, 5].map(offset => clamp(Number.parseInt(hex.slice(offset, offset + 2), 16) + tone, 0, 255));
     return "rgb(" + rgb.map(Math.round).join(" ") + ")";
@@ -198,7 +213,7 @@ function makeSprite(species, variant, detail, season) {
     }
   }
 
-  if ((frozen || season === "dormant") && species !== "pine" && species !== "gorse") {
+  if ((frozen || season === "dormant") && !EVERGREEN.has(species)) {
     paintBareBranches(context, shape, variant, frozen, detail);
     return canvas;
   }
@@ -249,8 +264,12 @@ function makeSprite(species, variant, detail, season) {
 function foliageSprite(species, variant, detail, season) {
   const style = season === "autumn" || season === "dormant" || season === "winter" ? season : "";
   const key = species + "-" + variant + "-" + detail + "-" + style;
-  if (!CACHE.has(key)) CACHE.set(key, makeSprite(species, variant, detail, style));
-  return CACHE.get(key);
+  const cached = CACHE.get(key);
+  const sprite = cached ?? makeSprite(species, variant, detail, style);
+  if (cached) CACHE.delete(key);
+  CACHE.set(key, sprite);
+  if (CACHE.size > 450) CACHE.delete(CACHE.keys().next().value);
+  return sprite;
 }
 
 export function paintFoliage(context, {x, y, size, species, variant, season}, detail) {
@@ -262,7 +281,7 @@ export function paintFoliage(context, {x, y, size, species, variant, season}, de
 const LEAF_PATCHES = new Map();
 
 export function movingLeaves({x, y, size, species, variant, season}) {
-  if ((season === "winter" || season === "dormant") && species !== "pine" && species !== "gorse") return [];
+  if ((season === "winter" || season === "dormant") && !EVERGREEN.has(species)) return [];
   const key = species + "-" + variant + "-" + (season ?? "");
   if (!LEAF_PATCHES.has(key)) {
     const sprite = foliageSprite(species, variant, true, season);

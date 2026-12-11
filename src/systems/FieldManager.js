@@ -1,5 +1,5 @@
 import { clamp } from "../math.js";
-import { Biome, MAP_HEIGHT, MAP_WIDTH } from "../config.js";
+import { WOODLAND_BIOMES, MAP_HEIGHT, MAP_WIDTH } from "../config.js";
 import { DAYS_PER_MONTH, MONTHS_PER_YEAR } from "./Calendar.js";
 import { nearestFarmhouse } from "./BuildingManager.js";
 import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE, project, unproject } from "../world/grid.js";
@@ -9,7 +9,6 @@ import { constrain, fieldArea, fieldCells, fieldContains, fieldOverlapsRect, fie
 const YEAR_DAYS = DAYS_PER_MONTH * MONTHS_PER_YEAR;
 const MIN_CELLS = 4;
 const MAX_SIDE = 10;
-const WOODLAND = new Set([Biome.OAK_WOODLAND, Biome.BEECH_WOODLAND, Biome.ROYAL_FOREST]);
 const FARMHOUSE_REQUIRED = "Build a Farmhouse under Construct → Farming & Food before assigning a field.";
 export const PASTURE_TYPES = Object.freeze({pasture:"Unassigned", "cow-pasture":"Cattle", "horse-pasture":"Horses", "sheep-pasture":"Sheep"});
 // Prototype balance: one animal per map tile (64 placement cells), minimum one.
@@ -97,11 +96,11 @@ export class FieldManager extends EventTarget {
     for (const [u, v] of cells) {
       if (this.#buildingOverlap({u0:u, v0:v, u1:u+PLACEMENT_CELL_SIZE, v1:v+PLACEMENT_CELL_SIZE})) return "That area overlaps a building.";
       const index = this.terrain.index(Math.floor(u),Math.floor(v));
-      if (!this.terrain.land[index] || this.terrain.estuary[index]
+      if (!this.terrain.land[index] || this.terrain.estuary[index] || this.terrain.lake?.[index]
         || (!this.#occupiedCell && this.terrain.channel[index])) {
         return "Fields and pastures need dry land.";
       }
-      if (WOODLAND.has(this.terrain.biome[index])) return "Choose open ground outside dense woodland.";
+      if (WOODLAND_BIOMES.has(this.terrain.biomeAt(Math.floor(u), Math.floor(v)))) return "Choose open ground outside dense woodland.";
       if (!this.#occupiedCell) continue;
       const key = Math.round(v * PLACEMENT_CELLS_PER_TILE) * MAP_WIDTH * PLACEMENT_CELLS_PER_TILE + Math.round(u * PLACEMENT_CELLS_PER_TILE);
       if (!this.#staticReasons.has(key)) this.#staticReasons.set(key, this.#occupiedCell(u,v,index));

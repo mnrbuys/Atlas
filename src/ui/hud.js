@@ -1,14 +1,15 @@
 import { buildingLOD } from "../systems/BuildingRenderer.js";
-import { clamp } from "../math.js";
+import { clamp, fade } from "../math.js";
 import { COUNTRYSIDE_ZOOM, DETAIL_THRESHOLD, MAP_HEIGHT, MAP_SCALE, MAP_WIDTH, MAX_ZOOM, MIN_ZOOM, TERRAIN_FADE_END } from "../config.js";
 import { project, unproject } from "../world/grid.js";
 import { ROAD_SURFACES } from "../world/roads.js";
 import { features, places } from "../world/geography.js";
+import { RIVER_LABEL_FULL_ZOOM, RIVER_LABEL_ZOOM, visibleRiverPoints } from "../world/river-names.js";
 import { drawIcon, icon } from "./decoration.js";
 
 const el = id => document.getElementById(id);
 
-export function createHud(camera, roads) {
+export function createHud(camera, roads, riverNames) {
   const labels = el("labels");
   const directory = el("places");
   const regionalTab = el("regional");
@@ -26,6 +27,9 @@ export function createHud(camera, roads) {
   let previousView = "";
   let labelOpacity = -1;
   const mapLabels = [];
+  const riverLabels = [];
+  const realmRibbon = el("realm-ribbon");
+  const ribbonName = el("realm-ribbon-name");
 
   function setupLabels() {
     for (const place of places) {
@@ -81,6 +85,14 @@ export function createHud(camera, roads) {
       mapLabels.push({label, ...feature, secondary: true});
       labels.append(label);
     }
+    for (const river of riverNames) {
+      const label = document.createElement("div");
+      label.className = "map-label river-name";
+      label.textContent = river.name;
+      label.hidden = true;
+      riverLabels.push({ ...river, label });
+      labels.append(label);
+    }
   }
 
   function updateRoadTimes(place) {
@@ -133,7 +145,7 @@ export function createHud(camera, roads) {
   function update(chunkCount, detailOpacity, realm) {
     const [u, v] = unproject(camera.x, camera.y);
     const coordinates = `${clamp(Math.floor(u), 0, MAP_WIDTH - 1)} / ${clamp(Math.floor(v), 0, MAP_HEIGHT - 1)}`;
-    const zoomText = `${camera.zoom.toFixed(2)}×`;
+    const zoomText = `${camera.zoom.toFixed(camera.zoom < .1 ? 3 : 2)}×`;
     const nextHUD = coordinates + " " + zoomText + " " + chunkCount;
     if (nextHUD !== activeHUD) {
       el("coordinates").textContent = coordinates;
@@ -152,10 +164,13 @@ export function createHud(camera, roads) {
       previousMode = mode;
     }
     const base = {settlement:"Settlement", countryside:"Countryside", regional:"Regional atlas"}[mode];
-    const view = realm ? `${base} · ${realm.name}` : base;
+    const ribbon = mode === "countryside" && realm;
+    realmRibbon.hidden = !ribbon;
+    if (ribbon && ribbonName.textContent !== realm.name) ribbonName.textContent = realm.name;
+    const view = realm && !ribbon ? `${base} · ${realm.name}` : base;
     if (view !== previousView) {
       el("current-view").textContent = view;
-      el("current-view").title = realm ? `${realm.name}, ${realm.kind} (1066)` : "";
+      el("current-view").title = realm && !ribbon ? `${realm.name}, ${realm.kind} (1066)` : "";
       previousView = view;
     }
     zoomIn.disabled = camera.targetZoom >= MAX_ZOOM;
@@ -163,7 +178,7 @@ export function createHud(camera, roads) {
     const [a, b, c, d] = camera.projection;
     const [tileX, tileY] = project(1, 0);
     const pixelsPerTile = Math.hypot(a * tileX + c * tileY, b * tileX + d * tileY) * camera.zoom;
-    const scaleInTiles = [1, 2, 3, 5, 10, 20, 30, 50, 75, 100, 150, 200, 300, 500, 750]
+    const scaleInTiles = [1, 2, 3, 5, 10, 20, 30, 50, 75, 100, 150, 200, 300, 500, 750, 1000, 1500, 2000]
       .filter(tiles => tiles * pixelsPerTile <= 121).at(-1) ?? 1;
     el("scale-label").textContent = `${scaleInTiles} ${scaleInTiles === 1 ? "tile" : "tiles"}`;
     el("scale-bar").style.width = `${scaleInTiles * pixelsPerTile}px`;
@@ -175,6 +190,7 @@ export function createHud(camera, roads) {
     el("compass").style.transform = "rotate(" + Math.atan2(a * tileX - c * tileY, d * tileY - b * tileX) + "rad)";
     const labelScale = clamp(camera.zoom / .42, camera.narrow ? .68 : .80, 1.13);
     const markers = [];
+    const occupied = [];
     labels.classList.toggle("settlement-banners", buildingLOD(camera.zoom) === 2);
     for (const item of mapLabels) {
       const [x, y] = camera.screenAt(item.x, item.y);
@@ -184,11 +200,48 @@ export function createHud(camera, roads) {
         : item.region ? clamp((.63 - camera.zoom) / .23, 0, 1) : paperOpacity;
       const collides = item.town && camera.zoom < .18
         && markers.some(([mx, my]) => Math.abs(x - mx) < 62 && Math.abs(y - my) < 20);
-      item.label.hidden = opacity < .025 || outside || collides || (item.secondary && camera.zoom > .18);
+      item.label.hidden = (mode !== "regional" && item.region) || opacity < .025 || outside || collides || (item.secondary && camera.zoom > .18);
       if (item.label.hidden) continue;
       if (item.town) markers.push([x, y]);
+      occupied.push([x, item.town ? y - 20 : y, item.name.length * (item.town ? 3.6 : 5.5) + 12, item.town ? 15 : 19]);
       item.label.style.opacity = opacity;
       item.label.style.transform = `translate(${x}px,${y}px) translate(-50%,${item.town ? "-30px" : "-50%"}) scale(${labelScale}) rotate(${item.angle ?? 0}deg)`;
+    }
+    const riverOpacity = fade(clamp((camera.zoom - RIVER_LABEL_ZOOM) / (RIVER_LABEL_FULL_ZOOM - RIVER_LABEL_ZOOM), 0, 1));
+    const riverBounds = riverOpacity > 0 ? camera.bounds() : null;
+    for (const { label, name, sections } of riverLabels) {
+      label.hidden = true;
+      if (!riverBounds) continue;
+      const visible = visibleRiverPoints(sections, camera, riverBounds);
+      if (!visible.length) continue;
+      const halfWidth = name.length * (camera.narrow ? 3.2 : 3.9) + 6;
+      const offsets = detailOpacity > .5 ? [-12, 12, -27, 27] : [0, 18, -18, 27, -27];
+      let best, score = Infinity, fallback, fallbackScore = Infinity;
+      for (const [sx, sy] of visible) {
+        const x = clamp(sx, halfWidth + 10, camera.width - halfWidth - 10);
+        for (const offset of offsets) {
+          const y = clamp(sy + offset, 75, camera.height - 48);
+          const dy = y - sy;
+          const rank = (sx - camera.originX) ** 2 + (sy - camera.originY) ** 2
+            + 10 * ((x - sx) ** 2 + dy ** 2);
+          if (rank < fallbackScore) {
+            fallback = [x, y, dy];
+            fallbackScore = rank;
+          }
+          if (rank >= score || occupied.some(([mx, my, width, height]) =>
+            Math.abs(mx - x) < width + halfWidth && Math.abs(my - y) < height + 9)) continue;
+          best = [x, y, dy];
+          score = rank;
+        }
+      }
+      const [x, y, dy] = best ?? fallback;
+      occupied.push([x, y, halfWidth, 10]);
+      label.hidden = false;
+      label.style.opacity = riverOpacity;
+      label.style.setProperty("--river-leader-length", clamp(Math.abs(dy) - 8, 0, 22) + "px");
+      label.style.setProperty("--river-leader-top", dy > 0 ? "auto" : "100%");
+      label.style.setProperty("--river-leader-bottom", dy > 0 ? "100%" : "auto");
+      label.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`;
     }
   }
 

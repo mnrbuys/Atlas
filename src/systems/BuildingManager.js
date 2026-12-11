@@ -1,4 +1,4 @@
-import { Biome } from "../config.js";
+import { Biome, WOODLAND_BIOMES } from "../config.js";
 import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE } from "../world/grid.js";
 import { hovelAppearance } from "../render/hovel-art.js";
 
@@ -72,7 +72,6 @@ export function nearestFarmhouse({u0,v0,u1,v1}) {
 }
 // Same site seed the renderer uses for the placement preview.
 const siteSeed=({u0,v0})=>Math.imul(Math.round(u0/PLACEMENT_CELL_SIZE),73856093)^Math.imul(Math.round(v0/PLACEMENT_CELL_SIZE),19349663);
-const WOODLAND=new Set([Biome.OAK_WOODLAND,Biome.BEECH_WOODLAND,Biome.ROYAL_FOREST]);
 const ROCK=new Set([Biome.MOUNTAIN,Biome.CRAG,Biome.LIMESTONE_PAVEMENT]);
 const intersects=(a,b)=>a.u0<b.u1&&a.u1>b.u0&&a.v0<b.v1&&a.v1>b.v0;
 const total=buffer=>Object.values(buffer).reduce((sum,value)=>sum+value,0);
@@ -133,23 +132,27 @@ export class BuildingManager extends EventTarget {
     let woodland=false;
     for(let y=firstV;y<=lastV;y++)for(let x=firstU;x<=lastU;x++){
       const index=terrain.index(x,y);
-      if(!terrain.land[index]||terrain.estuary[index]||(!this.#occupiedCell&&terrain.channel[index]))return blocked("The footprint must be on dry land.");
-      if(constraint==="rock"&&!ROCK.has(terrain.biome[index]))return blocked(placementHint(type));
-      woodland ||= WOODLAND.has(terrain.biome[index]);
+      if(!terrain.land[index]||terrain.estuary[index]||terrain.lake?.[index]||(!this.#occupiedCell&&terrain.channel[index]))return blocked("The footprint must be on dry land.");
+      const biome=terrain.biomeAt(x,y);
+      if(constraint==="rock"&&!ROCK.has(biome))return blocked(placementHint(type));
+      woodland ||= WOODLAND_BIOMES.has(biome);
     }
     const neighbors=[];
     if((constraint==="wood"&&!woodland)||(constraint==="water"&&!this.#waterAccess)){
-      for(let x=firstU;x<=lastU;x++){if(v0===firstV)neighbors.push(terrain.index(x,firstV-1));if(v1===lastV+1)neighbors.push(terrain.index(x,lastV+1));}
-      for(let y=firstV;y<=lastV;y++){if(u0===firstU)neighbors.push(terrain.index(firstU-1,y));if(u1===lastU+1)neighbors.push(terrain.index(lastU+1,y));}
+      for(let x=firstU;x<=lastU;x++){if(v0===firstV)neighbors.push([x,firstV-1]);if(v1===lastV+1)neighbors.push([x,lastV+1]);}
+      for(let y=firstV;y<=lastV;y++){if(u0===firstU)neighbors.push([firstU-1,y]);if(u1===lastU+1)neighbors.push([lastU+1,y]);}
     }
-    const touches=condition=>neighbors.some(index=>index>=0&&condition(index));
+    const touches=condition=>neighbors.some(([x,y])=>{
+      const index=terrain.index(x,y);
+      return index>=0&&condition(index,x,y);
+    });
     let status="Clear, dry land",waterEdge;
     if(constraint==="water"){
       // Both waterside buildings need the bank-facing wall, not just any contact.
       const water=this.#waterAccess
         ? millWaterAccess(rect,this.#waterAccess)
-        : touches(index=>terrain.channel[index])?"river":touches(index=>terrain.estuary[index])?"estuary":touches(index=>!terrain.land[index])?"sea":null;
-      if(!water)return blocked(placementHint(type));
+        : touches(index=>terrain.channel[index])?"river":touches(index=>terrain.estuary[index])?"estuary":touches(index=>!terrain.land[index])?"sea":touches(index=>terrain.lake?.[index])?"lake":null;
+      if(!water || (type === "water-mill" && (water.kind ?? water) === "lake")) return blocked(placementHint(type));
       waterEdge=water.edge;status="Adjacent to "+(water.kind??water)+(type==="water-mill"?" · 100% waterwheel efficiency":" · Fishing access");
     }
     if(this.#occupiedCell)for(let y=v0;y<v1;y+=PLACEMENT_CELL_SIZE)for(let x=u0;x<u1;x+=PLACEMENT_CELL_SIZE){
@@ -158,7 +161,7 @@ export class BuildingManager extends EventTarget {
     }
     if(constraint==="rock")status="Mountain, crag, or limestone · Mineral ground";
     if(constraint==="wood"){
-      if(!woodland&&!touches(index=>WOODLAND.has(terrain.biome[index])))return blocked(placementHint(type));
+      if(!woodland&&!touches((_index,x,y)=>WOODLAND_BIOMES.has(terrain.biomeAt(x,y))))return blocked(placementHint(type));
       status=woodland?"Within ancient woodland":"Adjacent to ancient woodland";
     }
     return {reason:"",rect,status,waterEdge};

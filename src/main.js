@@ -19,13 +19,23 @@ import { createFieldInspector } from "./ui/FieldInspector.js";
 import { Calendar } from "./systems/Calendar.js";
 import { Weather, makeWeatherEffects } from "./systems/Weather.js";
 import { seasonalLayers } from "./render/seasonal.js";
+import { loadHabitat } from "./world/habitat.js";
 import { loadElevation } from "./world/elevation.js";
 import { unproject } from "./world/grid.js";
+
+const notice = document.getElementById("notice");
+
+function loading(message) {
+  notice.textContent = message;
+  return new Promise(resolve => setTimeout(resolve, 0));
+}
 
 async function start() {
   const map = document.getElementById("map");
   const camera = new Camera(matchMedia("(max-width: 760px)"), matchMedia("(prefers-reduced-motion: reduce)"));
-  const terrain = new TerrainGen(undefined, await loadElevation());
+  const [elevation, cover] = await Promise.all([loadElevation(), loadHabitat()]);
+  await loading("Building terrain and waterways…");
+  const terrain = new TerrainGen(undefined, elevation, cover);
   const query = new URLSearchParams(window.location.search);
   const calendar = new Calendar({
     year: Number(query.get("year") ?? 1066),
@@ -37,6 +47,7 @@ async function start() {
   const buildings = new BuildingManager(terrain, fields, calendar.tick);
   fields.setBuildingOverlap(rect => buildings.overlaps(rect));
   const roadManager = new RoadManager();
+  await loading("Preparing the atlas view…");
   const renderer = await createMapRenderer(map, terrain, fields, buildings, roadManager);
   const contourToggle = document.getElementById("contours-toggle");
   contourToggle.checked = false;
@@ -48,7 +59,7 @@ async function start() {
   const weather = new Weather();
   const weatherEffects = makeWeatherEffects(document.getElementById("weather-effects"));
   const calendarHUD = createCalendarHUD(document.getElementById("calendar-hud"), calendar);
-  const hud = createHud(camera, renderer.roads);
+  const hud = createHud(camera, renderer.roads, renderer.riverNames);
   roadManager.addEventListener("roaddemolished", hud.refreshRoads);
   function focusPlacement() {
     const minZoom = 2;
@@ -202,10 +213,10 @@ async function start() {
 
   document.addEventListener("visibilitychange", () => { lastFrame = performance.now(); });
   frame(lastFrame);
-  document.getElementById("notice").hidden = true;
+  notice.hidden = true;
 }
 
 start().catch(error => {
   console.error(error);
-  document.getElementById("notice").textContent = "The atlas could not open in this browser.";
+  notice.textContent = "The atlas could not open in this browser.";
 });

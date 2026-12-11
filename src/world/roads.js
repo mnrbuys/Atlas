@@ -1,6 +1,6 @@
-import {MAP_WIDTH as W, MAP_HEIGHT as H, MAP_SCALE, Biome} from "../config.js";
+import {TERRAIN_WIDTH as W, TERRAIN_HEIGHT as H, TERRAIN_SCALE, TERRAIN_TILE_SPAN, MAP_SCALE, Biome} from "../config.js";
 import {places} from "./geography.js";
-import {PLACEMENT_CELL_SIZE, project, unproject} from "./grid.js";
+import {PLACEMENT_CELL_SIZE, project, snapPlacementCenter, unproject, unprojectTerrain} from "./grid.js";
 
 export const Road = Object.freeze({ STONE: 1, GRAVEL: 2, MUD: 3 });
 export const ROAD_SURFACES = {
@@ -59,7 +59,12 @@ function route(terrain, from, to, cost, previous) {
     const [i, score] = pop();
     if (i === to) {
       const points = [];
-      for (let j = i; j !== -1; j = previous[j]) points.push(project(j % W + .5, Math.floor(j / W) + .5));
+      // Source raster centres can land on playable grid lines after scaling.
+      for (let j = i; j !== -1; j = previous[j]) {
+        const u = snapPlacementCenter((j % W + .5) * TERRAIN_TILE_SPAN);
+        const v = snapPlacementCenter((Math.floor(j / W) + .5) * TERRAIN_TILE_SPAN);
+        points.push(project(u, v));
+      }
       return points.reverse();
     }
     const u = i % W, v = Math.floor(i / W);
@@ -67,12 +72,13 @@ function route(terrain, from, to, cost, previous) {
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       if ((!dx && !dy) || u + dx < 0 || u + dx >= W || v + dy < 0 || v + dy >= H) continue;
       const j = i + dx + dy * W;
-      if (!terrain.land[j] || (dx && dy && (!terrain.land[i + dx] || !terrain.land[i + dy * W]))) continue;
-      const slope = Math.abs(terrain.elevation[i] - terrain.elevation[j]) * MAP_SCALE;
+      if (!terrain.land[j] || terrain.lake?.[j] || terrain.pond?.[j] || (dx && dy
+        && (!terrain.land[i + dx] || !terrain.land[i + dy * W] || terrain.lake?.[i + dx] || terrain.lake?.[i + dy * W]))) continue;
+      const slope = Math.abs(terrain.elevation[i] - terrain.elevation[j]) * TERRAIN_SCALE;
       const biome = terrain.biome[j];
       const marsh = biome === Biome.MARSH || biome === Biome.FEN || biome === Biome.SALT_MARSH;
       const step = Math.hypot(dx, dy) * (1 + .035 * slope + .003 * slope ** 2
-        + (marsh ? 2.3 : 0) + (terrain.channel[j] ? 7 + Math.log2(terrain.flow[j] / 112) * 2 : 0)
+        + (marsh ? 2.3 : 0) + (terrain.channel[j] === 2 ? 7 + Math.log2(terrain.flow[j] / 112) * 2 : terrain.channel[j] ? 2.3 : 0)
         + (terrain.estuary[j] ? 8 : 0));
       const next = cost[i] + step;
       if (next >= cost[j] - .0001) continue;
@@ -86,12 +92,12 @@ function route(terrain, from, to, cost, previous) {
 export function makeRoadNetwork(terrain) {
   const towns = places.filter(place => !place.region && !place.viewpoint);
   const cells = towns.map(({x,y}) => {
-    const [u,v] = unproject(x,y);
+    const [u,v] = unprojectTerrain(x,y);
     let nearest = -1, best = Infinity;
     for(let dy=-4;dy<=4;dy++) for(let dx=-4;dx<=4;dx++) {
-      const a=Math.floor(u)+dx,b=Math.floor(v)+dy,j=terrain.index(a,b);
+      const a=Math.floor(u)+dx,b=Math.floor(v)+dy,j=terrain.sampleIndex(a,b);
       const distance=Math.hypot(a+.5-u,b+.5-v)+(terrain.channel[j] ? 8 : 0);
-      if(terrain.land[j] && distance<best) {nearest=j;best=distance;}
+      if(terrain.land[j] && !terrain.lake?.[j] && !terrain.pond?.[j] && distance<best) {nearest=j;best=distance;}
     }
     return nearest;
   });

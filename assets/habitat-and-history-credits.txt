@@ -1,0 +1,27 @@
+Habitat baseline
+ESA WorldCover 10 m 2021 v200 (CC BY 4.0), © ESA WorldCover project 2021.
+Produced with funding from the European Space Agency. Cropped, resampled,
+and interpreted with the atlas terrain. The tidal Bristol Avon and lower Severn
+centre lines were traced from this product. WorldCover records modern land cover.
+https://esa-worldcover.org/en/data-access
+https://doi.org/10.5281/zenodo.7254221
+
+Habitat placement references
+NatureScot, Caledonian pinewood and Scottish woodland habitats
+https://www.nature.scot/landscapes-and-habitats/habitat-types/woodland-habitats
+Historic wetland context, Great Fen
+https://www.greatfen.org.uk/about-great-fen/history
+
+1066 political reconstruction
+Open Domesday, places and territorial context from the 1086 survey of England
+https://opendomesday.org/
+English Heritage, Offa's Dyke and the English-Welsh borderland
+https://www.english-heritage.org.uk/visit/places/offas-dyke/history/
+Encyclopaedia Britannica, Gruffudd ap Llywelyn and the political context of Wales
+https://www.britannica.com/biography/Gruffudd-ap-Llywelyn
+Encyclopaedia Britannica, Scotland from the 11th century
+https://www.britannica.com/place/Scotland/Scotland-from-the-11th-century
+
+Realm lines are drawn for the game from historical regions and geographic
+features. The landscape is modern and the records are uneven. The dyke, river
+and watershed lines indicate corridors rather than surveyed 1066 borders.

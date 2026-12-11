@@ -34,11 +34,13 @@ function paintHedgerowShadows(context, field, terrain, waterways, season) {
       const t=(i+.24+hash(i,seed,422)*.52)/count;
       const inset=Math.min(shortSide*.26,.07+hash(i,seed,423)*.06);
       const x=mix(a[0],b[0],t)+dx*inset, y=mix(a[1],b[1],t)+dy*inset;
-      const index=terrain.index(...unproject(x,y).map(Math.floor));
+      const cell=unproject(x,y).map(Math.floor);
+      const index=terrain.index(...cell);
+      const biome=terrain.biomeAt(...cell);
       const banks=waterways.distance(x,y);
       const shrub=shortSide<1 || count<4 || hash(i,seed,424)<.87;
-      const species=shrub ? shrubSpecies(terrain.biome[index],banks,variety)
-        : treeSpecies(terrain,index,banks,.3,variety);
+      const species=shrub ? shrubSpecies(biome,banks,variety)
+        : treeSpecies(biome,terrain.elevation[index],banks,.3,variety);
       const size=scale*(shrub ? 6.7+variety*5.2 : 13+variety*7);
       const variant=Math.floor(clamp(.28+hash(i,seed,425)*.48+terrain.hillshade[index],0,.99)*17);
       plants.push({x,y,species,size,variant,shrub,season});
@@ -273,7 +275,8 @@ export function makePlacementObstacles(terrain, shoreline, waterways, roads, lan
           shoreline.sampleWorld(x,y,coast);
           if(coast.distance<.09) return "That area reaches coastal water.";
         }
-        if(terrain.streamDistance[index]<55 && waterways.distance(x,y)<2) return "That area crosses a river.";
+        if((terrain.pond?.[index] || terrain.lakeDistance?.[index]<25) && waterways.freshwaterDistance(x,y)<2) return "That area reaches standing water.";
+        if(terrain.streamDistance[index]<55 && waterways.channelDistance(x,y)<2) return "That area crosses a river.";
       }
     }
     return "";

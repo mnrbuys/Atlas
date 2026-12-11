@@ -113,7 +113,7 @@ export function makeLandUse(terrain, waterways, roads, settlements) {
   const clearings = [];
   const eligible = (x, y) => {
     const tile = terrain.tile(...unproject(x, y).map(Math.floor));
-    return tile?.land && !tile.tidal && !tile.river && tile.elevation < 205
+    return tile?.land && !tile.tidal && !tile.lake && !tile.river && tile.elevation < 205
       && tile.biome !== Biome.FEN && tile.biome !== Biome.SALT_MARSH && waterways.distance(x, y) > 4;
   };
   const open = (x, y) => eligible(x, y) && !settlements.contains(x, y, 5);
@@ -211,11 +211,11 @@ export function makeLandUse(terrain, waterways, roads, settlements) {
       return clearings.some(([cx, cy]) => ((x - cx) / 97) ** 2 + ((y - cy) / 47) ** 2 < 1)
         || fieldContains(x, y);
     },
-    paint(context, bounds, tier, season) {
+    paint(context, bounds, tier, season, showRoads = true) {
       for (const plot of plots) {
         if (intersects(plot.bounds, bounds)) paintRemnantField(context, plot, season);
       }
-      for (const track of tracks) {
+      if (showRoads) for (const track of tracks) {
         if (intersects(track.bounds, bounds)) paintFarmTrack(context, track.samples, tier);
       }
     },

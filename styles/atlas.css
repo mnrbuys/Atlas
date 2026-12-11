@@ -44,6 +44,9 @@ button:disabled{opacity:.38;cursor:default}
 .map-label.region small{display:block;font:700 12px/1.5 var(--serif);letter-spacing:.36em;margin-top:7px}
 .map-label.feature{font:italic 600 25px/1 var(--serif);letter-spacing:.045em;color:#514a30;text-shadow:0 0 7px #fae6ae,0 1px #e7d4a1}
 .map-label.water{color:#3d6460}
+.map-label.river-name{font:italic 600 16px/1 var(--serif);letter-spacing:.025em;color:#e1efdf;text-shadow:0 1px 3px #1e3e46,0 0 5px #1e3e46;pointer-events:none}
+.map-label.river-name::after{content:"";position:absolute;left:50%;top:var(--river-leader-top);bottom:var(--river-leader-bottom);width:1px;height:var(--river-leader-length);background:#e1efdf80}
+body[data-view="regional"] .map-label.river-name{font-size:14px;color:#dbede5}
 .map-label.town{pointer-events:auto;touch-action:none;background:none;border:0;padding:0;display:grid;justify-items:center;gap:4px;color:#4a3220;
   font:700 25px/.9 var(--serif);text-shadow:0 0 7px #f9e4b3,0 1px #f2daa1}
 .map-label.town[aria-pressed="true"]{font-size:32px;color:#55351e}
@@ -153,6 +156,7 @@ footer{position:fixed;z-index:2;inset:auto 0 0;min-height:var(--footer);display:
   .shortcuts .desktop-hint{display:none}.shortcuts .touch-hint{display:flex}
   footer{padding:0 12px}.shortcuts{gap:9px}.shortcuts span{gap:4px;font-size:9px}
   .map-label.region{font-size:22px}.map-label.feature{font-size:20px}.map-label.town[aria-pressed="true"]{font-size:26px}
+  .map-label.river-name,body[data-view="regional"] .map-label.river-name{font-size:13px}
 }
 @media(max-width:420px){
   .brand-mark{display:none}.brand-name{font-size:21px}.modes button{padding:0 5px}
@@ -253,6 +257,7 @@ body[data-view="regional"] .scale{color:#f1e6ce;text-shadow:0 1px 2px #263f49}
 .swatch.road-stone{background:#a7a695}
 .swatch.road-gravel{background:#9c8968}
 .swatch.road-mud{background:#796046}
+body[data-view="regional"] .legend li:has(.road-stone,.road-gravel,.road-mud){display:none}
 .road-links{margin:0 0 6px;padding:5px 7px;border:1px solid var(--hair);border-radius:3px;color:var(--gold)}
 .road-links summary{cursor:pointer;font-size:10px}
 .road-links ul{list-style:none;margin:5px 0 0;padding:0;color:var(--light)}
@@ -302,3 +307,27 @@ header{
 .settlement-banners .map-label.town{background:linear-gradient(115deg,#f1e5c3,#d5c099);border-color:#9c7f51}
 .settlement-banners .map-label.town .town-seal{border-radius:0;clip-path:polygon(0 0,100% 0,94% 68%,50% 100%,6% 68%);background:#763c32}
 .settlement-banners .map-label.town:nth-child(even) .town-seal{background:#465954}
+
+.legend .lake{background:#3b6a75}
+.legend .pinewood{background:#406653}
+.legend .wet-woodland{background:#4a7460}
+.legend .realm-line{height:3px;background:#000;border-color:#bcb5a3}
+
+#map>.realm-borders{position:absolute;inset:0;pointer-events:none;z-index:1}
+#realm-ribbon{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);isolation:isolate;
+  white-space:nowrap;pointer-events:none;color:#53341e;font:700 18px/1 var(--serif);letter-spacing:.045em;
+  filter:drop-shadow(0 2px 2px #0b100ac0)}
+#realm-ribbon span{display:block;min-width:104px;padding:4px 14px;text-align:center;
+  background:linear-gradient(#f2e6c8,#d7b985);border:1px solid #987344;box-shadow:inset 0 0 0 2px #f7e8be90}
+#realm-ribbon::before,#realm-ribbon::after{content:"";position:absolute;top:3px;bottom:-2px;width:17px;z-index:-1;
+  background:linear-gradient(#b09056,#87653a);clip-path:polygon(0 0,100% 0,100% 100%,0 100%,24% 50%)}
+#realm-ribbon::before{right:calc(100% - 4px)}
+#realm-ribbon::after{left:calc(100% - 4px);transform:scaleX(-1)}
+@media(max-width:940px){
+  body[data-view="countryside"] footer .desktop-hint{display:none}
+}
+@media(max-width:540px){
+  #realm-ribbon{font-size:15px}
+  #realm-ribbon span{min-width:76px;padding:4px 8px}
+  body[data-view="countryside"] footer .touch-hint{display:none}
+}

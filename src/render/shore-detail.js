@@ -43,8 +43,10 @@ export function paintShoreDetails(context, bounds, shoreline, tier, moving, inFi
       const x = (col + hash(col, row, 62)) * spacing;
       const y = (row + hash(col, row, 63)) * spacing;
       shoreline.sampleWorld(x, y, coast);
-      const {distance, kind, width, tide} = coast;
+      const {distance, rock, marsh, width, tide} = coast;
       if (distance < -1.35 || distance > 1.22) continue;
+      const material = hash(col, row, 67);
+      const kind = material < marsh ? Shore.MARSH : material < marsh + rock ? Shore.ROCK : Shore.SAND;
       const seed = col * 149 + row * 313;
       if (kind === Shore.MARSH && distance > -.18 && distance < width + .08
         && variation + hash(col, row, 64) * .44 > .76) {

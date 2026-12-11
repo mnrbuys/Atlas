@@ -1,21 +1,25 @@
-import { Biome, COASTAL_SHELF, MAP_HEIGHT, MAP_SCALE, MAP_WIDTH, WORLD_SEED } from "./config.js";
+import { Biome, COASTAL_SHELF, MAP_HEIGHT, MAP_WIDTH, TERRAIN_TILE_SPAN, TERRAIN_HEIGHT, TERRAIN_SCALE, TERRAIN_WIDTH, WORLD_SEED } from "./config.js";
 import { clamp, fade, mix } from "./math.js";
-import { BRITAIN_COAST, geoToTile } from "./world/britain.js";
+import { BRITAIN_COAST, geoToTerrain } from "./world/britain.js";
 import { makeChannelCurves, routeWater } from "./world/drainage.js";
+import { chalk, districts, fens, influence, makeBiomeClassifier } from "./world/biomes.js";
+import { buildRiverGuides } from "./world/river-guides.js";
+import { restoreThamesEstuary } from "./world/thames-estuary.js";
+import { restoreSevernEstuary } from "./world/severn-estuary.js";
 import { hasElevation } from "./world/elevation.js";
 import { addFineRelief } from "./world/fine-relief.js";
 import { makeHillshade } from "./world/hillshade.js";
 import { makeSimplex } from "./world/simplex.js";
 
-const CELL_COUNT = MAP_WIDTH * MAP_HEIGHT;
-const FAR = 16000 * MAP_SCALE;
+const CELL_COUNT = TERRAIN_WIDTH * TERRAIN_HEIGHT;
+const FAR = 16000 * TERRAIN_SCALE;
 
 function outlineMask() {
   const land = new Uint8Array(CELL_COUNT);
   for (const ring of BRITAIN_COAST) {
     const ys = ring.map(([, y]) => y);
     const top = Math.max(0, Math.floor(Math.min(...ys)));
-    const bottom = Math.min(MAP_HEIGHT, Math.ceil(Math.max(...ys)));
+    const bottom = Math.min(TERRAIN_HEIGHT, Math.ceil(Math.max(...ys)));
     for (let v = top; v < bottom; v++) {
       const y = v + .5;
       const intersections = [];
@@ -28,8 +32,8 @@ function outlineMask() {
       intersections.sort((a, b) => a - b);
       for (let i = 0; i + 1 < intersections.length; i += 2) {
         const start = Math.max(0, Math.ceil(intersections[i] - .5));
-        const end = Math.min(MAP_WIDTH, Math.ceil(intersections[i + 1] - .5));
-        land.fill(1, v * MAP_WIDTH + start, v * MAP_WIDTH + end);
+        const end = Math.min(TERRAIN_WIDTH, Math.ceil(intersections[i + 1] - .5));
+        land.fill(1, v * TERRAIN_WIDTH + start, v * TERRAIN_WIDTH + end);
       }
     }
   }
@@ -38,9 +42,9 @@ function outlineMask() {
 
 // Distances in tenths of a tile. The two passes approximate Euclidean distance with 8 neighbours.
 function distanceTo(mask, value) {
-  const distance = Uint16Array.from(mask, cell => cell === value ? 0 : FAR);
-  const w = MAP_WIDTH;
-  for (let v = 0; v < MAP_HEIGHT; v++) {
+  const distance = Uint16Array.from(mask, cell => Boolean(cell) === Boolean(value) ? 0 : FAR);
+  const w = TERRAIN_WIDTH;
+  for (let v = 0; v < TERRAIN_HEIGHT; v++) {
     for (let u = 0; u < w; u++) {
       const i = v * w + u;
       if (!distance[i]) continue;
@@ -52,12 +56,12 @@ function distanceTo(mask, value) {
       }
     }
   }
-  for (let v = MAP_HEIGHT - 1; v >= 0; v--) {
+  for (let v = TERRAIN_HEIGHT - 1; v >= 0; v--) {
     for (let u = w - 1; u >= 0; u--) {
       const i = v * w + u;
       if (!distance[i]) continue;
       if (u < w - 1) distance[i] = Math.min(distance[i], distance[i + 1] + 10);
-      if (v < MAP_HEIGHT - 1) {
+      if (v < TERRAIN_HEIGHT - 1) {
         distance[i] = Math.min(distance[i], distance[i + w] + 10);
         if (u > 0) distance[i] = Math.min(distance[i], distance[i + w - 1] + 14);
         if (u < w - 1) distance[i] = Math.min(distance[i], distance[i + w + 1] + 14);
@@ -72,31 +76,17 @@ function coastWithFalloff(noise) {
   const inland = distanceTo(outline, 0);
   const offshore = distanceTo(outline, 1);
   const land = new Uint8Array(CELL_COUNT);
-  for (let v = 0; v < MAP_HEIGHT; v++) {
-    for (let u = 0; u < MAP_WIDTH; u++) {
-      const i = v * MAP_WIDTH + u;
-      const edgeDistance = Math.min(u, v, MAP_WIDTH - 1 - u, MAP_HEIGHT - 1 - v);
-      const mask = (inland[i] - offshore[i]) / (10 * MAP_SCALE)
-        + 1.52 * noise(u / (9 * MAP_SCALE), v / (9 * MAP_SCALE));
-      const edgeFalloff = Math.max(0, 14 - edgeDistance / MAP_SCALE) * 1.25;
-      land[i] = edgeDistance > 3 * MAP_SCALE && mask > edgeFalloff ? 1 : 0;
+  for (let v = 0; v < TERRAIN_HEIGHT; v++) {
+    for (let u = 0; u < TERRAIN_WIDTH; u++) {
+      const i = v * TERRAIN_WIDTH + u;
+      const edgeDistance = Math.min(u, v, TERRAIN_WIDTH - 1 - u, TERRAIN_HEIGHT - 1 - v);
+      const mask = (inland[i] - offshore[i]) / (10 * TERRAIN_SCALE)
+        + 1.52 * noise(u / (9 * TERRAIN_SCALE), v / (9 * TERRAIN_SCALE));
+      const edgeFalloff = Math.max(0, 14 - edgeDistance / TERRAIN_SCALE) * 1.25;
+      land[i] = edgeDistance > 3 * TERRAIN_SCALE && mask > edgeFalloff ? 1 : 0;
     }
   }
   return land;
-}
-
-function districts(records) {
-  return records.map(([lon, lat, width, height, strength = 1]) =>
-    [...geoToTile(lon, lat), width * MAP_SCALE, height * MAP_SCALE, strength]);
-}
-
-function influence(u, v, zones) {
-  let result = 0;
-  for (const [x, y, width, height, strength] of zones) {
-    const radius = ((u - x) / width) ** 2 + ((v - y) / height) ** 2;
-    if (radius < 9) result = Math.max(result, strength * Math.exp(-radius));
-  }
-  return result;
 }
 
 const uplands = districts([
@@ -114,48 +104,28 @@ const uplands = districts([
   [-3.68, 51.12, 38, 24, 272],  // Exmoor
 ]);
 
-const chalk = districts([
-  [-1.83, 51.15, 44, 28], [-0.51, 50.94, 64, 15], [0.45, 51.28, 44, 15],
-  [-0.69, 51.77, 28, 32], [-0.37, 53.86, 24, 48],
-]);
-
-const limestone = districts([
-  [-2.31, 54.21, 30, 36], [-1.77, 53.24, 25, 34], [-2.70, 51.30, 29, 15],
-  [-2.00, 51.85, 24, 32], [-4.98, 58.12, 14, 25],
-]);
-
-const fens = districts([
-  [0.22, 52.56, 42, 39], [-0.67, 53.61, 31, 23], [-2.92, 51.13, 29, 22],
-  [-3.53, 54.88, 23, 18],
-]);
-
 const easternPlains = districts([
   [0.56, 52.58, 85, 110], [-0.54, 53.55, 66, 70], [-0.20, 51.34, 60, 41],
-]);
-
-const royalWoodland = districts([
-  [-1.60, 50.87, 16, 22], [-2.56, 51.79, 15, 20], [-1.07, 53.22, 17, 20],
-  [-1.25, 51.78, 16, 15], [-0.04, 51.66, 12, 12],
 ]);
 
 function initialTerrain(land, coast, noise, heights) {
   const elevation = new Float32Array(CELL_COUNT);
   const moisture = new Float32Array(CELL_COUNT);
-  for (let v = 0; v < MAP_HEIGHT; v++) {
-    const north = 1 - v / MAP_HEIGHT;
-    for (let u = 0; u < MAP_WIDTH; u++) {
-      const index = v * MAP_WIDTH + u;
+  for (let v = 0; v < TERRAIN_HEIGHT; v++) {
+    const north = 1 - v / TERRAIN_HEIGHT;
+    for (let u = 0; u < TERRAIN_WIDTH; u++) {
+      const index = v * TERRAIN_WIDTH + u;
       if (!land[index]) continue;
-      const x = u / MAP_SCALE;
-      const y = v / MAP_SCALE;
+      const x = u / TERRAIN_SCALE;
+      const y = v / TERRAIN_SCALE;
       const east = influence(u, v, easternPlains);
       const hill = influence(u, v, uplands);
-      const west = clamp(1 - (u - .19 * (MAP_HEIGHT / 2 - v)) / MAP_WIDTH, 0, 1);
+      const west = clamp(1 - (u - .19 * (TERRAIN_HEIGHT / 2 - v)) / TERRAIN_WIDTH, 0, 1);
       const fen = influence(u, v, fens);
       if (hasElevation(heights, index)) {
         elevation[index] = Math.max(1, heights[index]);
       } else {
-        const shore = coast[index] / (10 * MAP_SCALE);
+        const shore = coast[index] / (10 * TERRAIN_SCALE);
         const broad = noise(x / 112 + 9, y / 112 - 5);
         const folds = noise(x / 47 - 3, y / 53 + 12);
         const detail = noise(x / 15, y / 16);
@@ -186,10 +156,10 @@ const valleyProfiles = [
     [-3.43, 56.40, 8], [-3.20, 56.38, 2], [-2.98, 56.44, 0]], // Tay
   [[-4.27, 57.00, 290], [-4.06, 57.08, 222], [-3.97, 57.18, 113], [-3.67, 57.25, 68],
     [-3.50, 57.43, 31], [-3.20, 57.56, 9], [-3.09, 57.67, 0]], // Spey
-].map(profile => profile.map(([lon, lat, height]) => [...geoToTile(lon, lat), height]));
+].map(profile => profile.map(([lon, lat, height]) => [...geoToTerrain(lon, lat), height]));
 
 function carveValleys(elevation, land, heights) {
-  const radius = 5 * MAP_SCALE;
+  const radius = 5 * TERRAIN_SCALE;
   for (const points of valleyProfiles) {
     for (let i = 1; i < points.length; i++) {
       const [ax, ay, startHeight] = points[i - 1];
@@ -198,17 +168,17 @@ function carveValleys(elevation, land, heights) {
       const dy = by - ay;
       const length = dx * dx + dy * dy;
       const minU = Math.max(1, Math.floor(Math.min(ax, bx) - radius));
-      const maxU = Math.min(MAP_WIDTH - 2, Math.ceil(Math.max(ax, bx) + radius));
+      const maxU = Math.min(TERRAIN_WIDTH - 2, Math.ceil(Math.max(ax, bx) + radius));
       const minV = Math.max(1, Math.floor(Math.min(ay, by) - radius));
-      const maxV = Math.min(MAP_HEIGHT - 2, Math.ceil(Math.max(ay, by) + radius));
+      const maxV = Math.min(TERRAIN_HEIGHT - 2, Math.ceil(Math.max(ay, by) + radius));
       for (let v = minV; v <= maxV; v++) {
         for (let u = minU; u <= maxU; u++) {
-          const index = v * MAP_WIDTH + u;
+          const index = v * TERRAIN_WIDTH + u;
           if (!land[index] || hasElevation(heights, index)) continue;
           const t = clamp(((u + .5 - ax) * dx + (v + .5 - ay) * dy) / length, 0, 1);
           const distance = Math.hypot(u + .5 - ax - dx * t, v + .5 - ay - dy * t);
           if (distance > radius) continue;
-          const bed = Math.max(1, mix(startHeight, endHeight, t)) + (distance / MAP_SCALE) ** 2 * 1.15;
+          const bed = Math.max(1, mix(startHeight, endHeight, t)) + (distance / TERRAIN_SCALE) ** 2 * 1.15;
           const blend = (1 - distance / radius) ** 2;
           elevation[index] = mix(elevation[index], Math.min(elevation[index], bed), blend);
         }
@@ -221,12 +191,12 @@ function addLandRelief(terrain, stream, tide, noise, heights) {
   const { land, coast, elevation } = terrain;
   for (let index = 0; index < CELL_COUNT; index++) {
     if (!land[index] || terrain.estuary[index] || hasElevation(heights, index)) continue;
-    const inland = Math.min(coast[index] / (120 * MAP_SCALE), tide[index] / (90 * MAP_SCALE));
-    const awayFromWater = fade(clamp((stream[index] / (10 * MAP_SCALE) - 1) / 7, 0, 1))
+    const inland = Math.min(coast[index] / (120 * TERRAIN_SCALE), tide[index] / (90 * TERRAIN_SCALE));
+    const awayFromWater = fade(clamp((stream[index] / (10 * TERRAIN_SCALE) - 1) / 7, 0, 1))
       * fade(clamp(inland, 0, 1));
     if (!awayFromWater) continue;
-    const u = index % MAP_WIDTH, v = Math.floor(index / MAP_WIDTH);
-    const x = u / MAP_SCALE, y = v / MAP_SCALE;
+    const u = index % TERRAIN_WIDTH, v = Math.floor(index / TERRAIN_WIDTH);
+    const x = u / TERRAIN_SCALE, y = v / TERRAIN_SCALE;
     const fen = influence(u, v, fens);
     const plain = Math.max(fen, influence(u, v, easternPlains));
     const height = elevation[index];
@@ -241,97 +211,107 @@ function addLandRelief(terrain, stream, tide, noise, heights) {
   }
 }
 
-function classify(u, v, height, wet, slope, shore, stream, tidal, noise) {
-  const x = u / MAP_SCALE;
-  const y = v / MAP_SCALE;
-  const patch = noise(x / 23 + 11, y / 30 - 9);
-  if (height < 32 && slope < 4.5 && wet > .51 && (tidal || (shore <= 2.3 && influence(u, v, fens) > .18))) return Biome.SALT_MARSH;
-  if (height < 54 && slope < 6 && wet > .59 && (stream < 8 || influence(u, v, fens) > .39)) {
-    return influence(u, v, fens) > .4 || stream < 2.5 ? Biome.FEN : Biome.MARSH;
-  }
-  if (height > 240 && height < 690 && influence(u, v, limestone) > .43 && slope > 4
-    && wet < .79 && patch > -.12) return Biome.LIMESTONE_PAVEMENT;
-  if (height > 575 && slope > 10.5 + patch * 4) return Biome.CRAG;
-  if (height > 680 + patch * 65) return Biome.MOUNTAIN;
-  if (height > 295 + patch * 55 && wet > .62) {
-    return wet > .70 && slope < 8 ? Biome.BLANKET_BOG : Biome.HEATHER_MOOR;
-  }
-  if (height > 48 && height < 275 && influence(u, v, chalk) > .32 && wet < .58) return Biome.CHALK_DOWNS;
-  if (height > 100 && height < 365 && wet < .56 && patch > .12) return Biome.GORSE_HEATH;
-  const sheltered = Math.max(0, 1 - stream / 31) * .12;
-  const canopy = noise(x / 18, y / 22 + 5) * .64 + patch * .16 + wet * .38 + sheltered;
-  const royal = influence(u, v, royalWoodland);
-  if (royal > .37 && canopy + royal * .45 > .40 && height < 280) return Biome.ROYAL_FOREST;
-  if (height < 410 && shore > 2 && canopy > .40) {
-    return v > MAP_HEIGHT * .59 && (wet < .59 || influence(u, v, chalk) > .16)
-      ? Biome.BEECH_WOODLAND : Biome.OAK_WOODLAND;
-  }
-  if (height < 260 && wet > .42 && wet < .73 && (stream < 16 || slope < 3.4) && patch > -.045) {
-    return Biome.HAY_MEADOW;
-  }
-  return Biome.GRASSLAND;
-}
-
 export class TerrainGen {
-  constructor(seed = WORLD_SEED, heights = null) {
+  #classifyBiome;
+  #worldBiomes = new Uint8Array(MAP_WIDTH * MAP_HEIGHT);
+  constructor(seed = WORLD_SEED, heights = null, cover = null) {
     const noise = makeSimplex(seed);
     this.land = coastWithFalloff(noise);
+    const tides = [restoreThamesEstuary(this.land, heights, cover), restoreSevernEstuary(this.land, heights, cover)];
     this.coast = distanceTo(this.land, 0);
     this.seaDepth = distanceTo(this.land, 1);
     const { elevation, moisture } = initialTerrain(this.land, this.coast, noise, heights);
     carveValleys(elevation, this.land, heights);
-    const drainage = routeWater(this.land, elevation, moisture, this.coast);
+    const guides = buildRiverGuides(this.land);
+    const drainage = routeWater(this.land, elevation, moisture, this.coast, cover, tides, guides);
+    this.riverGuides = guides.courses;
     this.elevation = elevation;
     this.moisture = moisture;
     this.downstream = drainage.downstream;
     this.flow = drainage.flow;
     this.channel = drainage.channel;
     this.estuary = drainage.estuary;
-    this.channelCurve = makeChannelCurves(this.channel, this.downstream, this.flow, this.land);
+    this.lake = drainage.lake;
+    this.pond = drainage.pond;
+    const wetEdge = distanceTo(this.lake, 1);
+    const dryEdge = distanceTo(this.lake, 0);
+    this.lakeDistance = Int16Array.from(wetEdge, (value, i) => this.lake[i] ? 5 - dryEdge[i] : Math.min(value - 5, 32767));
+    const curve = makeChannelCurves(this.channel, this.downstream, this.flow, this.land, this.lake, this.pond, this.riverGuides);
+    this.channelCurve = index => curve(index).map(([u, v]) => [u * TERRAIN_TILE_SPAN, v * TERRAIN_TILE_SPAN]);
     this.biome = new Uint8Array(CELL_COUNT);
 
     const stream = this.streamDistance = distanceTo(this.channel, 1);
     const tide = distanceTo(this.estuary, 1);
     addLandRelief(this, stream, tide, noise, heights);
-    addFineRelief(this, MAP_WIDTH, MAP_HEIGHT, stream, tide, seed, heights);
+    addFineRelief(this, TERRAIN_WIDTH, TERRAIN_HEIGHT, stream, tide, seed, heights);
     for (let index = 0; index < CELL_COUNT; index++) {
-      if (this.channel[index] && !hasElevation(heights, index)) this.elevation[index] = Math.max(1,
+      if (this.channel[index] === 2 && !hasElevation(heights, index)) this.elevation[index] = Math.max(1,
         this.elevation[index] - Math.min(16, 2 + Math.log2(this.flow[index]) * .9));
     }
+    this.#classifyBiome = makeBiomeClassifier(this, tide, cover, noise);
     for (let index = 0; index < CELL_COUNT; index++) {
       if (!this.land[index]) {
         this.biome[index] = this.estuary[index] ? Biome.ESTUARY
           : this.seaDepth[index] <= COASTAL_SHELF ? Biome.SEA : Biome.DEEP_OCEAN;
-        continue;
+      } else if (this.lake[index] || this.estuary[index]) {
+        this.biome[index] = this.lake[index] ? Biome.FRESHWATER : Biome.ESTUARY;
+      } else {
+        this.biome[index] = this.#classifyBiome(index, index % TERRAIN_WIDTH, Math.floor(index / TERRAIN_WIDTH));
       }
-      const u = index % MAP_WIDTH;
-      const v = Math.floor(index / MAP_WIDTH);
-      const gx = (elevation[index + 1] - elevation[index - 1]) * .5;
-      const gy = (elevation[index + MAP_WIDTH] - elevation[index - MAP_WIDTH]) * .5;
-      this.biome[index] = this.estuary[index] ? Biome.ESTUARY
-        : classify(u, v, elevation[index], moisture[index], Math.hypot(gx, gy) * MAP_SCALE,
-          this.coast[index] / (10 * MAP_SCALE), stream[index] / (10 * MAP_SCALE),
-          tide[index] < 75 * MAP_SCALE, noise);
     }
     this.hillshade = makeHillshade(this);
   }
 
   index(u, v) {
+    if (!Number.isInteger(u) || !Number.isInteger(v) || u < 0 || v < 0 || u >= MAP_WIDTH || v >= MAP_HEIGHT) return -1;
+    return this.sampleIndex(Math.floor(u / TERRAIN_TILE_SPAN), Math.floor(v / TERRAIN_TILE_SPAN));
+  }
+
+  sampleIndex(u, v) {
     return Number.isInteger(u) && Number.isInteger(v)
-      && u >= 0 && v >= 0 && u < MAP_WIDTH && v < MAP_HEIGHT ? v * MAP_WIDTH + u : -1;
+      && u >= 0 && v >= 0 && u < TERRAIN_WIDTH && v < TERRAIN_HEIGHT ? v * TERRAIN_WIDTH + u : -1;
+  }
+
+  biomeAt(u, v) {
+    const index = this.index(u, v);
+    if (index < 0) return Biome.DEEP_OCEAN;
+    if (!this.land[index] || this.lake[index] || this.estuary[index]) return this.biome[index];
+    const cell = v * MAP_WIDTH + u;
+    if (!this.#worldBiomes[cell]) {
+      const x = (u + .5) / TERRAIN_TILE_SPAN - .5;
+      const y = (v + .5) / TERRAIN_TILE_SPAN - .5;
+      this.#worldBiomes[cell] = this.#classifyBiome(index, x, y) + 1;
+    }
+    return this.#worldBiomes[cell] - 1;
   }
 
   tile(u, v) {
     const index = this.index(u, v);
     if (index === -1) return null;
+    const sampleU = (u + .5) / TERRAIN_TILE_SPAN - .5;
+    const sampleV = (v + .5) / TERRAIN_TILE_SPAN - .5;
+    const x = clamp(Math.floor(sampleU), 0, TERRAIN_WIDTH - 2);
+    const y = clamp(Math.floor(sampleV), 0, TERRAIN_HEIGHT - 2);
+    const a = clamp(sampleU - x, 0, 1), b = clamp(sampleV - y, 0, 1);
+    const interpolateLand = field => {
+      // Near the coast, interpolating through a sea sample would create an
+      // artificial dip in an otherwise dry tile.
+      const at = (x, y) => {
+        const i = this.sampleIndex(x, y);
+        return this.land[i] ? field[i] : field[index];
+      };
+      return mix(mix(at(x, y), at(x + 1, y), a),
+        mix(at(x, y + 1), at(x + 1, y + 1), a), b);
+    };
     return {
-      biome: this.biome[index],
+      biome: this.biomeAt(u, v),
       land: Boolean(this.land[index]),
-      elevation: this.elevation[index],
-      moisture: this.moisture[index],
-      coastalProximity: this.coast[index] * .1,
+      elevation: this.land[index] ? interpolateLand(this.elevation) : this.elevation[index],
+      moisture: this.land[index] ? interpolateLand(this.moisture) : this.moisture[index],
+      coastalProximity: this.coast[index] * .1 * TERRAIN_TILE_SPAN,
       river: Boolean(this.channel[index]),
       tidal: Boolean(this.estuary[index]),
+      lake: Boolean(this.lake[index]),
       downstream: this.downstream[index],
       flow: this.flow[index],
     };

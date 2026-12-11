@@ -127,6 +127,15 @@ export class RoadManager extends EventTarget {
       const a=unproject(...p),b=unproject(...q);
       return Math.min(Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1]))>1e-7;
     })) return blocked("Keep grid-road bridges and their approaches on one axis.");
+    if (bridges.some(({start, end}) => {
+      const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
+      const steps = Math.max(2, Math.ceil(length / 7));
+      for (let i = 1; i < steps; i++) {
+        const t = i / steps;
+        if (waterways.freshwaterDistance?.(start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t) < 0) return true;
+      }
+      return false;
+    })) return blocked("Route around standing water.");
     if (bridges.some(({ramps})=>ramps.some(({run})=>run<4))) return blocked("Leave room for bridge ramps on both banks.");
     for (const {p,q,ramp} of segments) {
       const x=(p[0]+q[0])/2,y=(p[1]+q[1])/2;

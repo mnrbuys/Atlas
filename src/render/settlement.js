@@ -217,7 +217,7 @@ export function makeSettlements(terrain, waterways, roads) {
       for (let row = top; row <= bottom + 3 && clear; row += 5) {
         for (let col = x - size; col <= x + size + 3; col += 5) {
           const tile = terrain.tile(...unproject(col, row).map(Math.floor));
-          if (!tile?.land || tile.tidal || tile.biome === Biome.SALT_MARSH
+          if (!tile?.land || tile.tidal || tile.lake || tile.biome === Biome.SALT_MARSH
             || contains(col, row, 3) || roads.distance(col, row, 8) < 8
             || waterways.distance(col, row) < 3.5) {
             clear = false;

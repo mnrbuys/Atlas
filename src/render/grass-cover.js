@@ -10,20 +10,29 @@ const BASE_COLORS = {
   woodland: [[37, 52, 31], [72, 92, 49], [114, 125, 72]],
   sedge: [[48, 69, 45], [83, 111, 59], [139, 153, 88]],
   heath: [[61, 62, 43], [106, 105, 65], [153, 144, 95]],
+  moor: [[53, 49, 47], [93, 83, 64], [132, 119, 82]],
+  bog: [[46, 58, 43], [82, 99, 59], [126, 130, 71]],
+  pine: [[44, 51, 35], [82, 82, 51], [125, 114, 70]],
+  montane: [[63, 62, 44], [107, 104, 72], [145, 138, 92]],
 };
 
 const MATERIALS = {
   [Biome.HAY_MEADOW]: "meadow",
-  [Biome.CHALK_DOWNS]: "meadow",
+  [Biome.CHALK_DOWNS]: "dry",
+  [Biome.MONTANE_GRASS]: "montane",
   [Biome.GRASSLAND]: "grass",
   [Biome.OAK_WOODLAND]: "woodland",
   [Biome.BEECH_WOODLAND]: "woodland",
   [Biome.ROYAL_FOREST]: "woodland",
+  [Biome.WET_WOODLAND]: "sedge",
+  [Biome.UPLAND_BIRCH]: "heath",
+  [Biome.PINEWOOD]: "pine",
+  [Biome.SALT_MARSH]: "sedge",
   [Biome.FEN]: "sedge",
   [Biome.MARSH]: "sedge",
   [Biome.GORSE_HEATH]: "heath",
-  [Biome.HEATHER_MOOR]: "heath",
-  [Biome.BLANKET_BOG]: "heath",
+  [Biome.HEATHER_MOOR]: "moor",
+  [Biome.BLANKET_BOG]: "bog",
 };
 
 function grassBrush(type, grade, variety) {
@@ -34,6 +43,7 @@ function grassBrush(type, grade, variety) {
   const tone = (grade - 3) * 7;
   const [dark, mid, light] = BASE_COLORS[type].map(color =>
     "rgb(" + color.map(value => clamp(value + tone, 0, 255)).join(" ") + ")");
+  const lengths = {sedge: 6.4, heath: 3.8, moor: 3.3, bog: 2.15, pine: 2.6, montane: 2.9, dry: 3.4};
   const tuftCount = type === "meadow" || type === "lush" ? 32 : 25;
   const seed = grade * 59 + variety * 917;
   const xCenter = 35;
@@ -52,7 +62,7 @@ function grassBrush(type, grade, variety) {
     for (let blade = 0; blade < 11; blade++) {
       const h = hash(tuft * 13 + blade, seed, 50);
       const spread = hash(tuft * 13 + blade, seed, 51) - .5;
-      const len = .9 + h ** 1.45 * (type === "sedge" ? 6.4 : 4.3);
+      const len = .9 + h ** 1.45 * (lengths[type] ?? 4.3);
       const base = x + spread * 9.3;
       const ground = y + hash(tuft * 13 + blade, seed, 52) * 4.6;
       const lean = (.18 + spread * .85) * len;
@@ -84,28 +94,32 @@ export function makeGrassPainter(terrain, shoreline, waterways, roads, landUse, 
         if (inField?.(x, y)) continue;
         const [u, v] = unproject(x, y);
         const index = terrain.index(Math.floor(u), Math.floor(v));
-        if (!terrain.land[index] || terrain.estuary[index]) continue;
-        const biome = terrain.biome[index];
+        if (!terrain.land[index] || terrain.estuary[index] || terrain.lake[index]) continue;
+        const biome = terrain.biomeAt(Math.floor(u), Math.floor(v));
         let type = MATERIALS[biome];
         if (season === "summer" && biome === Biome.CHALK_DOWNS) type = "dry";
         else if (season === "summer" && (type === "meadow" || type === "grass")) type = "lush";
         if (!type) continue;
         if (terrain.coast[index] < 22) {
           shoreline.sampleWorld(x, y, coast);
-          if (coast.distance < coast.width + .06) continue;
+          const fringe = clamp((coast.distance - coast.width + .11) / .44, 0, 1);
+          if (hash(i, j, 210) >= fringe) continue;
         }
         const patch = perlin(x / 37, y / 31, 286);
-        if (seed < .26 - patch * .35) continue;
+        const sparse = type === "pine" || type === "montane" ? .22 : 0;
+        if (seed < .26 + sparse - patch * .35) continue;
+        const width = 10.5 + hash(i, j, 207) * 5.9;
+        const distance = waterways.distance(x, y);
+        const fringe = clamp((distance - width * .51) / 6, 0, 1);
+        if (hash(i, j, 209) >= fringe) continue;
         const shade = terrain.hillshade[index];
         const grade = Math.round(clamp(3 + shade * 4.15 + patch * 1.5, 0, 6));
         const variety = Math.floor(hash(i, j, 206) * 3);
         const key = type + grade + variety;
         if (!brushes.has(key)) brushes.set(key, grassBrush(type, grade, variety));
-        const width = 10.5 + hash(i, j, 207) * 5.9;
         const height = width * (.51 + hash(i, j, 208) * .13);
         context.drawImage(brushes.get(key), x - width * .5, y - height * .64, width, height);
-        if (seed > .84 && waterways.distance(x,y) > 5
-          && roads.distance(x,y,8) > 7 && !landUse.trackNear(x,y,7)
+        if (seed > .84 && roads.distance(x,y,8) > 7 && !landUse.trackNear(x,y,7)
           && !landUse.fieldContains(x,y) && !settlements.contains(x,y,7)) {
           moving.push({x, y, seed, size: width * .49, kind: "grass"});
         }

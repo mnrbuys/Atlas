@@ -1,9 +1,8 @@
-import { Biome, MAP_HEIGHT, MAP_WIDTH } from "../config.js";
+import { Biome, WOODLAND_BIOMES, TERRAIN_HEIGHT, TERRAIN_WIDTH } from "../config.js";
 import { clamp, fade, hash, mix, perlin } from "../math.js";
 import { unproject } from "../world/grid.js";
 
 const MEADOW = new Set([Biome.GRASSLAND, Biome.HAY_MEADOW]);
-const WOOD = new Set([Biome.OAK_WOODLAND, Biome.BEECH_WOODLAND, Biome.ROYAL_FOREST]);
 const SNOW = [229, 237, 241];
 const SUMMER_GREEN = [94, 121, 77];
 const GOLD = [166, 151, 87];
@@ -42,7 +41,7 @@ export function tintSeasonalLand(color, at, season, biome, shade, coverage = 1) 
   } else if (season === "summer") {
     if (biome === Biome.CHALK_DOWNS) { palette = GOLD; strength = .75; }
     else if (MEADOW.has(biome)) { palette = SUMMER_GREEN; strength = .56; }
-  } else if (season === "autumn" && WOOD.has(biome)) {
+  } else if (season === "autumn" && WOODLAND_BIOMES.has(biome)) {
     palette = RUSSET;
     strength = .42;
   } else if (season === "dormant") {
@@ -68,7 +67,7 @@ export function paintSpringFlowers(context, bounds, terrain, waterways, tier, in
       if (inField?.(x, y) || seed < .63 - perlin(x / 44, y / 27, 524) * .49) continue;
       const [u, v] = unproject(x, y);
       const index = terrain.index(Math.floor(u), Math.floor(v));
-      if (!MEADOW.has(terrain.biome[index]) || terrain.estuary[index] || waterways.distance(x, y) < 2) continue;
+      if (!MEADOW.has(terrain.biomeAt(Math.floor(u), Math.floor(v))) || terrain.estuary[index] || waterways.distance(x, y) < 2) continue;
       const size = (tier === 0 ? .84 : .46) + seed * .61;
       context.fillStyle = "#52603a96";
       context.fillRect(x, y, .32, .91);
@@ -84,18 +83,18 @@ export function paintSpringFlowers(context, bounds, terrain, waterways, tier, in
 
 export function makeSeasonalAtlas(terrain, style) {
   const canvas = document.createElement("canvas");
-  canvas.width = Math.ceil(MAP_WIDTH / 2);
-  canvas.height = Math.ceil(MAP_HEIGHT / 2);
+  canvas.width = Math.ceil(TERRAIN_WIDTH / 2);
+  canvas.height = Math.ceil(TERRAIN_HEIGHT / 2);
   const context = canvas.getContext("2d");
   const image = context.createImageData(canvas.width, canvas.height);
   const colors = {winter: SNOW, summer: SUMMER_GREEN, autumn: RUSSET, dormant: DORMANT, spring: [146, 169, 96]};
   for (let y = 0; y < canvas.height; y++) {
     for (let x = 0; x < canvas.width; x++) {
-      const i = y * 2 * MAP_WIDTH + x * 2;
-      const ids = [i,i+1,i+MAP_WIDTH,i+MAP_WIDTH+1];
-      if (!ids.every(index => terrain.land[index] && !terrain.estuary[index] && terrain.streamDistance[index] > 25)) continue;
+      const i = y * 2 * TERRAIN_WIDTH + x * 2;
+      const ids = [i,i+1,i+TERRAIN_WIDTH,i+TERRAIN_WIDTH+1];
+      if (!ids.every(index => terrain.land[index] && !terrain.estuary[index] && !terrain.lake[index] && terrain.streamDistance[index] > 25)) continue;
       const biome = terrain.biome[i];
-      if (style === "autumn" && !WOOD.has(biome)) continue;
+      if (style === "autumn" && !WOODLAND_BIOMES.has(biome)) continue;
       if ((style === "spring" || style === "summer") && !MEADOW.has(biome) && biome !== Biome.CHALK_DOWNS) continue;
       const color = style === "summer" && biome === Biome.CHALK_DOWNS ? GOLD : colors[style];
       const offset = (y * canvas.width + x) * 4;

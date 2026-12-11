@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#1b2119">
 <title>Marches Atlas — Great Britain</title>
-<script defer src="https://cdn.jsdelivr.net/npm/pixi.js@8.23.0/dist/pixi.min.js" crossorigin="anonymous" integrity="sha384-IGfYrdVH+mWT/lAfomOiw9gRIY0pOGCN3enQE3TBB6FWluTVVh4hlXDzNotZYUcv"></script>
+<link rel="modulepreload" href="./vendor/pixi.min.mjs">
 <link rel="stylesheet" href="./styles/atlas.css">
 <link rel="stylesheet" href="./styles.css">
 <script type="module" src="./src/main.js"></script>
@@ -75,10 +75,14 @@
     <li><span class="swatch wetland"></span>Marsh &amp; fen</li>
     <li><span class="swatch meadow"></span>Meadow</li>
     <li><span class="swatch forest"></span>Woodland</li>
+    <li><span class="swatch wet-woodland"></span>Wet woodland</li>
     <li><span class="swatch heath"></span>Chalk &amp; heath</li>
     <li><span class="swatch moor"></span>Moor &amp; bog</li>
     <li><span class="swatch mountain"></span>Crags &amp; peaks</li>
-    <li><span class="swatch river"></span>River</li>
+    <li><span class="swatch river"></span>River &amp; stream</li>
+    <li><span class="swatch lake"></span>Lake &amp; pond</li>
+    <li><span class="swatch pinewood"></span>Pine &amp; birch woods</li>
+    <li><span class="swatch realm-line"></span>Realm boundary</li>
     <li><span class="swatch sand"></span>Sand</li>
     <li><span class="swatch shore-rock"></span>Rocky shore</li>
     <li><span class="swatch road-stone"></span>Stone road</li>
@@ -222,6 +226,7 @@
     <span class="desktop-hint"><canvas class="icon" data-icon="keyboard" aria-hidden="true"></canvas>WASD to move</span>
     <span class="touch-hint"><canvas class="icon" data-icon="target" aria-hidden="true"></canvas>Pinch to zoom</span>
   </div>
+  <div id="realm-ribbon" hidden><span id="realm-ribbon-name"></span></div>
   <div class="projection"><b aria-hidden="true">◆</b><span id="current-view">Regional atlas</span></div>
 </footer>
 
@@ -234,6 +239,7 @@
     <div><dt>Reset camera</dt><dd>R</dd></div>
   </dl>
   <p><a href="./assets/elevation-credits.txt" style="color:inherit">Elevation data credits</a></p>
+  <p><a href="./assets/habitat-and-history-credits.txt" style="color:inherit">Habitat and 1066 map sources</a></p>
 </section>
 <div class="panel" id="notice" role="status">Opening the atlas…</div>
 <noscript><div class="panel" style="position:fixed;z-index:5;inset:45% auto auto 25%;padding:16px">Enable JavaScript to open the atlas.</div></noscript>

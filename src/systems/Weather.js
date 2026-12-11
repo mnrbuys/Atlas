@@ -1,3 +1,4 @@
+import { TERRAIN_TILE_SPAN } from "../config.js";
 import { clamp, fade, hash, mix } from "../math.js";
 import { geoToTile } from "../world/britain.js";
 
@@ -50,8 +51,8 @@ export class Weather {
     const shift = initial ? (roll(71) - .5) * 45 : radius * 1.45 + roll(71) * 71;
     return {
       id, cycle, radius, extent, pace, duration, born: tick, sampledAt: tick, travel: 0,
-      startU: east - shift * WEST_TO_EAST[0],
-      startV: south - shift * WEST_TO_EAST[1] + (roll(63) - .5) * 33,
+      startU: east - shift * WEST_TO_EAST[0] * TERRAIN_TILE_SPAN,
+      startV: south + ((roll(63) - .5) * 33 - shift * WEST_TO_EAST[1]) * TERRAIN_TILE_SPAN,
       chance: roll(89), initial,
     };
   }
@@ -76,8 +77,8 @@ export class Weather {
       front.travel += elapsed * mix(...profile.velocity, front.pace);
       front.radius = mix(front.radius, mix(...profile.radius, front.extent), 1 - Math.exp(-elapsed * .26));
       const phase = age / front.duration;
-      front.u = front.startU + front.travel * WEST_TO_EAST[0];
-      front.v = front.startV + front.travel * WEST_TO_EAST[1];
+      front.u = front.startU + front.travel * WEST_TO_EAST[0] * TERRAIN_TILE_SPAN;
+      front.v = front.startV + front.travel * WEST_TO_EAST[1] * TERRAIN_TILE_SPAN;
       front.type = conditionAt(month, front.chance, phase);
       front.activity = (front.initial ? 1 : fade(clamp(phase / .12, 0, 1)))
         * fade(clamp((1 - phase) / .18, 0, 1));
@@ -90,7 +91,7 @@ export class Weather {
     let strength = 0;
     for (const front of this.fronts) {
       if (front.type === "clear") continue;
-      const distance = Math.hypot(u - front.u, v - front.v) / front.radius;
+      const distance = Math.hypot(u - front.u, v - front.v) / (front.radius * TERRAIN_TILE_SPAN);
       if (distance >= 1) continue;
       const amount = fade(clamp((1 - distance) / .32, 0, 1)) * front.activity
         * (front.type === "shower" ? .65 : 1);

@@ -1,6 +1,6 @@
-import { MAP_HEIGHT, MAP_WIDTH } from "../config.js";
+import { TERRAIN_HEIGHT, TERRAIN_RELIEF_SCALE, TERRAIN_WIDTH } from "../config.js";
 import { mix } from "../math.js";
-import { project, unproject } from "../world/grid.js";
+import { projectTerrain, unprojectTerrain } from "../world/grid.js";
 
 const CORNERS = [[0,0], [1,0], [1,1], [0,1]];
 const CONTOUR_INTERVALS = [
@@ -18,7 +18,7 @@ function crossings(context, u, v, step, heights, level) {
     const next = (i + 1) % 4;
     if ((heights[i] < level) === (heights[next] < level)) continue;
     const t = (level - heights[i]) / (heights[next] - heights[i]);
-    hits.push(project(u + .5 + mix(CORNERS[i][0], CORNERS[next][0], t) * step,
+    hits.push(projectTerrain(u + .5 + mix(CORNERS[i][0], CORNERS[next][0], t) * step,
       v + .5 + mix(CORNERS[i][1], CORNERS[next][1], t) * step));
   }
   if (hits.length === 4 && ((heights[0] < level) !== (heights.reduce((sum, value) => sum + value, 0) < 4 * level))) {
@@ -67,14 +67,14 @@ export function makeContours(map, terrain, control, spacingLabel) {
       const [, interval] = CONTOUR_INTERVALS.find(([limit]) => z < limit);
       const dense = interval <= 5;
       const indexEvery = dense ? 5 : 4;
-      spacingLabel.textContent = " · " + interval + " m";
+      spacingLabel.textContent = " · " + interval / TERRAIN_RELIEF_SCALE + " m";
       const [left, top, right, bottom] = camera.bounds();
-      const [minU] = unproject(left, top), [maxU] = unproject(right, bottom);
-      const [, minV] = unproject(right, top), [, maxV] = unproject(left, bottom);
+      const [minU] = unprojectTerrain(left, top), [maxU] = unprojectTerrain(right, bottom);
+      const [, minV] = unprojectTerrain(right, top), [, maxV] = unprojectTerrain(left, bottom);
       const firstU = Math.max(0, Math.floor((minU - 1) / step) * step);
       const firstV = Math.max(0, Math.floor((minV - 1) / step) * step);
-      const lastU = Math.min(MAP_WIDTH - step, maxU + step);
-      const lastV = Math.min(MAP_HEIGHT - step, maxV + step);
+      const lastU = Math.min(TERRAIN_WIDTH - step, maxU + step);
+      const lastV = Math.min(TERRAIN_HEIGHT - step, maxV + step);
       const [a,b,c,d] = camera.projection;
       const [x,y] = camera.screenAt(0,0);
       context.resetTransform();
@@ -85,11 +85,13 @@ export function makeContours(map, terrain, control, spacingLabel) {
         context.beginPath();
         for (let v = firstV; v < lastV; v += step) {
           for (let u = firstU; u < lastU; u += step) {
-            const i = u + v * MAP_WIDTH;
-            const j = i + step * MAP_WIDTH;
+            const i = u + v * TERRAIN_WIDTH;
+            const j = i + step * TERRAIN_WIDTH;
             const ids = [i,i+step,j+step,j];
-            if (!ids.every(index => terrain.land[index])) continue;
-            const heights = ids.map(index => terrain.elevation[index]);
+            if (!ids.every(index => terrain.land[index] && !terrain.lake[index])) continue;
+            // Trace the expanded relief at the same game-unit interval.
+            // The label above converts the spacing back to survey metres.
+            const heights = ids.map(index => terrain.elevation[index] * TERRAIN_RELIEF_SCALE);
             const low = Math.ceil(Math.min(...heights) / interval);
             const high = Math.floor(Math.max(...heights) / interval);
             for (let index = Math.max(1,low); index <= high; index++) {

@@ -1,6 +1,6 @@
 # Marches Atlas
 
-An interactive Great Britain map built with native JavaScript modules and PixiJS. The island occupies a bounded 2,000 × 3,200 tile world with a north-up overview that tilts into the isometric view as you zoom.
+An interactive Great Britain map built with native JavaScript modules and PixiJS. The island occupies a bounded 4,000 × 6,400 tile world with a north-up overview that tilts into the isometric view as you zoom.
 
 Serve this folder over HTTP, then open **http://localhost:8000**.
 
@@ -8,7 +8,7 @@ Serve this folder over HTTP, then open **http://localhost:8000**.
 python3 -m http.server 8000 --bind 127.0.0.1
 \`\`\`
 
-A static HTTP server is required for module imports. The project runs directly in the browser. The HTML loads PixiJS 8.23.0 from jsDelivr and falls back to the included ESM build when the CDN is unavailable.
+A static HTTP server is required for module imports. The project runs directly in the browser. The browser loads the included PixiJS 8.23.0 ESM build from the same host as the atlas.
 
 | Location | Responsibility |
 | --- | --- |
@@ -21,7 +21,7 @@ A static HTTP server is required for module imports. The project runs directly i
 
 The close views use textured ground, procedural woodland canopies, pebbled riverbanks, hedged fields, and drifting clouds. Select Woodland Valley or Winchester in Places to see the terrain up close. The same views open directly with ?place=woodland-valley or ?place=winchester.
 
-The water interfaces distinguish sand, rock, and reed marsh. At estuary mouths, the tidal tint fades into the sea. Southampton Water and Dorset Coast in Places open local examples. Higher ridges and deeper local folds are highlighted by directional light and longer terrain shadows. Elevation contours are off by default. Toggle them in the map legend to display successively finer intervals from 80 m in the atlas to 2 m at full zoom, with every fifth line emphasized in the closest views. Zoom runs from 0.01× to 5×, with a separate inspection tier for roof tiles, timber framing and shoreline props. The chunk renderer reuses cached lower-resolution terrain while the higher tier loads.
+The water interfaces distinguish sand, rock, and reed marsh. At estuary mouths, the tidal tint fades into the sea. Southampton Water and Dorset Coast in Places open local examples. The terrain renderer scales vertical relief with the map expansion. Directional light and cast shadows use twice the surveyed height differences on the expanded map. Elevation contours are off by default. Toggle them in the map legend to display successively finer intervals from 40 m in the atlas to 1 m at full zoom, with every fifth line emphasized in the closest views. The interval is labeled in surveyed metres. Zoom runs from the full-island overview up to 5×, with a separate inspection tier for roof tiles, timber framing and shoreline props. The chunk renderer reuses cached lower-resolution terrain while the higher tier loads.
 
 At inspection zoom, woodland, shrubs, shaded grass tufts and individual rock faces gain a finer level of detail. River width follows upstream flow at every zoom level, so the largest channels read as broad stretches of open water and creeks remain small. Use Woodland Valley, Winchester or Highland Crags in Places to inspect these details. Place links can include a zoom, for example ?place=woodland-valley&zoom=5.
 
@@ -33,13 +33,17 @@ At 3× zoom and above, textured grass, reed beds, and leaves sway, while ripples
 
 Grass reaches the water along many river stretches, alongside longer stretches of sand and mud and occasional fine gravel. Road shoulders feather into the terrain, and curved approaches lead onto ramps at both ends of each raised bridge deck. All generated town-to-town roads are gravel and use wooden bridges. Local farm tracks use mud. Player-built roads offer stone, gravel, and muddy surfaces. The Places panel lists estimated walking times between towns. Road bends and farm-track control points use the shared 8 × 8 grid. Surface and deck widths use cell-based profiles, and placement uses road and track widths on the grid and checks the deck and ramp footprints at crossings.
 
-The coastline is adapted from Natural Earth 1:10m Admin 0 Countries and rotated 13° clockwise in the overview. Terrain height comes from a modern digital elevation model. The river network, rainfall, and medieval land cover are simulations derived from the terrain. Historic royal forest areas are represented by woodland patches near several known sites.
+The coastline is adapted from Natural Earth 1:10m Admin 0 Countries and rotated 13° clockwise in the overview. Terrain height comes from a modern digital elevation model. The river network and rainfall are derived from the terrain. Habitats use ESA WorldCover 2021 and known habitat districts alongside surveyed elevation, slope, slope direction, exposure and drainage. The close views evaluate each playable tile independently, so sheltered hollows, exposed ridges and river edges can support different vegetation within one source terrain sample. Wet woodland grows on sheltered floodplains with alder, willow and sedges. Woodland cover influences the simulation, while modern towns and cropland are treated as potential habitat. The result is a medieval-style reconstruction of habitat potential. The 1066 political atlas is a reconstruction of earldoms and realms before Hastings, with black boundary lines.
+
+Small streams join larger rivers according to upstream runoff. Lakes use inland permanent-water evidence and connected elevation depressions; selected modern reservoirs are excluded. Small depressions can produce ponds. The source terrain is sampled at roughly 330 metres on the north–south axis, and the expanded game tiles span about 165 metres on that axis. Small historic watercourses and ponds may differ from the historical landscape. Open Loch Lomond, Windermere, The Fens or Speyside from Places to inspect the result.
+
+[Habitat, water and historical sources](assets/habitat-and-history-credits.txt)
 
 [Public-domain coastline source](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-countries/)
 
 ## Importing elevation
 
-The atlas ships with a compressed terrain asset, `assets/britain-elevation.bin.gz`. It stores one elevation sample in metres for each of the 2,000 × 3,200 map tiles. Hillshade, contours, river routing, and terrain-aware roads use those elevations. The build utility resamples the source into the rotated map grid, so the original raster can stay on your computer.
+The atlas ships with a compressed terrain asset, `assets/britain-elevation.bin.gz`. It stores elevation in metres on a 2,000 × 3,200 sample grid. Each sample spans 2 × 2 world tiles. The atlas interpolates terrain for the detailed view, while each world tile has its own 8 × 8 placement grid. Hillshade, contours, river routing, and terrain-aware roads use those elevations. The build utility resamples the source into the rotated map grid, so the original raster can stay on your computer.
 
 For a local GeoTIFF or other GDAL-readable DEM, install NumPy and Rasterio into a Python environment and run the converter from the project directory. Node.js is also required so the converter can read the game's dimensions and projection. The raster needs a declared coordinate reference system and elevation in metres in its first band.
 
@@ -70,7 +74,7 @@ Select a designated field on the map to rename it, choose a crop, re-plow, or co
 
 ## Construction
 
-Open **Construct** to browse 30 structures across six categories. Choose a blueprint and place it with a click or tap. Each terrain tile has an 8 × 8 construction grid. Buildings range from 4 × 4 cells for a bakery to 12 × 8 for a barn. Green previews indicate a clear site and red previews give the blocking reason. Use **Rotate** or **Q** to turn the blueprint, and **Escape**, right-click, or **Cancel** to leave placement.
+Open **Construct** to browse 30 structures across six categories. Choose a blueprint and place it with a click or tap. Each world tile has an 8 × 8 construction grid. Buildings range from 4 × 4 cells for a bakery to 12 × 8 for a barn. Green previews indicate a clear site and red previews give the blocking reason. Use **Rotate** or **Q** to turn the blueprint, and **Escape**, right-click, or **Cancel** to leave placement.
 
 Water mills and fisheries need a footprint edge at the waterline. Mines need mountain, crag, or limestone throughout their footprint. Logging camps need ancient woodland on or adjacent to the site. Roads, rivers, settlement buildings, farm plots, and designated fields are excluded.
 

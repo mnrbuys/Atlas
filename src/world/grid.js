@@ -1,4 +1,4 @@
-import { CHUNK_SIZE, MAP_HEIGHT, MAP_WIDTH, TILE_HEIGHT, TILE_WIDTH } from "../config.js";
+import { CHUNK_SIZE, MAP_HEIGHT, MAP_WIDTH, TERRAIN_TILE_SPAN, TILE_HEIGHT, TILE_WIDTH } from "../config.js";
 
 export { CHUNK_SIZE, TILE_HEIGHT, TILE_WIDTH };
 
@@ -15,12 +15,25 @@ export function snapPlacementCell(value) {
   return Math.floor(value * PLACEMENT_CELLS_PER_TILE) * PLACEMENT_CELL_SIZE;
 }
 
+export function snapPlacementCenter(value) {
+  return snapPlacementCell(value) + PLACEMENT_CELL_SIZE / 2;
+}
+
 export function project(u, v) {
   return [(u - v) * TILE_WIDTH / 2, (u + v) * TILE_HEIGHT / 2];
 }
 
 export function unproject(x, y) {
   return [x / TILE_WIDTH + y / TILE_HEIGHT, y / TILE_HEIGHT - x / TILE_WIDTH];
+}
+
+export function projectTerrain(u, v) {
+  return project(u * TERRAIN_TILE_SPAN, v * TERRAIN_TILE_SPAN);
+}
+
+export function unprojectTerrain(x, y) {
+  const [u, v] = unproject(x, y);
+  return [u / TERRAIN_TILE_SPAN, v / TERRAIN_TILE_SPAN];
 }
 
 // A viewport rectangle and an isometric chunk diamond share four separating axes:

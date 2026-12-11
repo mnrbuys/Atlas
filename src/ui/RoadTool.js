@@ -3,7 +3,7 @@ import { drawIcon } from "./decoration.js";
 import { MAP_HEIGHT, MAP_WIDTH, TERRAIN_FADE_END } from "../config.js";
 import { clamp } from "../math.js";
 import { ROAD_SURFACES } from "../world/roads.js";
-import { PLACEMENT_CELL_SIZE, project, snapPlacementCell, unproject } from "../world/grid.js";
+import { PLACEMENT_CELL_SIZE, project, snapPlacementCell, snapPlacementCenter, unproject } from "../world/grid.js";
 
 export function bindRoadTool(map, camera, roads, {focus,onStart}) {
   const button=document.getElementById("road-toggle");
@@ -30,8 +30,7 @@ export function bindRoadTool(map, camera, roads, {focus,onStart}) {
   function tileAt(x,y) {
     const position=unproject(...camera.worldAt(x,y));
     if (!grid()) return position;
-    // snapPlacementCell returns the lower cell boundary; add half a cell for its centre.
-    const next=position.map(n=>snapPlacementCell(n)+PLACEMENT_CELL_SIZE/2);
+    const next=position.map(snapPlacementCenter);
     const last=pis.at(-1);
     if (last) {
       const [u,v]=position.map((value,i)=>Math.abs(value-last[i]));

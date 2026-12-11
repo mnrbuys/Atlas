@@ -1,5 +1,5 @@
 import { createFieldRenderer } from "./systems/FieldRenderer.js";
-import { CHUNK_SIZE } from "./config.js";
+import { CHUNK_SIZE, TERRAIN_FADE_END } from "./config.js";
 import { makeCellRoadPainter as makeRoadPainter } from "./render/road-cell-painter.js";
 import { ChunkLayer } from "./render/chunk-layer.js";
 import { makeChunkSurface } from "./render/chunk-surface.js";
@@ -22,6 +22,14 @@ const STYLES = [
   { size: CHUNK_SIZE, resolution: .91, step: 4, cache: 12 },
   { size: CHUNK_SIZE / 2, resolution: 2.55, step: 1.76, cache: 9 },
 ];
+const atlasChunkKey = key => key + "/atlas";
+
+function chunksFor(bounds, size, showRoads) {
+  const chunks = visibleChunks(bounds, size);
+  if (showRoads) return chunks;
+  return new Map([...chunks].map(([key, [u, v]]) => [atlasChunkKey(key), [u, v, false]]));
+}
+
 function centerFirst(chunks, camera, chunkSize) {
   const [u, v] = unproject(camera.x, camera.y);
   const distance = ([, [x, y]]) => ((x + .5) * chunkSize - u) ** 2 + ((y + .5) * chunkSize - v) ** 2;
@@ -38,7 +46,8 @@ export class ChunkManager {
     this.waterways = waterways;
     const landAt = (x,y) => {
       const index = terrain.index(...unproject(x,y).map(Math.floor));
-      return Boolean(terrain.land[index] && !terrain.estuary[index]);
+      return Boolean(terrain.land[index] && !terrain.estuary[index] && !terrain.lake[index]
+        && (!terrain.pond[index] || shoreline.freshwaterWorld(x, y) >= 0));
     };
     const roadLayer = makeRoadPainter(roads, waterways, landAt);
     this.bridgeAt = roadLayer.bridgeAt;
@@ -65,16 +74,18 @@ export class ChunkManager {
       for (let u = u0; u <= u1; u += PLACEMENT_CELL_SIZE) edgePoints.push([u, v0, 0], [u, v1, 2]);
       for (let v = v0; v <= v1; v += PLACEMENT_CELL_SIZE) edgePoints.push([u1, v, 1], [u0, v, 3]);
       const coast = {};
-      let river = null, coastal = null;
+      let river = null, fresh = null, coastal = null;
       for (const [u, v, edge] of edgePoints) {
-        const [x, y] = project(u, v), distance = waterways.distance(x, y);
+        const [x, y] = project(u, v), distance = waterways.channelDistance(x, y);
         if (distance <= 7 && (!river || distance < river.distance)) river = {kind: "river", edge, distance};
+        const lake = waterways.freshwaterDistance(x, y);
+        if (lake <= 6 && (!fresh || lake < fresh.distance)) fresh = {kind: "lake", edge, distance: lake};
         shoreline.sampleWorld(x, y, coast);
         if (coast.distance <= .24 && (!coastal || coast.distance < coastal.distance)) {
           coastal = {kind: coast.tide > .65 ? "estuary" : "sea", edge, distance: coast.distance};
         }
       }
-      return river ?? coastal;
+      return river ?? coastal ?? fresh;
     });
     fieldManager.setObstacles(landObstacles);
     const cleared = (x, y) => {
@@ -87,22 +98,22 @@ export class ChunkManager {
     const paintGrass = makeGrassPainter(terrain, shoreline, waterways, roadLayer, landUse, settlements);
     const paintVegetation = makeVegetationPainter(terrain, waterways, landUse, shoreline, roadLayer, settlements);
     const build = (parent, season) => STYLES.map(({size, resolution, step, cache}, tier) =>
-      new ChunkLayer(pixi, parent, (u, v) => {
+      new ChunkLayer(pixi, parent, (u, v, showRoads = true) => {
         const surface = makeChunkSurface(u, v, resolution, size);
         const {context, bounds} = surface;
         paintGround(context, bounds, step, season);
         const grass = tier === 2 && season !== "winter" ? paintGrass(context, bounds, season, cleared) : [];
         if (season === "spring") paintSpringFlowers(context, bounds, terrain, waterways, tier, cleared);
-        landUse.paint(context, bounds, tier, season);
-        roadLayer.paint(context, bounds, false, tier);
+        landUse.paint(context, bounds, tier, season, showRoads);
+        if (showRoads) roadLayer.paint(context, bounds, false, tier);
         waterways.paint(context, bounds, tier, grass, cleared);
-        roadLayer.paint(context, bounds, true, tier);
+        if (showRoads) roadLayer.paint(context, bounds, true, tier);
         paintShoreDetails(context, bounds, shoreline, tier, grass, cleared);
         const nearby = [...buildingManager.buildings.map(buildingBounds), ...fieldManager.fields.map(fieldGroundBounds)]
           .filter(([l,t,r,b]) => l <= bounds[2]+65 && r >= bounds[0]-65 && t <= bounds[3]+65 && b >= bounds[1]-65);
         const defer = ({x,y,size}) => nearby.some(([l,t,r,b]) =>
           x+size*.5>=l && x-size*.5<=r && y+size*.12>=t && y-size<=b);
-        const plants = paintVegetation(context, bounds, tier, grass, season, cleared, defer, clearWoody);
+        const plants = paintVegetation(context, bounds, tier, grass, season, cleared, defer, clearWoody, showRoads);
         const owns = ({x, y}) => {
           const [tx, ty] = unproject(x, y);
           return Math.floor(tx / size) === u && Math.floor(ty / size) === v;
@@ -140,8 +151,9 @@ export class ChunkManager {
         Math.max(...xs) + margin, Math.max(...ys) + margin];
       const variants = [this.layers, ...[...this.seasons.values()].map(entry => entry.layers)];
       for (const [tier, {size}] of STYLES.entries()) {
-        const keys = visibleChunks(bounds, size);
-        for (const layers of variants) layers[tier].invalidate(keys.keys());
+        const keys = [...visibleChunks(bounds, size).keys()];
+        const variantsToClear = [...keys, ...keys.map(atlasChunkKey)];
+        for (const layers of variants) layers[tier].invalidate(variantsToClear);
       }
       this.fieldTerrainDirty = true;
     };
@@ -173,7 +185,7 @@ export class ChunkManager {
   }
   motionPlants() {return this.motionData("plants").filter(plant => !plant.depthSorted);}
   motionGrass() {return this.motionData("grass");}
-  drawSeasons(wanted, tier, opacity, recipe) {
+  drawSeasons(wanted, tier, opacity, recipe, fallbackKey) {
     const active = opacity > 0 ? recipe : [];
     for (const {style} of active) this.seasonLayerFor(style);
     const order = active.map(({style}) => style).join("/");
@@ -192,7 +204,7 @@ export class ChunkManager {
       parent.alpha = alpha * opacity;
       for (let i = 0; i < layers.length; i++) {
         const show = alpha > 0 && i === tier;
-        const count = layers[i].sync(show ? wanted : null, opacity < .45 ? 1 : 3);
+        const count = layers[i].sync(show ? wanted : null, opacity < .45 ? 1 : 3, fallbackKey);
         if (show && count < wanted.size) pending = true;
       }
     }
@@ -211,19 +223,22 @@ export class ChunkManager {
     const tier = terrainDetailTier(camera.zoom, this.#tier);
     this.#tier = tier;
     const size = STYLES[tier].size;
-    const wanted = centerFirst(visibleChunks(bounds, size), camera, size);
+    const showRoads = camera.zoom >= TERRAIN_FADE_END;
+    const fallbackKey = showRoads ? atlasChunkKey : undefined;
+    const wanted = centerFirst(chunksFor(bounds, size, showRoads), camera, size);
     const layer = this.layers[tier];
-    const count = layer.sync(wanted, tier === 2 ? 2 : 3);
+    const count = layer.sync(wanted, tier === 2 ? 2 : 3, fallbackKey);
     const pending = count < wanted.size;
     layer.container.alpha = opacity;
     for (let index = 0; index < this.layers.length; index++) {
       if (index === tier) continue;
       const fallback = this.layers[index];
-      fallback.sync(pending && index < tier ? visibleChunks(bounds, STYLES[index].size) : null, 0);
+      fallback.sync(pending && index < tier ? chunksFor(bounds, STYLES[index].size, showRoads) : null, 0, fallbackKey);
       fallback.container.alpha = opacity;
     }
-    const ready = pending ? new Map([...wanted].filter(([key]) => layer.active.has(key))) : wanted;
-    const seasonalPending = this.drawSeasons(ready, tier, opacity, recipe);
+    const ready = pending ? new Map([...wanted].filter(([key]) => layer.active.has(key)
+      || (fallbackKey && layer.active.has(fallbackKey(key))))) : wanted;
+    const seasonalPending = this.drawSeasons(ready, tier, opacity, recipe, fallbackKey);
     this.drawDepthFoliage(this.layers,tier,opacity,bounds,this.seasons,recipe,this.buildingManager.buildings);
     return {count, pending: pending || seasonalPending, basePending: pending, tier};
   }

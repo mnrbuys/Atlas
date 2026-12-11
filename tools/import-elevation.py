@@ -22,10 +22,10 @@ def atlas_coordinates():
     # Derive the inverse affine transform from the game's existing geographic projection.
     geometry = subprocess.check_output(
         ["node", "--input-type=module", "-e", """
-            import { geoToTile } from './src/world/britain.js';
-            import { MAP_WIDTH, MAP_HEIGHT } from './src/config.js';
+            import { geoToTerrain } from './src/world/britain.js';
+            import { TERRAIN_WIDTH, TERRAIN_HEIGHT } from './src/config.js';
             console.log(JSON.stringify([
-              MAP_WIDTH, MAP_HEIGHT, geoToTile(0, 55), geoToTile(1, 55), geoToTile(0, 56)
+              TERRAIN_WIDTH, TERRAIN_HEIGHT, geoToTerrain(0, 55), geoToTerrain(1, 55), geoToTerrain(0, 56)
             ]));
         """],
         cwd=ROOT,

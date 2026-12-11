@@ -1,4 +1,4 @@
-import { MAP_HEIGHT, MAP_WIDTH } from "../config.js";
+import { TERRAIN_HEIGHT, TERRAIN_WIDTH } from "../config.js";
 
 const NO_ELEVATION = -32768;
 
@@ -17,12 +17,12 @@ export async function loadElevation(url = new URL("../../assets/britain-elevatio
       bytes = await new Response(stream).arrayBuffer();
     }
     const data = new DataView(bytes);
-    if (data.byteLength !== 8 + MAP_WIDTH * MAP_HEIGHT * 2
+    if (data.byteLength !== 8 + TERRAIN_WIDTH * TERRAIN_HEIGHT * 2
       || data.getUint32(0) !== 0x44454d31
-      || data.getUint16(4, true) !== MAP_WIDTH || data.getUint16(6, true) !== MAP_HEIGHT) {
+      || data.getUint16(4, true) !== TERRAIN_WIDTH || data.getUint16(6, true) !== TERRAIN_HEIGHT) {
       throw new Error("Elevation raster does not match the atlas grid");
     }
-    const heights = new Int16Array(MAP_WIDTH * MAP_HEIGHT);
+    const heights = new Int16Array(TERRAIN_WIDTH * TERRAIN_HEIGHT);
     for (let i = 0; i < heights.length; i++) heights[i] = data.getInt16(8 + i * 2, true);
     return heights;
   } catch (error) {

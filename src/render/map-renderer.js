@@ -1,29 +1,40 @@
 import { buildingLOD } from "../systems/BuildingRenderer.js";
-import { Road, makeRoadNetwork } from "../world/roads.js";
+import { makeRoadNetwork } from "../world/roads.js";
 import { ChunkManager } from "../ChunkManager.js";
 import { ATLAS_TILE_SIZE, MAP_WIDTH, MAP_HEIGHT, TILE_HEIGHT, TILE_WIDTH } from "../config.js";
 import { unproject } from "../world/grid.js";
 import { makeShoreline } from "../world/shoreline.js";
+import { riverNameAnchors } from "../world/river-names.js";
+import { OPEN_WATER } from "../world/water-material.js";
 import { places } from "../world/geography.js";
-import { REALMS, buildRealmMap, makeRealmOverlay, realmIndexAt } from "../world/realms.js";
+import { REALMS, buildRealmMap, makeRealmOverlay, realmBorders, realmIndexAt, realmAtPosition } from "../world/realms.js";
 import { fieldCorners } from "../systems/FieldManager.js";
 import { hash } from "../math.js";
 import { makeAmbientMotion } from "./ambient-motion.js";
 import { makeSeasonalAtlas } from "./seasonal.js";
+import { makeRealmBorders } from "./realm-borders.js";
 import { makeAtlasCanvas } from "./atlas.js";
 
 export async function createMapRenderer(map, terrain, fieldManager, buildingManager, roadManager) {
-  const pixi = globalThis.PIXI ?? await import("../../vendor/pixi.min.mjs");
-  const app = new pixi.Application();
-  await app.init({
+  const pixi = await import("../../vendor/pixi.min.mjs");
+  let app = new pixi.Application();
+  const options = {
     preference: ["webgl", "canvas"],
     autoStart: false,
     antialias: false,
     autoDensity: true,
     resolution: Math.min(window.devicePixelRatio || 1, 2),
     failIfMajorPerformanceCaveat: true,
-    background: 0x345f6d,
-  });
+    background: OPEN_WATER.reduce((rgb, channel) => (rgb << 8) | channel, 0),
+  };
+  try {
+    await app.init(options);
+  } catch (error) {
+    console.warn("Switching to Canvas rendering.", error);
+    app.renderer?.destroy();
+    app = new pixi.Application();
+    await app.init({...options, preference: "canvas"});
+  }
 
   const world = new pixi.Container();
   app.stage.addChild(world);
@@ -33,7 +44,7 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
   const shoreline = makeShoreline(terrain);
   const roads = makeRoadNetwork(terrain);
   const atlas = new pixi.Container();
-  const atlasSprite = new pixi.Sprite(pixi.Texture.from(makeAtlasCanvas(terrain, shoreline, []), true));
+  const atlasSprite = new pixi.Sprite(pixi.Texture.from(makeAtlasCanvas(terrain, shoreline), true));
   atlasSprite.width = MAP_WIDTH * ATLAS_TILE_SIZE;
   atlasSprite.height = MAP_HEIGHT * ATLAS_TILE_SIZE;
   atlas.addChild(atlasSprite);
@@ -41,32 +52,17 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
   const yScale = TILE_HEIGHT / (2 * ATLAS_TILE_SIZE);
   atlas.setFromMatrix(new pixi.Matrix(xScale, yScale, -xScale, yScale));
   world.addChild(atlas);
-  const chunks = new ChunkManager(pixi, world, terrain, shoreline, roads, fieldManager, buildingManager, roadManager);
+  const detail = world.addChild(new pixi.Container());
+  const chunks = new ChunkManager(pixi, detail, terrain, shoreline, roads, fieldManager, buildingManager, roadManager);
   // The building renderer's container is the last thing ChunkManager adds.
-  const structureLayer = world.children[world.children.length - 1];
-  const atlasRoads = world.addChildAt(new pixi.Graphics(),1);
-  function drawAtlasRoads() {
-    atlasRoads.clear();
-    for (const [surface,color,width] of [
-      [Road.MUD,0x806247,12],[Road.GRAVEL,0xaf9368,16],[Road.STONE,0xd0bd96,22],
-    ]) {
-      for (const section of roadManager.sections) {
-        if (section.road.surface!==surface) continue;
-        atlasRoads.moveTo(...section.points[0]);
-        for (const point of section.points.slice(1)) atlasRoads.lineTo(...point);
-      }
-      atlasRoads.stroke({color,width,alpha:.8});
-    }
-  }
-  drawAtlasRoads();
-  roadManager.addEventListener("roadplaced",drawAtlasRoads);
-  roadManager.addEventListener("roaddemolished",drawAtlasRoads);
+  const structureLayer = detail.children.at(-1);
 
   // Realms: only the current realm keeps its full atlas colours.
-  buildRealmMap(terrain);
+  buildRealmMap(terrain, chunks.waterways);
   const home = places.find(place => place.id === "winchester");
   let currentRealm = Math.max(0, realmIndexAt(...unproject(home.x, home.y)));
   const overlays = new Map();
+  let displayedRealm = -1;
   const realmSprite = new pixi.Sprite();
   realmSprite.width = atlasSprite.width;
   realmSprite.height = atlasSprite.height;
@@ -85,7 +81,7 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
     realmSprite.width = atlasSprite.width;
     realmSprite.height = atlasSprite.height;
   }
-  showRealm(currentRealm);
+
 
   // In the atlas view, settlements collapse to faint inked outlines.
   const townOutlines = world.addChild(new pixi.Graphics());
@@ -113,6 +109,7 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
 
   const matrix = new pixi.Matrix();
   const motion = makeAmbientMotion(map, chunks, shoreline);
+  const drawRealmBorders = makeRealmBorders(map, realmBorders);
   const atlasSeasons = new Map();
   let atlasOrder = "";
 
@@ -144,6 +141,7 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
 
   return {
     roads,
+    riverNames: riverNameAnchors(terrain, chunks.waterways, shoreline),
     get realm() { return REALMS[currentRealm]; },
     get fieldLod() { return chunks.fieldRenderer.lod; },
     buildingOverlayChanged: placement => chunks.structures.changed(placement),
@@ -166,13 +164,15 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
       const [x, y] = camera.screenAt(0, 0);
       matrix.set(a * camera.zoom, b * camera.zoom, c * camera.zoom, d * camera.zoom, x, y);
       world.setFromMatrix(matrix);
-      const here = realmIndexAt(...unproject(camera.x, camera.y));
-      if (here >= 0 && here !== currentRealm) { currentRealm = here; showRealm(here); }
+      const here = realmAtPosition(camera.x, camera.y);
+      if (here >= 0) currentRealm = here;
+      if (detailOpacity < 1 && displayedRealm !== currentRealm) {
+        showRealm(currentRealm);
+        displayedRealm = currentRealm;
+      }
       const result = chunks.draw(camera, detailOpacity, recipe);
-      atlasRoads.alpha = 1 - detailOpacity;
-      atlasRoads.visible = detailOpacity < 1;
       atlas.visible = detailOpacity < 1 || result.basePending;
-      if (atlas.visible) drawAtlasSeasons(recipe);
+      if (detailOpacity < 1) drawAtlasSeasons(recipe);
       realmSprite.alpha = 1 - detailOpacity;
       structureLayer.alpha = detailOpacity;
       structureLayer.visible = detailOpacity > .01;
@@ -184,6 +184,7 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
       map.dataset.buildingLod = String(chunks.structures.draw(camera, snow, placement));
       animateBuildings(camera, now);
       app.render();
+      drawRealmBorders(camera);
       if (animate) motion.refresh(camera);
       return result;
     },

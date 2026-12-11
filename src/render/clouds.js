@@ -1,3 +1,4 @@
+import { TERRAIN_TILE_SPAN } from "../config.js";
 import { clamp, fade, hash } from "../math.js";
 
 function cloudTexture(variant) {
@@ -81,7 +82,7 @@ export function makeClouds(sky) {
         const [a, b, c, d] = camera.projection;
         // Keep the wind perceptible in the overview without making nearby clouds race by.
         const projected = camera.zoom * Math.hypot(a - .19 * c, b - .19 * d);
-        broadTravel += clamp(2.0 / projected, 8, 420) * dt;
+        broadTravel += clamp(2.0 / projected, 8, 420 * TERRAIN_TILE_SPAN) * dt;
         detailTravel += clamp(4.0 / projected, .7, 35) * dt;
       }
       lastFrame = now;
@@ -91,7 +92,7 @@ export function makeClouds(sky) {
       ink.clearRect(0, 0, canvas.width / ratio, canvas.height / ratio);
       const detail = fade(clamp((camera.zoom - .17) / .54, 0, 1));
       const broad = 1 - fade(clamp((camera.zoom - .072) / .32, 0, 1));
-      paintField(camera, broad * .52, 5400, 3100, broadTravel, 411);
+      paintField(camera, broad * .52, 5400 * TERRAIN_TILE_SPAN, 3100 * TERRAIN_TILE_SPAN, broadTravel, 411);
       paintField(camera, detail * .70, 390, 170, detailTravel, 403);
     },
   };
