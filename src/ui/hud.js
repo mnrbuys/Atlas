@@ -9,7 +9,7 @@ import { drawIcon, icon } from "./decoration.js";
 
 const el = id => document.getElementById(id);
 
-export function createHud(camera, roads, riverNames, subregionPlaces) {
+export function createHud(camera, roads, riverNames) {
   const labels = el("labels");
   const directory = el("places");
   const regionalTab = el("regional");
@@ -32,15 +32,18 @@ export function createHud(camera, roads, riverNames, subregionPlaces) {
   const ribbonName = el("realm-ribbon-name");
 
   const subregionRibbon = el("subregion-ribbon-name");
-  const subregionLabels = subregionPlaces.map(place => {
-    const label = document.createElement("div");
-    label.className = "map-label subregion";
-    label.textContent = place.name;
-    label.title = place.kind;
-    label.hidden = true;
-    labels.append(label);
-    return {...place, label};
-  });
+  const subregionLabels = [];
+  function addSubregionLabels(places) {
+    for (const place of places) {
+      const label = document.createElement("div");
+      label.className = "map-label subregion";
+      label.textContent = place.name;
+      label.title = place.kind;
+      label.hidden = true;
+      labels.append(label);
+      subregionLabels.push({...place, label});
+    }
+  }
 
   function setupLabels() {
     for (const place of places) {
@@ -311,5 +314,5 @@ export function createHud(camera, roads, riverNames, subregionPlaces) {
     return true;
   }
 
-  return {refreshRoads: () => updateRoadTimes(selected), labels, update, resetCamera, focusPlace };
+  return {refreshRoads: () => updateRoadTimes(selected), labels, update, resetCamera, focusPlace, addSubregionLabels };
 }

@@ -1,12 +1,25 @@
 import { clamp } from "../math.js";
 
-export function makeRealmBorders(map, borders, subregions) {
+function indexPaths(paths) {
+  return paths.map(points => {
+    const bounds = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [x, y] of points) {
+      bounds[0] = Math.min(bounds[0], x); bounds[1] = Math.min(bounds[1], y);
+      bounds[2] = Math.max(bounds[2], x); bounds[3] = Math.max(bounds[3], y);
+    }
+    return {points, bounds};
+  });
+}
+
+export function makeRealmBorders(map, borders) {
   const canvas = document.createElement("canvas");
   canvas.className = "realm-borders";
   canvas.setAttribute("aria-hidden", "true");
   map.appendChild(canvas);
   const ink = canvas.getContext("2d");
-  return (camera, showSubregions) => {
+  const realmPaths = indexPaths(borders);
+  let subregionPaths = [];
+  function draw(camera, showSubregions) {
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     const width = Math.ceil(camera.width * ratio), height = Math.ceil(camera.height * ratio);
     if (canvas.width !== width || canvas.height !== height) {
@@ -22,7 +35,8 @@ export function makeRealmBorders(map, borders, subregions) {
     const gutter = 8 / camera.zoom;
     function trace(paths) {
       ink.beginPath();
-      for (const points of paths) {
+      for (const {points, bounds: [l, t, r, b]} of paths) {
+        if (r < left - gutter || l > right + gutter || b < top - gutter || t > bottom + gutter) continue;
         let drawing = false;
         for (let i = 1; i < points.length; i++) {
           const a = points[i - 1], b = points[i];
@@ -38,16 +52,17 @@ export function makeRealmBorders(map, borders, subregions) {
       }
     }
     if (showSubregions && camera.zoom > .009) {
-      trace(subregions);
+      trace(subregionPaths);
       ink.lineWidth = thickness * .54;
       ink.strokeStyle = "#594a39";
       ink.globalAlpha = clamp((camera.zoom - .009) / .016, 0, .9);
       ink.stroke();
       ink.globalAlpha = 1;
     }
-    trace(borders);
+    trace(realmPaths);
     ink.lineWidth = thickness;
     ink.strokeStyle = "#353535";
     ink.stroke();
-  };
+  }
+  return {draw, setSubregions: paths => { subregionPaths = indexPaths(paths); }};
 }

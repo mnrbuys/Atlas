@@ -1,4 +1,4 @@
-import { PLACEMENT_CELL_SIZE as CELL, PLACEMENT_CELLS_PER_TILE as PER_TILE, project } from "../world/grid.js";
+import { PLACEMENT_CELL_SIZE as CELL, PLACEMENT_CELLS_PER_TILE as PER_TILE, project, gridSideAllowed, snapGridRun } from "../world/grid.js";
 
 // Fields and pastures are simple polygons on the placement grid. Every side
 // runs along the grid or at 45° to it. A field without `poly` is a rectangle,
@@ -77,21 +77,11 @@ export function fieldOverlapsRect(field, rect) {
 
 export const projectedPoly = field => fieldPoly(field).map(([u, v]) => project(u, v));
 
-// Side directions: along the grid, or at exactly 45°.
-export function sideAllowed(a, b) {
-  const du = b[0] - a[0], dv = b[1] - a[1];
-  if (Math.abs(du) < 1e-9 && Math.abs(dv) < 1e-9) return false;
-  return Math.abs(du) < 1e-9 || Math.abs(dv) < 1e-9 || Math.abs(Math.abs(du) - Math.abs(dv)) < 1e-9;
-}
+export const sideAllowed = gridSideAllowed;
 // Snap a free point onto the nearest allowed direction from `from`.
 export function constrain(from, point) {
-  const du = point[0] - from[0], dv = point[1] - from[1];
-  if (!du && !dv) return [...from];
-  const angle = Math.round(Math.atan2(dv, du) / (Math.PI / 4)) * (Math.PI / 4);
-  const dir = [Math.round(Math.cos(angle)), Math.round(Math.sin(angle))];
-  const length = (du * dir[0] + dv * dir[1]) / (dir[0] ** 2 + dir[1] ** 2);
-  const steps = Math.max(0, Math.round(length * PER_TILE)) / PER_TILE;
-  return [snapGrid(from[0] + dir[0] * steps), snapGrid(from[1] + dir[1] * steps)];
+  if (from[0] === point[0] && from[1] === point[1]) return [...from];
+  return snapGridRun(from, point).map(snapGrid);
 }
 // Join `from` to `to` with at most one bend: a 45° run, then a straight run.
 export function joinPath(from, to) {

@@ -1,4 +1,5 @@
 import { hash } from '../math.js';
+import { TILE_HEIGHT } from '../world/grid.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { castShadow } from './building-shadow.js';
 import { mix, up, poly, line, oval, shadow, layout, box, roofFace, walls, door, windowOpening, leanTo, sackPile, barrel, basket } from './brewing-art.js';
@@ -82,6 +83,40 @@ function hurdle(c,a,b,h,lod){
   for(const f of [0,.33,.66,1])line(c,up(mix(a,b,f),-.1),up(mix(a,b,f),h+.25),'#4c3828',.24);
 }
 function doorMud(k,s,t){for(const [n,d] of [0,.04,.08].entries())oval(k.c,k.point(s,t+d),1.2-n*.25,.45,'#7c5c4470');}
+function paintMuddyYard({c,point,lod,seed,frozen,building}) {
+  // Break up the perimeter with worn patches so the mud meets the verge
+  // gradually, while most of the working area stays bare.
+  const sides=[[[0,0],[1,0]],[[1,0],[1,1]],[[1,1],[0,1]],[[0,1],[0,0]]];
+  const outline=sides.flatMap(([a,b],side)=>Array.from({length:7},(_,i)=>{
+    const [s,t]=mix(a,b,(i+.5)/7);
+    const inset=.87+hash(seed,side*7+i,817)*.10;
+    return [(s-.5)*inset,(t-.5)*inset];
+  }));
+  const rim=scale=>outline.map(([s,t])=>point(.5+s*scale,.5+t*scale));
+  poly(c,rim(1),frozen?'#77746765':'#70563d65');
+  poly(c,rim(.965),frozen?'#716d61bb':'#6b513bbc');
+  c.save();
+  poly(c,rim(.92),frozen?'#72695e':'#6a4e39');
+  c.clip();
+  const scale=TILE_HEIGHT*.05*Math.sqrt((building.u1-building.u0)*(building.v1-building.v0));
+  const patches=frozen?['#bab9ac53','#9f9b8b6b','#4d484282']:['#896b4d7d','#533c2e91','#775944a6'];
+  for(let i=0;i<15;i++){
+    const p=point(hash(seed,i,818),hash(seed,i,819));
+    const width=scale*(.95+hash(seed,i,820)*1.65);
+    oval(c,p,width,width*.38,patches[i%3]);
+  }
+  if(lod<2){
+    for(let i=0;i<(lod===0?165:75);i++){
+      const s=hash(seed,i,821),t=hash(seed,i,822);
+      const p=point(s,t),width=.12+hash(seed,i,823)*.40;
+      oval(c,p,width,width*.48,i%3===0?'#ac8b655e':'#46342864');
+      if(lod===0&&i%11===0){
+        line(c,p,point(s+.018,t-.035),'#b59a7855',.16);
+      }
+    }
+  }
+  c.restore();
+}
 const doorAt=(k,p,s,width=1.05,height=3.5)=>door(k.c,p,s,width/wallLen(p),height,k.lod);
 const win=(k,p,s,z,lit,kind='shutter',w=.6,h=1.3)=>windowOpening(k.c,p,s,w/wallLen(p),z,h,lit,k.lod,kind);
 
@@ -237,6 +272,7 @@ const SPECS={
   // Logging camp: a turf-roofed woodcutters' hut, felled timber stacked by
   // length, stumps with axes, a sawhorse and a brushwood heap.
   'logging-camp':{
+    muddyYard:true,
     build(k,add){
       const R=[.08,.08,.44,.42];castShadow(k.c,k.quad(...R),4.8);doorMud(k,.26,.48);
       add(.26,.25,()=>hall(k,{rect:R,h:4.2,rise:3.8,alongT:false,upper:'studs',openings:(i,p,lit)=>{if(i===2)doorAt(k,p,.5,1,3.1);else win(k,p,.5,2.1,lit);}}));
@@ -255,6 +291,7 @@ const SPECS={
   // Sawyer's yard: a saw pit with a log on trestles and a two-man pit saw,
   // an open shed stacked with planks, and timber waiting to be cut.
   'sawyer-yard':{
+    muddyYard:true,
     build(k,add){
       add(.28,.2,()=>shed(k,[.06,.06,.5,.36],4.6,3.4,{roof:'thatch',under:()=>{planks(k.c,k.point(.26,.2),k.lod);planks(k.c,k.point(.38,.26),k.lod);}}));
       add(.5,.6,()=>{
@@ -273,6 +310,7 @@ const SPECS={
   // Charcoal burner: a smoking earth-covered clamp, the collier's conical
   // turf hut, stacked billets, raked charcoal and sacks.
   'charcoal-burner':{
+    muddyYard:true,
     build(k,add){
       add(.6,.56,()=>{const p=k.point(.6,.56);mound(k.c,p,4.2,4.4,k.frozen?'#c9cfcf':'#5b4e3d','#3e352b',k.seed,k.lod,'#6d6a3f');k.effects.smoke=up(p,4.5);if(k.lod<2)for(let i=0;i<3;i++)oval(k.c,[p[0]-1.5+i*1.5,p[1]-.4-i%2*.6],.25,.12,'#d06a35');});
       add(.2,.22,()=>{const g=k.quad(.08,.1,.32,.34);castShadow(k.c,g,4);hipRoof(k,g,k.point(.2,.22),6.2,'thatch',1.08,30);const p=k.point(.2,.34);poly(k.c,[[p[0]-.5,p[1]-.2],[p[0]+.5,p[1]-.4],[p[0]+.4,p[1]-2],[p[0]-.4,p[1]-1.8]],'#2b2520');});
@@ -283,6 +321,7 @@ const SPECS={
   // Woodworker: a timber workshop with a pole lathe under a lean-to, planks
   // racked against the wall, shavings and finished bowls.
   woodworker:{
+    muddyYard:true,
     build(k,add){
       const R=[.1,.1,.66,.62];castShadow(k.c,k.quad(...R),6);doorMud(k,.4,.68);
       add(.38,.36,()=>hall(k,{rect:R,h:5.6,rise:4.4,alongT:true,plinth:.6,upper:'studs',openings:(i,p,lit)=>{if(i===2){doorAt(k,p,.4);win(k,p,.8,2.4,lit);}else win(k,p,.5,2.4,lit);}}));
@@ -622,6 +661,7 @@ export function makeTradeSurface(building,frozen,lod=0,seed=0){
   const L=layout({...building,rotation}),effects={};
   const surface=structureSurface(buildingBounds(building),c=>{
     const k={c,L,point:L.point,quad:L.quad,turn:L.turn,frozen,lod,seed,effects,building};
+    if(spec.muddyYard)paintMuddyYard(k);
     const items=[];
     const add=(s,t,draw)=>items.push({y:L.point(s,t)[1],draw});
     spec.build(k,add);

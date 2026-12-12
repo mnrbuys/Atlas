@@ -7,7 +7,7 @@ import { projectFrontiers } from "./realm-frontiers.js";
 // Rings share the same frontier segments. A tilde reverses a shared section.
 export const REALMS = [
   {id:"wessex", name:"Wessex", kind:"Kingdom of England", rings:[[
-    [-6.9,49.7],[-4.7,49.5],[0,50.0],[1.95,50.7],[2.0,51.55],"~thamesEast","~thamesWest",[-3.8,51.46],[-6.9,51.25],
+    [-6.9,49.7],[-4.7,49.5],[0,50.0],[1.95,50.7],[2.0,51.55],"~thamesEast","~thamesWest","~severnGwent",[-3.8,51.46],[-6.9,51.25],
   ]]},
   {id:"east-anglia", name:"East Anglia", kind:"Kingdom of England", rings:[[
     "thamesEast",[2.3,51.94],[2.35,53.12],[.40,53.12],"~eastAnglia",
@@ -32,7 +32,7 @@ export const REALMS = [
     "~deheubarthSouth","gwentWest",
   ]]},
   {id:"gwent", name:"Gwent", kind:"Kingdom in Wales", rings:[[
-    "welshMarchSouth",[-2.93,51.39],"~gwentWest","~powysGwent",
+    "welshMarchSouth","~severnGwent","~gwentWest","~powysGwent",
   ]]},
   {id:"alba", name:"Alba", kind:"Kingdom of the Scots", rings:[[
     "scotsMarch","tweed",[-1.49,57.85],"orkneySouth",[-5.07,58.72],[-5.80,58.65],[-6.03,57.31],[-6.36,56.1],[-6.12,55.34],[-5.33,54.55],[-3.77,54.64],
@@ -58,7 +58,6 @@ const GLOW = 16;          // tiles over which the edge wash fades into the inter
 const LAND = [176, 175, 172], SEA = [84, 86, 94], RIVER = [72, 74, 80], INK = [24, 22, 24];
 
 let realmMap = null, edgeDist = null, coastDist = null;
-const realmGeometry = [];
 export const realmRings = [];
 export const realmBorders = [];
 const realmBoxes = [];
@@ -129,9 +128,8 @@ export function buildRealmMap(terrain, waterways, shoreline) {
       if (Array.isArray(part)) return [geoToTerrain(...part)];
       return part.startsWith("~") ? frontiers[part.slice(1)].slice().reverse() : frontiers[part];
     }));
-    realmGeometry[index] = vertices.map(ring => ring.map(point => projectTerrain(...point)));
-    realmRings[index] = realmGeometry[index].slice();
-    realmBoxes[index] = realmGeometry[index].map(boundsFor);
+    realmRings[index] = vertices.map(ring => ring.map(point => projectTerrain(...point)));
+    realmBoxes[index] = realmRings[index].map(boundsFor);
     const points = vertices.flat();
     const xs = points.map(([u]) => u), ys = points.map(([,v]) => v);
     const x = Math.max(0, Math.floor(Math.min(...xs)));
@@ -161,15 +159,10 @@ export function buildRealmMap(terrain, waterways, shoreline) {
   spread(reach, seeds);
   for (let i = 0; i < W * H; i++) {
     if (!terrain.land[i] || map[i] >= 0 || reach[i] < 0) continue;
-    const index = reach[i], u = i % W, v = Math.floor(i / W);
+    const index = reach[i];
     let end = i + 1;
     while (end % W && terrain.land[end] && map[end] < 0 && reach[end] === index) end++;
     map.fill(index, i, end);
-    // Include narrow shoreline fragments assigned by the fallback in the detail mask.
-    const right = u + end - i;
-    const ring = [[u, v], [right, v], [right, v + 1], [u, v + 1]].map(point => projectTerrain(...point));
-    realmGeometry[index].push(ring);
-    realmBoxes[index].push(boundsFor(ring));
     i = end - 1;
   }
   realmMap = map;
@@ -212,8 +205,9 @@ export function realmAtPosition(x, y) {
   const coordinates = unproject(x, y);
   const index = realmIndexAt(...coordinates);
   if (index < 0) return index;
-  for (let i = realmGeometry.length - 1; i >= 0; i--) {
-    if (realmGeometry[i].some((ring, k) => {
+  // Prefer the vector frontier. Raster fallback cells can straddle it.
+  for (let i = realmRings.length - 1; i >= 0; i--) {
+    if (realmRings[i].some((ring, k) => {
       const [l, t, r, b] = realmBoxes[i][k];
       return x >= l && x <= r && y >= t && y <= b && inside(ring, x, y);
     })) return i;

@@ -4,11 +4,9 @@ import { withBuildingTextureScale } from './building-texture-density.js';
 import { addShadowBeneath } from './building-shadow.js';
 import { TRADE_TYPES } from './trade-art.js';
 
-// Keep the pre-upscale model size as the reference for fixed-size details.
-// Hovels, the farmhouse, granary, barn and the trade buildings are not listed:
-// their art fits the placed footprint directly, so walls and doors match.
-const originalCells = Object.freeze({
-  bakery: 16, 'timber-church': 20, 'stone-church': 20,
+// Reference footprint areas for models with fixed-size vertical details.
+const referenceCells = Object.freeze({
+  bakery: 16, 'timber-church': 24, 'stone-church': 24,
 });
 export const isChurch = type => type === 'timber-church' || type === 'stone-church';
 
@@ -17,7 +15,7 @@ const OWN_SNOW_SHADOW=new Set(['farmhouse','small-farmhouse','granary','small-gr
 const FLAT=new Set(['pasture','cow-pasture','sheep-pasture','horse-pasture','fish-pond']);
 
 export function buildingArtScale({type,u0,v0,u1,v1}) {
-  const baseline = originalCells[type];
+  const baseline = referenceCells[type];
   if (!baseline) return 1;
   const area = (u1-u0)*(v1-v0)/PLACEMENT_CELL_SIZE**2;
   return Number.isFinite(area) && area > baseline ? Math.sqrt(area/baseline) : 1;
@@ -48,7 +46,7 @@ function churchFallback(building,frozen,lod) {
     c.closePath();c.fillStyle=color;c.fill();
   };
   const surface=structureSurface(buildingBounds(building),c=>{
-    const parts=[{l:.26,r:.74,a:.07,b:.34,h:12.5,rise:3.5,tower:true},{l:.09,r:.91,a:.34,b:.75,h:7,rise:3.5},{l:.22,r:.78,a:.75,b:.94,h:5.5,rise:2.5}];
+    const parts=[{l:.26,r:.74,a:.07,b:.34,h:10.6,rise:3.3,tower:true},{l:.09,r:.91,a:.34,b:.75,h:6.7,rise:3.3},{l:.22,r:.78,a:.75,b:.94,h:5.5,rise:2.5}];
     parts.sort((a,b)=>point(.5,(a.a+a.b)/2)[1]-point(.5,(b.a+b.b)/2)[1]);
     for(const {l,r,a,b,h,rise,tower} of parts){
       const g=[point(l,a),point(r,a),point(r,b),point(l,b)], e=g.map(p=>lift(p,h));

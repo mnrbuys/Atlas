@@ -2,6 +2,7 @@ import { hash } from '../math.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { castShadow } from './building-shadow.js';
 import { mix, up, poly, line, oval, shadow, layout, box, sackPile, barrel, basket } from './brewing-art.js';
+import { roughBoards } from './rough-timber.js';
 
 const visible=(i,turn)=>{const f=(i+turn)&3;return f===1||f===2;};
 const css=n=>'#'+n.toString(16).padStart(6,'0');
@@ -79,15 +80,14 @@ export function makeWindmillSurface(building,frozen,lod=0,seed=0,preview=false){
       for(let i=0;i<4;i++){
         if(!visible(i,turn))continue;
         const j=(i+1)&3,lit=((i+turn)&3)===2,p=(s,z)=>up(mix(g[i],g[j],s),z);
-        const gable=i===0||i===2;
-        poly(c,[e0[i],e0[j],e1[j],...(gable?[i===0?r0:r2]:[]),e1[i]],frozen?(lit?'#8f7a62':'#6b5947'):(lit?'#a07a52':'#74573c'));
-        if(lod<2)for(let z=z0+.55,row=0;z<z1+rise-.25;z+=lod===0?.55:.85,row++){
-          let l=0,r=1;
-          if(z>z1){if(!gable)break;const k=(z-z1)/rise*.5;l=k+.01;r=.99-k;if(r<=l)break;}
-          const tone=.9+hash(seed+i,row,701)*.2;
-          line(c,p(l,z),p(r,z),lit?'#654b33':'#4f3a29',.24);
-          if(lod===0)line(c,p(l+.01,z+.14),p(r-.01,z+.14),tone>1?(lit?'#bc9566':'#8c6b4b'):(lit?'#a8845a':'#7d6044'),.12);
-        }
+        const gable=i===0||i===2,height=z1-z0+(gable?rise:0);
+        const face=[e0[i],e0[j],e1[j],...(gable?[i===0?r0:r2]:[]),e1[i]];
+        c.save();
+        c.beginPath();c.moveTo(...face[0]);
+        for(const edge of face.slice(1))c.lineTo(...edge);
+        c.closePath();c.clip();
+        roughBoards(c,(s,z)=>p(s,z0+z*height),{lod,seed:seed+i,lit,count:Math.round(height/.68)});
+        c.restore();
         for(const s of [.02,.98])line(c,p(s,z0),p(s,z1),'#45331f',.55);
         line(c,p(0,z0),p(1,z0),'#45331f',.6);line(c,p(0,z1),p(1,z1),'#45331f',.45);
         if(i===0){

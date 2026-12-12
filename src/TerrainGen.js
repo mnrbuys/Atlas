@@ -6,6 +6,7 @@ import { chalk, districts, fens, influence, makeBiomeClassifier } from "./world/
 import { buildRiverGuides } from "./world/river-guides.js";
 import { restoreThamesEstuary } from "./world/thames-estuary.js";
 import { restoreSevernEstuary } from "./world/severn-estuary.js";
+import { restoreClydeEstuary } from "./world/clyde-estuary.js";
 import { hasElevation } from "./world/elevation.js";
 import { addFineRelief } from "./world/fine-relief.js";
 import { makeHillshade } from "./world/hillshade.js";
@@ -217,7 +218,11 @@ export class TerrainGen {
   constructor(seed = WORLD_SEED, heights = null, cover = null) {
     const noise = makeSimplex(seed);
     this.land = coastWithFalloff(noise);
-    const tides = [restoreThamesEstuary(this.land, heights, cover), restoreSevernEstuary(this.land, heights, cover)];
+    const tides = [
+      restoreThamesEstuary(this.land, heights, cover),
+      restoreSevernEstuary(this.land, heights, cover),
+      restoreClydeEstuary(this.land, heights, cover),
+    ];
     this.coast = distanceTo(this.land, 0);
     this.seaDepth = distanceTo(this.land, 1);
     const { elevation, moisture } = initialTerrain(this.land, this.coast, noise, heights);

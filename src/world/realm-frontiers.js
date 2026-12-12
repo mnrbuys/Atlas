@@ -7,6 +7,9 @@ import { alignRiverFrontier, densify } from "./river-frontier.js";
 import { traceThamesFrontier } from "./thames-frontier.js";
 import { tidalCentre } from "./tidal-frontier.js";
 
+const SEVERN_JUNCTION = [-2.615,51.636];
+const BRISTOL_CHANNEL_JUNCTION = [-3.08,51.38];
+
 // Cartographic control points for a reconstruction of Britain immediately
 // before Hastings. River sections and dyke corridors are stylized at map scale.
 export const FRONTIERS = {
@@ -14,10 +17,13 @@ export const FRONTIERS = {
   powysSouth: {uncertain: true, points: [[-3.29,52.14],[-3.43,52.21],[-3.54,52.31],[-3.56,52.48],[-3.54,52.56],[-3.55,52.78]]},
   powysGwent: {uncertain: true, points: [[-3.06,51.99],[-3.20,52.12],[-3.29,52.14]]},
   deheubarthSouth: {uncertain: true, points: [[-3.29,52.14],[-3.49,51.99],[-3.66,51.92],[-3.75,51.83],[-3.85,51.75],[-4.03,51.67],[-4.20,51.55]]},
-  gwentWest: {uncertain: true, points: [[-3.29,52.14],[-3.24,51.99],[-3.20,51.89],[-3.14,51.81],[-3.16,51.71],[-3.11,51.65],[-3.08,51.38]]},
+  gwentWest: {uncertain: true, points: [[-3.29,52.14],[-3.24,51.99],[-3.20,51.89],[-3.14,51.81],[-3.16,51.71],[-3.11,51.65],BRISTOL_CHANNEL_JUNCTION]},
+  severnGwent: {follow: "tidal", uncertain: true, points: [
+    BRISTOL_CHANNEL_JUNCTION,[-2.96,51.455],[-2.86,51.487],[-2.76,51.54],[-2.66,51.603],SEVERN_JUNCTION,
+  ]},
   orkneySouth: {uncertain: true, points: [[-2.64,58.12],[-3.39,58.09],[-3.65,58.15],[-3.96,58.24],[-4.31,58.37],[-4.59,58.6]]},
   thamesWest: {follow: "river", points: [
-    [-3.07,51.60],[-2.78,51.58],[-2.57,51.55],[-2.37,51.54],[-2.17,51.58],
+    SEVERN_JUNCTION,[-2.570,51.628],[-2.553,51.587],[-2.57,51.55],[-2.37,51.54],[-2.17,51.58],
     [-2.01,51.65],[-1.88,51.65],[-1.76,51.62],[-1.63,51.67],[-1.54,51.71],
     [-1.38,51.71],[-1.25,51.75],[-1.22,51.67],[-1.17,51.63],[-1.14,51.54],
     [-1.08,51.52],[-.97,51.47],[-.85,51.48],[-.74,51.55],[-.63,51.52],
@@ -49,7 +55,7 @@ export const FRONTIERS = {
   ]},
   welshMarchSouth: {follow: "none", uncertain: true, points: [
     [-3.06,51.99],[-2.96,51.95],[-2.83,51.83],[-2.69,51.82],
-    [-2.63,51.75],[-2.67,51.66],[-2.70,51.59],[-2.71,51.54],
+    [-2.63,51.75],[-2.67,51.66],SEVERN_JUNCTION,
   ]},
   scotsMarch: {follow: "ridge", uncertain: true, points: [
     [-3.39,54.89],[-3.20,54.91],[-3.04,55.00],[-2.93,55.08],[-2.87,55.15],
@@ -231,13 +237,23 @@ export function projectFrontiers(terrain, waterways, shoreline) {
     if (thames && id === "thamesWest") {
       // Keep the overland approach west of the river. The mapped main stem
       // supplies the whole frontier from the upper Thames into London.
-      const approach = path.slice(0, thames.upper ? 10 : -2);
+      const approach = path.slice(3, thames.upper ? 11 : -2);
       const upper = refine([...approach, thames.west[0]], 9);
-      aligned = {...upper, points: [...upper.points.slice(0, -1), ...thames.west], riverSpans: [...upper.riverSpans, thames.west]};
+      const shore = roundFrontier(sampleFrontier(path.slice(0, 4)), new Set(), 16).slice(0, -1);
+      aligned = {...upper, points: [...shore, ...upper.points.slice(0, -1), ...thames.west],
+        riverSpans: [...upper.riverSpans, thames.west], waterPoints: [...shore, ...upper.waterPoints]};
     } else if (thames && id === "thamesEast") {
       const mouth = thames.tide.length ? thames.tide : path.slice(3, -1);
       aligned = {points: [...thames.east, ...mouth, ...densify([mouth.at(-1), path.at(-1)]).slice(1)],
         ridges: [], riverSpans: [thames.east, mouth]};
+    } else if (id === "welshMarchSouth") {
+      const inland = refine(path.slice(0, -1));
+      const shore = densify(path.slice(-2)).slice(1);
+      aligned = {...inland, points: [...inland.points, ...shore], waterPoints: [...inland.waterPoints, ...shore]};
+    } else if (follow === "tidal") {
+      // The guide follows the broad channel through its shoals, where a
+      // bank search can switch across a headland to a separate inlet.
+      aligned = {points: roundFrontier(sampleFrontier(path), new Set(), 16), ridges: [], riverSpans: []};
     } else if (id === "merseyHumber" && shoreline) {
       const mouthStart = points.findIndex(([lon]) => lon === -.72);
       const mouth = tidalCentre(shoreline, points.slice(mouthStart, -1), .10, .002);

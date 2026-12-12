@@ -78,12 +78,12 @@ function grassBrush(type, grade, variety) {
   return canvas;
 }
 
-export function makeGrassPainter(terrain, shoreline, waterways, roads, landUse, settlements) {
+export function makeGrassPainter(terrain, shoreline, waterways) {
   const brushes = new Map();
   const coast = {};
   const step = 4.45;
 
-  return (context, [left, top, right, bottom], season, inField) => {
+  return (context, [left, top, right, bottom], season, isCleared) => {
     const moving = [];
     for (let j = Math.floor((top - 6) / step); j <= Math.ceil((bottom + 11) / step); j++) {
       for (let i = Math.floor((left - 9) / step); i <= Math.ceil((right + 9) / step); i++) {
@@ -91,7 +91,6 @@ export function makeGrassPainter(terrain, shoreline, waterways, roads, landUse, 
         if (seed < .12) continue;
         const x = (i + hash(i, j, 202)) * step;
         const y = (j + hash(i, j, 203) * .82) * step;
-        if (inField?.(x, y)) continue;
         const [u, v] = unproject(x, y);
         const index = terrain.index(Math.floor(u), Math.floor(v));
         if (!terrain.land[index] || terrain.estuary[index] || terrain.lake[index]) continue;
@@ -109,6 +108,7 @@ export function makeGrassPainter(terrain, shoreline, waterways, roads, landUse, 
         const sparse = type === "pine" || type === "montane" ? .22 : 0;
         if (seed < .26 + sparse - patch * .35) continue;
         const width = 10.5 + hash(i, j, 207) * 5.9;
+        if (isCleared(x, y, width * .43)) continue;
         const distance = waterways.distance(x, y);
         const fringe = clamp((distance - width * .51) / 6, 0, 1);
         if (hash(i, j, 209) >= fringe) continue;
@@ -119,8 +119,7 @@ export function makeGrassPainter(terrain, shoreline, waterways, roads, landUse, 
         if (!brushes.has(key)) brushes.set(key, grassBrush(type, grade, variety));
         const height = width * (.51 + hash(i, j, 208) * .13);
         context.drawImage(brushes.get(key), x - width * .5, y - height * .64, width, height);
-        if (seed > .84 && roads.distance(x,y,8) > 7 && !landUse.trackNear(x,y,7)
-          && !landUse.fieldContains(x,y) && !settlements.contains(x,y,7)) {
+        if (seed > .84) {
           moving.push({x, y, seed, size: width * .49, kind: "grass"});
         }
       }

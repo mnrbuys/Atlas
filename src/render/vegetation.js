@@ -159,6 +159,7 @@ export function makeVegetationPainter(terrain, waterways, landUse, shoreline, ro
             + (hash(i, j, 53) - .5) * .32 + perlin(x / 106, y / 76, 72) * .27, 0, .999);
           plants.push({x, y, size, species, variant: Math.floor(light * 17), shrub, season});
         } else if (marker > .55 && x > left - 9 && x < right + 9 && y > top - 9 && y < bottom + 9) {
+          if (showRoads && (roads.distance(x, y, 10) < 7 || landUse.trackNear(x, y, 7))) continue;
           const talus = perlin(x / 26, y / 18, 701) * .28 + perlin(x / 87, y / 58, 702) * .35;
           if (detail && ROCK.has(biome) && marker < .68 - talus) continue;
           context.globalAlpha = clamp(1 + terrain.hillshade[index] * .68, .46, 1);

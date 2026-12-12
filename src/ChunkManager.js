@@ -93,14 +93,18 @@ export class ChunkManager {
       return Boolean((plot && !plot.pastureType) || buildingManager.buildingAt(u, v));
     };
     const clearWoody = (u, v) => Boolean(fieldManager.fieldAt(u, v)?.pastureType);
-    const paintGrass = makeGrassPainter(terrain, shoreline, waterways, roadLayer, landUse, settlements);
+    this.grassCleared = (x, y, margin = 0) => cleared(x, y)
+      || settlements.contains(x, y, margin) || landUse.fieldContains(x, y)
+      || roadLayer.distance(x, y, margin + 6) <= margin + 3
+      || landUse.trackNear(x, y, margin + 3);
+    const paintGrass = makeGrassPainter(terrain, shoreline, waterways);
     const paintVegetation = makeVegetationPainter(terrain, waterways, landUse, shoreline, roadLayer, settlements);
     const build = (parent, season) => STYLES.map(({size, resolution, step, cache}, tier) =>
       new ChunkLayer(pixi, parent, (u, v, showRoads = true) => {
         const surface = makeChunkSurface(u, v, resolution, size);
         const {context, bounds} = surface;
         paintGround(context, bounds, step, season);
-        const grass = tier === 2 && season !== "winter" ? paintGrass(context, bounds, season, cleared) : [];
+        const grass = tier === 2 && season !== "winter" ? paintGrass(context, bounds, season, this.grassCleared) : [];
         if (season === "spring") paintSpringFlowers(context, bounds, terrain, waterways, tier, cleared);
         landUse.paint(context, bounds, tier, season, showRoads);
         if (showRoads) roadLayer.paint(context, bounds, false, tier);

@@ -56,8 +56,8 @@ export function makeAmbientMotion(map, chunks, shoreline) {
         bounds: view.cropBounds,
         clusters: view.crops.filter(({x,y}) => inBounds(x,y,bounds,14)),
       })).filter(({clusters}) => clusters.length);
-      grass = chunks.motionGrass().filter(({x, y}) => inBounds(x, y, bounds, 8)
-        && !chunks.bridgeAt(x, y) && !occupied(x, y)).slice(0, 750);
+      grass = chunks.motionGrass().filter(({x, y, size}) => inBounds(x, y, bounds, 8)
+        && !chunks.bridgeAt(x, y) && !chunks.grassCleared(x, y, size * .5)).slice(0, 750);
       rivers = [];
       for (const {points, index} of chunks.waterways.reachesIn(bounds)) {
         if (!points.some(({x, y, width}) => inBounds(x, y, bounds, width))) continue;
@@ -109,7 +109,6 @@ export function makeAmbientMotion(map, chunks, shoreline) {
       }
       context.globalAlpha = .91;
       for (const tuft of grass) {
-        if (occupied(tuft.x, tuft.y)) continue;
         const {x, y, seed} = tuft;
         const phase = seconds * 2.7 + x * .045 + y * .023;
         const bend = Math.sin(phase) * 2.4 + Math.sin(phase * 1.6 + seed) * .6;
@@ -146,6 +145,7 @@ export function makeAmbientMotion(map, chunks, shoreline) {
         }
         paintLeaves(hedgeLeaves);
       }
+      chunks.structures.occludeMotion(context);
     },
   };
 }

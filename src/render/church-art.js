@@ -106,7 +106,7 @@ export function makeChurchSurface(building,frozen,lod=0,seed=0){
   const u=building.u1-building.u0,v=building.v1-building.v0;
   const point=(s,t)=>{const [x,y]=[[s,t],[1-t,s],[1-s,1-t],[t,1-s]][turn];return project(x*u,y*v);};
   const bounds=buildingBounds(building);
-  const towerHeight=stone?15.6:14.2,spireHeight=stone?12.4:11.4;
+  const towerHeight=stone?12:11,spireHeight=stone?8.8:8;
   const tip=lift(point(.5,.205),towerHeight+spireHeight+2.3);
   bounds[1]=Math.min(bounds[1],tip[1]-1);
   const surface=structureSurface(bounds,c=>{
@@ -119,7 +119,7 @@ export function makeChurchSurface(building,frozen,lod=0,seed=0){
     if(hash(seed,2,65)>.40)plants.push({p:point(side?.91:.09,.83+hash(seed,3,65)*.06),tree:true,seed:seed+23});
     if(lod<2)for(const [i,[s,t]] of [[.13,.12],[.87,.13],[.10,.66],[.90,.69],[.20,.95],[.81,.94]].entries())if(i<2||hash(seed,i,66)>.38)plants.push({p:point(s,t),tree:false,seed:seed+40+i});
     for(const {p,tree} of plants)oval(c,[p[0]+.5,p[1]+.12],tree?1.7:1.0,tree?.58:.35,'#20291f55');
-    const parts=[{kind:'tower',l:.28,r:.72,a:.075,b:.335,h:towerHeight,rise:spireHeight},{kind:'nave',l:.17,r:.83,a:.33,b:.74,h:8.2,rise:4.7},{kind:'chancel',l:.26,r:.74,a:.735,b:.94,h:6.5,rise:3.5}];
+    const parts=[{kind:'tower',l:.28,r:.72,a:.075,b:.335,h:towerHeight,rise:spireHeight},{kind:'nave',l:.17,r:.83,a:.33,b:.74,h:7.4,rise:4.1},{kind:'chancel',l:.26,r:.74,a:.735,b:.94,h:6.2,rise:3.1}];
     const scene=[...parts.map(part=>({y:point(.5,(part.a+part.b)/2)[1],part})),...plants.map(plant=>({y:plant.p[1],plant}))].sort((a,b)=>a.y-b.y);
     for(const item of scene){
       if(item.plant){const {p,tree,seed}=item.plant;plant(c,p,tree,seed,frozen,lod);continue;}

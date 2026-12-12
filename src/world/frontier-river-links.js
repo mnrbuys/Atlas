@@ -24,6 +24,13 @@ function nearestReach(waterways, [u, v]) {
   return nearest;
 }
 
+export function riverAnchor(waterways, lonLat) {
+  const match = waterways?.reachesIn && nearestReach(waterways, geoToTerrain(...lonLat));
+  if (!match) return null;
+  const {x, y} = waterways.centerline(match.index)[match.position];
+  return unprojectTerrain(x, y);
+}
+
 function downstream(terrain, waterways, start, end) {
   const points = [], visited = new Set();
   for (let index = start.index; index >= 0 && !visited.has(index) && visited.size < 160; index = terrain.downstream[index]) {
@@ -43,7 +50,11 @@ function downstream(terrain, waterways, start, end) {
 }
 
 export function connectFrontierMeanders(id, alignment, terrain, waterways) {
-  if (!links[id] || !waterways?.reachesIn) return alignment;
+  return connectRiverSections(alignment, terrain, waterways, links[id] ?? []);
+}
+
+export function connectRiverSections(alignment, terrain, waterways, sections) {
+  if (!sections.length || !waterways?.reachesIn) return alignment;
   const riverSpans = [...alignment.riverSpans];
   let points = alignment.points;
   const closest = target => {
@@ -54,14 +65,22 @@ export function connectFrontierMeanders(id, alignment, terrain, waterways) {
     }
     return nearest;
   };
-  for (const pair of links[id]) {
+  for (const pair of sections) {
     const anchors = pair.map(point => geoToTerrain(...point));
     const [a, b] = anchors.map(anchor => nearestReach(waterways, anchor));
     if (!a || !b) continue;
-    const path = downstream(terrain, waterways, a, b) ?? downstream(terrain, waterways, b, a)?.reverse();
+    let path = downstream(terrain, waterways, a, b) ?? downstream(terrain, waterways, b, a)?.reverse();
     if (!path) continue;
-    const [first, last] = anchors.map(closest);
-    if (!first || first >= last || last >= points.length - 1) continue;
+    let [first, last] = anchors.map(closest);
+    if (first > last) {
+      [first, last] = [last, first];
+      path.reverse();
+    }
+    const same = ([x, y], [u, v]) => Math.hypot(x - u, y - v) < 1e-7;
+    // Only replace a shared endpoint if the caller has already placed it on
+    // this river anchor. All incident surveys will then retain the junction.
+    if (first >= last || (!first && !same(points[0], path[0]))
+      || (last === points.length - 1 && !same(points[last], path.at(-1)))) continue;
     points = [...points.slice(0, first), ...path, ...points.slice(last + 1)];
     riverSpans.push(path);
   }

@@ -34,7 +34,8 @@ function loading(message) {
 async function start() {
   const map = document.getElementById("map");
   const camera = new Camera(matchMedia("(max-width: 760px)"), matchMedia("(prefers-reduced-motion: reduce)"));
-  const [elevation, cover, subregionData] = await Promise.all([loadElevation(), loadHabitat(), loadSubregions()]);
+  const subregionData = loadSubregions();
+  const [elevation, cover] = await Promise.all([loadElevation(), loadHabitat()]);
   await loading("Building terrain and waterways…");
   const terrain = new TerrainGen(undefined, elevation, cover);
   const query = new URLSearchParams(window.location.search);
@@ -49,7 +50,7 @@ async function start() {
   fields.setBuildingOverlap(rect => buildings.overlaps(rect));
   const roadManager = new RoadManager();
   await loading("Preparing the atlas view…");
-  const renderer = await createMapRenderer(map, terrain, fields, buildings, roadManager, subregionData);
+  const renderer = await createMapRenderer(map, terrain, fields, buildings, roadManager);
   const contourToggle = document.getElementById("contours-toggle");
   contourToggle.checked = false;
   const contours = makeContours(map, terrain, contourToggle, document.getElementById("contour-spacing"));
@@ -61,9 +62,11 @@ async function start() {
   const weatherEffects = makeWeatherEffects(document.getElementById("weather-effects"));
   const calendarHUD = createCalendarHUD(document.getElementById("calendar-hud"), calendar);
   const subregionToggle = document.getElementById("subregions-toggle");
-  subregionToggle.disabled = !renderer.subregionLabels.length;
+  subregionToggle.disabled = true;
+  const subregionLabel = subregionToggle.closest("label");
+  subregionLabel.title = "Loading historical sub-regions…";
   subregionToggle.addEventListener("change", () => { needsRender = true; });
-  const hud = createHud(camera, renderer.roads, renderer.riverNames, renderer.subregionLabels);
+  const hud = createHud(camera, renderer.roads, renderer.riverNames);
   roadManager.addEventListener("roaddemolished", hud.refreshRoads);
   function focusPlacement() {
     const minZoom = 2;
@@ -218,6 +221,19 @@ async function start() {
   document.addEventListener("visibilitychange", () => { lastFrame = performance.now(); });
   frame(lastFrame);
   notice.hidden = true;
+
+  // Paint a playable map before doing optional historical boundary work.
+  requestAnimationFrame(() => setTimeout(async () => {
+    try {
+      const labels = await renderer.loadSubregions(await subregionData);
+      hud.addSubregionLabels(labels);
+      subregionToggle.disabled = !labels.length;
+      needsRender = true;
+    } catch (error) {
+      console.warn("Historical sub-regions could not be prepared.", error);
+    }
+    subregionLabel.title = subregionToggle.disabled ? "Historical sub-regions are unavailable." : "";
+  }, 0));
 }
 
 start().catch(error => {

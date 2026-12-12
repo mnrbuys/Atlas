@@ -1,4 +1,4 @@
-import { PLACEMENT_CELL_SIZE, project, unproject } from "../world/grid.js";
+import { PLACEMENT_CELL_SIZE, gridSideAllowed, project, unproject } from "../world/grid.js";
 import { ROAD_SURFACES, roadTravelHours } from "../world/roads.js";
 import { roadFootprintCells } from "../render/roads.js";
 
@@ -107,10 +107,9 @@ export class RoadManager extends EventTarget {
     const projected=points.map(p=>project(...p));
     if (points.length<2 || new Set(points.map(p=>p.join(","))).size!==points.length)
       return {points:projected,reason:"Choose distinct road points."};
-    const axisAligned=(a,b)=>a[0]===b[0] || a[1]===b[1];
     const centered=n=>Math.abs((n/PLACEMENT_CELL_SIZE)%1-.5)<1e-7;
-    if (grid && points.some((p,i)=>p.some(n=>!centered(n)) || (i>0 && !axisAligned(points[i-1],p))))
-      return {points:projected,reason:"Grid roads need cell-centred, aligned PIs."};
+    if (grid && points.some((p,i)=>p.some(n=>!centered(n)) || (i>0 && !gridSideAllowed(points[i-1],p))))
+      return {points:projected,reason:"Grid roads need cell-centred PIs along an axis or at 45°."};
     const shaped=shapeRoad(projected,rounded && !grid);
     const intersections=this.#intersections(shaped.path);
     const path=intersections.points, pivots=[...shaped.pivots,...intersections.pivots];
@@ -123,10 +122,8 @@ export class RoadManager extends EventTarget {
       return blocked("Keep PIs on dry ground clear of bridge approaches.");
     const prepared=prepare({points:path,surface});
     const {segments,bridges}=prepared;
-    if (grid && segments.some(({p,q})=>{
-      const a=unproject(...p),b=unproject(...q);
-      return Math.min(Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1]))>1e-7;
-    })) return blocked("Keep grid-road bridges and their approaches on one axis.");
+    if (grid && segments.some(({p,q})=>!gridSideAllowed(unproject(...p),unproject(...q),1e-7)))
+      return blocked("Keep grid-road bridges and their approaches straight along a grid direction.");
     if (bridges.some(({start, end}) => {
       const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
       const steps = Math.max(2, Math.ceil(length / 7));

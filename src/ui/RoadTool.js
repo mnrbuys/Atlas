@@ -3,7 +3,7 @@ import { drawIcon } from "./decoration.js";
 import { MAP_HEIGHT, MAP_WIDTH, TERRAIN_FADE_END } from "../config.js";
 import { clamp } from "../math.js";
 import { ROAD_SURFACES } from "../world/roads.js";
-import { PLACEMENT_CELL_SIZE, project, snapPlacementCell, snapPlacementCenter, unproject } from "../world/grid.js";
+import { PLACEMENT_CELL_SIZE, project, snapPlacementCell, snapPlacementCenter, snapGridRun, unproject } from "../world/grid.js";
 
 export function bindRoadTool(map, camera, roads, {focus,onStart}) {
   const button=document.getElementById("road-toggle");
@@ -30,18 +30,18 @@ export function bindRoadTool(map, camera, roads, {focus,onStart}) {
   function tileAt(x,y) {
     const position=unproject(...camera.worldAt(x,y));
     if (!grid()) return position;
-    const next=position.map(snapPlacementCenter);
     const last=pis.at(-1);
-    if (last) {
-      const [u,v]=position.map((value,i)=>Math.abs(value-last[i]));
-      const fixed=u>=v ? 1 : 0;
-      next[fixed]=last[fixed];
-    }
-    return next;
+    return last ? snapGridRun(last,position) : position.map(snapPlacementCenter);
   }
-  const nearLast=(x,y)=>{
-    if (!pis.length) return false;
-    const [px,py]=screen(pis.at(-1));
+  const nearLast=(x,y,next)=>{
+    const last=pis.at(-1);
+    if (!last) return false;
+    // Adjacent diagonal centres can be closer than 13 pixels at town zoom.
+    if (grid()) {
+      const [u,v]=next??tileAt(x,y);
+      return u===last[0]&&v===last[1];
+    }
+    const [px,py]=screen(last);
     return Math.hypot(x-px,y-py)<=13;
   };
   for (const [value,entry] of Object.entries(ROAD_SURFACES)) {
@@ -78,7 +78,7 @@ export function bindRoadTool(map, camera, roads, {focus,onStart}) {
       return;
     }
     if (mode!=="road") return;
-    const next=tileAt(x,y), near=nearLast(x,y);
+    const next=tileAt(x,y), near=nearLast(x,y,next);
     if (!force && point?.[0]===next[0] && point?.[1]===next[1] && anchored===near) return;
     point=next;anchored=near;
     if (camera.zoom<TERRAIN_FADE_END) {
@@ -204,7 +204,7 @@ export function bindRoadTool(map, camera, roads, {focus,onStart}) {
         return true;
       }
       pointer=[x,y];update(x,y,true);
-      if (!point||nearLast(x,y)) return true;
+      if (!point||nearLast(x,y,point)) return true;
       const reason=roads.startReason(point);
       if (reason) {status.textContent=reason;return true;}
       pis.push(point);finish.disabled=pis.length<2;

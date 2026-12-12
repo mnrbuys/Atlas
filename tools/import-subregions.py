@@ -27,7 +27,6 @@ WELSH_TERRITORIES = {"Powys Fadog": "Northern Powys", "Powys Wenwynwyn": "Southe
 # Geographic control points for early territories, provinces and island groups.
 # These are interpretive outlines for named territories, not survey polygons.
 AUTHORED = [
-    ("City of London", "Urban territory", [(-.114,51.511),(-.111,51.517),(-.093,51.520),(-.079,51.517),(-.075,51.510),(-.086,51.507),(-.102,51.509)]),
     ("Lothian", "Province", [(-3.81,56.08),(-3.45,56.02),(-2.52,56.12),(-1.80,55.93),(-2.15,55.57),(-3.15,55.47),(-3.79,55.80)]),
     ("Fife", "Province", [(-3.81,56.08),(-3.53,56.23),(-3.34,56.36),(-2.78,56.43),(-2.45,56.40),(-2.52,56.12),(-3.45,56.02)]),
     ("Strathclyde", "Territory", [(-5.20,55.95),(-4.57,55.99),(-3.79,55.80),(-3.15,55.47),(-3.76,54.67),(-5.16,54.66)]),

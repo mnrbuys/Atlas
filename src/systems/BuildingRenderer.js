@@ -141,6 +141,19 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
     animate(now){if(!entries.size)return false;const seconds=now/1000;let updated=0;
       for(const {effect} of entries.values()){if(!effect||seconds-effect.active.last<1/30)continue;drawEffects(effect,seconds);if(++updated>=72)break;}
       return updated>0;},
+    occludeMotion(context) {
+      if (!entries.size) return;
+      // Ambient animation uses a separate canvas above the map. Punch out the
+      // same painted silhouettes as Pixi, including roofs above the footprint.
+      context.save();
+      context.globalCompositeOperation = "destination-out";
+      for (const [site, {asset, snow, group}] of entries) {
+        if (isPasture(site.type)) continue;
+        const {surface} = snow?.sprite.alpha > .5 ? snow.asset : asset;
+        context.drawImage(surface.canvas, group.x + surface.left, group.y + surface.top, surface.width, surface.height);
+      }
+      context.restore();
+    },
     pick(x,y,u,v){const frontFirst=[...entries].sort(([,a],[,b])=>b.group.zIndex-a.group.zIndex||layer.getChildIndex(b.group)-layer.getChildIndex(a.group));
       for(const [site,{scenery,asset:{surface},group}] of frontFirst){const px=Math.floor((x-group.x-surface.left)*surface.canvas.width/surface.width),py=Math.floor((y-group.y-surface.top)*surface.canvas.height/surface.height);
         if(px<0||py<0||px>=surface.canvas.width||py>=surface.canvas.height)continue;
