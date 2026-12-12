@@ -15,7 +15,6 @@ import { buildingBounds } from "./render/building-art.js";
 import { paintSpringFlowers } from "./render/seasonal.js";
 import { fieldCorners } from "./systems/FieldManager.js";
 import { createBuildingRenderer } from "./systems/BuildingRenderer.js";
-import { makeWaterways } from "./render/waterways.js";
 import { PLACEMENT_CELL_SIZE, project, terrainDetailTier, unproject, visibleChunks } from "./world/grid.js";
 const STYLES = [
   { size: CHUNK_SIZE, resolution: .55, step: 7, cache: 16 },
@@ -40,8 +39,7 @@ function fieldGroundBounds({u0,v0,u1,v1}) {
 }
 export class ChunkManager {
   #tier = 0;
-  constructor(pixi, world, terrain, shoreline, roads, fieldManager, buildingManager, roadManager) {
-    const waterways = makeWaterways(terrain, shoreline);
+  constructor(pixi, world, terrain, shoreline, roads, fieldManager, buildingManager, roadManager, waterways) {
     const paintGround = makeGroundPainter(terrain, shoreline, waterways);
     this.waterways = waterways;
     const landAt = (x,y) => {

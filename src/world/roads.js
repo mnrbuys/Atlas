@@ -14,6 +14,36 @@ Object.defineProperty(ROAD_SURFACES, Road.MUD, {
 });
 
 const KM_PER_TILE = 111.2 / (83.9569 * MAP_SCALE);
+const BRIDGE_COST = 52;
+
+function roadPoint(u, v) {
+  return project(snapPlacementCenter((u + .5) * TERRAIN_TILE_SPAN),
+    snapPlacementCenter((v + .5) * TERRAIN_TILE_SPAN));
+}
+
+function bridgeCosts(terrain, waterways) {
+  const edges = new Uint8Array(W * H), nodes = new Uint8Array(W * H);
+  return (i, j, u, v, dx, dy) => {
+    // The rendered ribbon can cross a dry-to-dry move or run beside the
+    // source sample that owns it. Cache undirected edge tests across searches.
+    if (!waterways || Math.min(terrain.streamDistance[i], terrain.streamDistance[j]) > 38) return 0;
+    const from = Math.min(i, j);
+    const offset = Math.abs(i - j);
+    const bit = 1 << (offset === 1 ? 0 : offset === W - 1 ? 1 : offset === W ? 2 : 3);
+    if (!(edges[from] & (bit << 4))) {
+      const a = roadPoint(u, v), b = roadPoint(u + dx, v + dy);
+      edges[from] |= bit << 4;
+      if (waterways.crossesChannel(...a, ...b)) {
+        edges[from] |= bit;
+        if (!nodes[i]) nodes[i] = waterways.channelDistance(...a) < 1 ? 2 : 1;
+        if (!nodes[j]) nodes[j] = waterways.channelDistance(...b) < 1 ? 2 : 1;
+      }
+    }
+    if (!(edges[from] & bit)) return 0;
+    return (nodes[i] === 2 ? 0 : BRIDGE_COST) + (nodes[j] === 2 ? 10 : 4);
+  };
+}
+
 export function roadTravelHours(points, surface) {
   let tiles = 0;
   let [u, v] = unproject(...points[0]);
@@ -24,7 +54,7 @@ export function roadTravelHours(points, surface) {
   }
   return tiles * KM_PER_TILE / ROAD_SURFACES[surface].speed;
 }
-function route(terrain, from, to, cost, previous) {
+function route(terrain, from, to, cost, previous, bridgeCost) {
   const goalU = to % W, goalV = Math.floor(to / W);
   cost.fill(Infinity);
   previous[from] = -1;
@@ -61,9 +91,7 @@ function route(terrain, from, to, cost, previous) {
       const points = [];
       // Source raster centres can land on playable grid lines after scaling.
       for (let j = i; j !== -1; j = previous[j]) {
-        const u = snapPlacementCenter((j % W + .5) * TERRAIN_TILE_SPAN);
-        const v = snapPlacementCenter((Math.floor(j / W) + .5) * TERRAIN_TILE_SPAN);
-        points.push(project(u, v));
+        points.push(roadPoint(j % W, Math.floor(j / W)));
       }
       return points.reverse();
     }
@@ -80,7 +108,7 @@ function route(terrain, from, to, cost, previous) {
       const step = Math.hypot(dx, dy) * (1 + .035 * slope + .003 * slope ** 2
         + (marsh ? 2.3 : 0) + (terrain.channel[j] === 2 ? 7 + Math.log2(terrain.flow[j] / 112) * 2 : terrain.channel[j] ? 2.3 : 0)
         + (terrain.estuary[j] ? 8 : 0));
-      const next = cost[i] + step;
+      const next = cost[i] + step + bridgeCost(i, j, u, v, dx, dy);
       if (next >= cost[j] - .0001) continue;
       cost[j] = next;
       previous[j] = i;
@@ -89,7 +117,7 @@ function route(terrain, from, to, cost, previous) {
   }
   return null;
 }
-export function makeRoadNetwork(terrain) {
+export function makeRoadNetwork(terrain, waterways) {
   const towns = places.filter(place => !place.region && !place.viewpoint);
   const cells = towns.map(({x,y}) => {
     const [u,v] = unprojectTerrain(x,y);
@@ -103,18 +131,24 @@ export function makeRoadNetwork(terrain) {
   });
   const cost = new Float32Array(W * H);
   const previous = new Int32Array(W * H);
+  const bridgeCost = bridgeCosts(terrain, waterways);
   const edges = towns.flatMap((a,i)=>towns.slice(i+1).map((b,k)=>[i,i+k+1,Math.hypot(a.x-b.x,(a.y-b.y)*1.45)]))
     .sort((a,b)=>a[2]-b[2]);
   const components=towns.map((_,i)=>i), roads=[];
   for(const [a,b,distance] of edges) {
     const join=components[a]!==components[b];
     if ((!join && distance>5100 * MAP_SCALE) || cells[a]<0 || cells[b]<0) continue;
-    const points=route(terrain,cells[a],cells[b],cost,previous);
+    const points=route(terrain,cells[a],cells[b],cost,previous,bridgeCost);
     if (!points) continue;
     const cornerCut = PLACEMENT_CELL_SIZE * 2;
     const smooth=[points[0]];
     for(let i=1;i<points.length-1;i++) {
       const p=points[i], q=points[i-1], r=points[i+1];
+      // A chamfer near the bank can cut across water that the route avoided.
+      if (waterways && waterways.distance(...p) < 35) {
+        smooth.push(p);
+        continue;
+      }
       smooth.push(p.map((value, axis) => value + (q[axis] - value) * cornerCut),
         p.map((value, axis) => value + (r[axis] - value) * cornerCut));
     }

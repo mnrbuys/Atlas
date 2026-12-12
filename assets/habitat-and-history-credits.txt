@@ -25,3 +25,24 @@ https://www.britannica.com/place/Scotland/Scotland-from-the-11th-century
 Realm lines are drawn for the game from historical regions and geographic
 features. The landscape is modern and the records are uneven. The dyke, river
 and watershed lines indicate corridors rather than surveyed 1066 borders.
+
+Historical sub-regions
+Open Domesday, county names and territorial context from the 1086 survey.
+https://opendomesday.org/county/
+Office for National Statistics, Ancient Counties (December 1921) Boundaries
+EW BGC. Contains OS and ONS data © Crown copyright and database right.
+Open Government Licence v3.0. These polygons are a geographic proxy for
+older English shires; the atlas omits later county names such as London.
+https://www.arcgis.com/home/item.html?id=2fa65d6960a14a7ab4c2d9390b142258
+https://www.ons.gov.uk/methodology/geography/licences
+Royal Commission on the Ancient and Historical Monuments of Wales,
+Cantref Boundaries of Wales. © Crown copyright RCAHMW. The Welsh geometry
+in assets/subregions.json is adapted under the Non-Commercial Government
+Licence v2.0. The source reconstructs pre-16th-century land divisions and
+does not date every boundary. Later Powys names are shown as geographic sectors.
+https://www.arcgis.com/home/item.html?id=005b3d01dc3d4448ac748f9e4ad46384
+https://www.nationalarchives.gov.uk/doc/non-commercial-government-licence/version/2/
+Scottish provinces, northern territories and Norse island groups use approximate
+geographic outlines. Context for this period is given in Scotland from the
+11th century (Britannica), including Alba and the Norse earldom.
+https://www.britannica.com/place/Scotland/Scotland-from-the-11th-century

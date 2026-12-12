@@ -19,6 +19,7 @@ import { createFieldInspector } from "./ui/FieldInspector.js";
 import { Calendar } from "./systems/Calendar.js";
 import { Weather, makeWeatherEffects } from "./systems/Weather.js";
 import { seasonalLayers } from "./render/seasonal.js";
+import { loadSubregions } from "./world/subregions.js";
 import { loadHabitat } from "./world/habitat.js";
 import { loadElevation } from "./world/elevation.js";
 import { unproject } from "./world/grid.js";
@@ -33,7 +34,7 @@ function loading(message) {
 async function start() {
   const map = document.getElementById("map");
   const camera = new Camera(matchMedia("(max-width: 760px)"), matchMedia("(prefers-reduced-motion: reduce)"));
-  const [elevation, cover] = await Promise.all([loadElevation(), loadHabitat()]);
+  const [elevation, cover, subregionData] = await Promise.all([loadElevation(), loadHabitat(), loadSubregions()]);
   await loading("Building terrain and waterways…");
   const terrain = new TerrainGen(undefined, elevation, cover);
   const query = new URLSearchParams(window.location.search);
@@ -48,7 +49,7 @@ async function start() {
   fields.setBuildingOverlap(rect => buildings.overlaps(rect));
   const roadManager = new RoadManager();
   await loading("Preparing the atlas view…");
-  const renderer = await createMapRenderer(map, terrain, fields, buildings, roadManager);
+  const renderer = await createMapRenderer(map, terrain, fields, buildings, roadManager, subregionData);
   const contourToggle = document.getElementById("contours-toggle");
   contourToggle.checked = false;
   const contours = makeContours(map, terrain, contourToggle, document.getElementById("contour-spacing"));
@@ -59,7 +60,10 @@ async function start() {
   const weather = new Weather();
   const weatherEffects = makeWeatherEffects(document.getElementById("weather-effects"));
   const calendarHUD = createCalendarHUD(document.getElementById("calendar-hud"), calendar);
-  const hud = createHud(camera, renderer.roads, renderer.riverNames);
+  const subregionToggle = document.getElementById("subregions-toggle");
+  subregionToggle.disabled = !renderer.subregionLabels.length;
+  subregionToggle.addEventListener("change", () => { needsRender = true; });
+  const hud = createHud(camera, renderer.roads, renderer.riverNames, renderer.subregionLabels);
   roadManager.addEventListener("roaddemolished", hud.refreshRoads);
   function focusPlacement() {
     const minZoom = 2;
@@ -191,9 +195,9 @@ async function start() {
     const animate = camera.zoom >= 3 && !camera.reducedMotion && !document.hidden;
     if (needsRender || moved || fieldsChanged || buildingOverlayChanged || seasonKey !== previousSeason || nextOpacity !== detailOpacity || (animate && !wasAnimating)) {
       detailOpacity = nextOpacity;
-      const { count, pending, tier } = renderer.draw(camera, detailOpacity, animate, recipe, buildMenu.placement, now);
+      const { count, pending, tier } = renderer.draw(camera, detailOpacity, animate, recipe, buildMenu.placement, now, subregionToggle.checked);
       map.dataset.lod = String(tier);
-      hud.update(count, detailOpacity, renderer.realm);
+      hud.update(count, detailOpacity, renderer.realm, subregionToggle.checked ? renderer.subregion : null, subregionToggle.checked);
       needsRender = pending;
     }
     const local = weather.sample(...unproject(camera.x, camera.y));

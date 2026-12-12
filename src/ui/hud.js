@@ -9,7 +9,7 @@ import { drawIcon, icon } from "./decoration.js";
 
 const el = id => document.getElementById(id);
 
-export function createHud(camera, roads, riverNames) {
+export function createHud(camera, roads, riverNames, subregionPlaces) {
   const labels = el("labels");
   const directory = el("places");
   const regionalTab = el("regional");
@@ -30,6 +30,17 @@ export function createHud(camera, roads, riverNames) {
   const riverLabels = [];
   const realmRibbon = el("realm-ribbon");
   const ribbonName = el("realm-ribbon-name");
+
+  const subregionRibbon = el("subregion-ribbon-name");
+  const subregionLabels = subregionPlaces.map(place => {
+    const label = document.createElement("div");
+    label.className = "map-label subregion";
+    label.textContent = place.name;
+    label.title = place.kind;
+    label.hidden = true;
+    labels.append(label);
+    return {...place, label};
+  });
 
   function setupLabels() {
     for (const place of places) {
@@ -142,7 +153,7 @@ export function createHud(camera, roads, riverNames) {
     camera.fitIsland();
   }
 
-  function update(chunkCount, detailOpacity, realm) {
+  function update(chunkCount, detailOpacity, realm, subregion, showSubregions) {
     const [u, v] = unproject(camera.x, camera.y);
     const coordinates = `${clamp(Math.floor(u), 0, MAP_WIDTH - 1)} / ${clamp(Math.floor(v), 0, MAP_HEIGHT - 1)}`;
     const zoomText = `${camera.zoom.toFixed(camera.zoom < .1 ? 3 : 2)}×`;
@@ -167,7 +178,9 @@ export function createHud(camera, roads, riverNames) {
     const ribbon = mode === "countryside" && realm;
     realmRibbon.hidden = !ribbon;
     if (ribbon && ribbonName.textContent !== realm.name) ribbonName.textContent = realm.name;
-    const view = realm && !ribbon ? `${base} · ${realm.name}` : base;
+    subregionRibbon.hidden = !ribbon || !subregion;
+    if (subregion && subregionRibbon.textContent !== subregion.name) subregionRibbon.textContent = subregion.name;
+    const view = realm && !ribbon ? `${base} · ${realm.name}` + (mode === "settlement" && subregion ? ` · ${subregion.name}` : "") : base;
     if (view !== previousView) {
       el("current-view").textContent = view;
       el("current-view").title = realm && !ribbon ? `${realm.name}, ${realm.kind} (1066)` : "";
@@ -241,6 +254,18 @@ export function createHud(camera, roads, riverNames) {
       label.style.setProperty("--river-leader-length", clamp(Math.abs(dy) - 8, 0, 22) + "px");
       label.style.setProperty("--river-leader-top", dy > 0 ? "auto" : "100%");
       label.style.setProperty("--river-leader-bottom", dy > 0 ? "100%" : "auto");
+      label.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`;
+    }
+    for (const {label, name, point} of subregionLabels) {
+      label.hidden = true;
+      if (!showSubregions || camera.zoom < .014 || mode !== "regional") continue;
+      const [x, y] = camera.screenAt(...point);
+      const width = name.length * 3.7 + 7;
+      if (x < Math.max(38, width) || x > camera.width - Math.max(38, width)
+        || y < 77 || y > camera.height - 49
+        || occupied.some(([px, py, w, h]) => Math.abs(x - px) < w + width && Math.abs(y - py) < h + 10)) continue;
+      occupied.push([x, y, width, 9]);
+      label.hidden = false;
       label.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`;
     }
   }

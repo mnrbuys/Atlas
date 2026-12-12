@@ -311,14 +311,18 @@ header{
 .legend .lake{background:#3b6a75}
 .legend .pinewood{background:#406653}
 .legend .wet-woodland{background:#4a7460}
-.legend .realm-line{height:3px;background:#000;border-color:#bcb5a3}
+.legend .realm-line{height:3px;background:#353535;border-color:#bcb5a3}
 
 #map>.realm-borders{position:absolute;inset:0;pointer-events:none;z-index:1}
 #realm-ribbon{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);isolation:isolate;
   white-space:nowrap;pointer-events:none;color:#53341e;font:700 18px/1 var(--serif);letter-spacing:.045em;
   filter:drop-shadow(0 2px 2px #0b100ac0)}
-#realm-ribbon span{display:block;min-width:104px;padding:4px 14px;text-align:center;
+#realm-ribbon .realm-ribbon-face{display:block;min-width:104px;padding:4px 14px;text-align:center;
   background:linear-gradient(#f2e6c8,#d7b985);border:1px solid #987344;box-shadow:inset 0 0 0 2px #f7e8be90}
+#subregion-ribbon-name{display:block;max-width:43vw;overflow:hidden;text-overflow:ellipsis;font:700 11px/1.1 var(--serif);color:#61492e}
+#subregion-ribbon-name[hidden]{display:none}
+.map-label.subregion{color:#4c3525;font:italic 700 15px/1 var(--serif);text-shadow:0 0 4px #e7d8b8,0 1px 2px #eeddc0}
+.projection{max-width:58%;overflow:hidden;text-overflow:ellipsis}
 #realm-ribbon::before,#realm-ribbon::after{content:"";position:absolute;top:3px;bottom:-2px;width:17px;z-index:-1;
   background:linear-gradient(#b09056,#87653a);clip-path:polygon(0 0,100% 0,100% 100%,0 100%,24% 50%)}
 #realm-ribbon::before{right:calc(100% - 4px)}
@@ -328,6 +332,6 @@ header{
 }
 @media(max-width:540px){
   #realm-ribbon{font-size:15px}
-  #realm-ribbon span{min-width:76px;padding:4px 8px}
+  #realm-ribbon .realm-ribbon-face{min-width:76px;padding:3px 8px}
   body[data-view="countryside"] footer .touch-hint{display:none}
 }

@@ -12,11 +12,11 @@ export function densify(points) {
   return result;
 }
 
-function findRiver(terrain, centerline, point, direction, radius) {
+function riverCandidates(terrain, centerline, point, direction, radius) {
   const [u,v] = point;
   const directionLength = Math.hypot(...direction);
-  if (!directionLength) return null;
-  let match = null, best = radius ** 2;
+  if (!directionLength) return [];
+  const matches = [];
   const reachRadius = Math.ceil(radius) + 1;
   for (let y = Math.floor(v) - reachRadius; y <= Math.floor(v) + reachRadius; y++) {
     for (let x = Math.floor(u) - reachRadius; x <= Math.floor(u) + reachRadius; x++) {
@@ -29,20 +29,22 @@ function findRiver(terrain, centerline, point, direction, radius) {
       const length = Math.hypot(dx,dy);
       if (!length) continue;
       const parallel = Math.abs(dx * direction[0] + dy * direction[1]) / (length * directionLength);
-      if (parallel < .64) continue;
+      if (parallel < .28) continue;
+      let match = null, best = radius ** 2;
       for (let j = 1; j < points.length; j++) {
         const a = points[j-1], b = points[j];
         const sx = b[0] - a[0], sy = b[1] - a[1];
         const f = clamp(((u-a[0])*sx + (v-a[1])*sy) / (sx*sx + sy*sy || 1), 0, 1);
         const bx = a[0] + sx*f, by = a[1] + sy*f;
-        const score = (u-bx)**2 + (v-by)**2 + (1-parallel) * .55 + (terrain.channel[index] === 1 ? .22 : 0);
+        const score = (u-bx)**2 + (v-by)**2 + (1-parallel) * 1.25 + (terrain.channel[index] === 1 ? .8 : 0);
         if (score >= best) continue;
         best = score;
-        match = {index, position: j-1+f, point: [bx,by]};
+        match = {index, position: j-1+f, point: [bx,by], score};
       }
+      if (match) matches.push(match);
     }
   }
-  return match;
+  return matches.sort((a, b) => a.score - b.score).slice(0, 7);
 }
 
 function downstreamSpan(terrain, centerline, a, b) {
@@ -72,32 +74,60 @@ function spanLength(points) {
   return length;
 }
 
+function connect(terrain, centerline, from, candidates, direction, gap = 1) {
+  return candidates.flatMap(to => {
+    const forward = direction !== -1 ? downstreamSpan(terrain, centerline, from, to) : null;
+    const backward = !forward && direction !== 1 ? downstreamSpan(terrain, centerline, to, from) : null;
+    const span = forward ?? backward?.reverse();
+    if (!span) return [];
+    const length = spanLength(span);
+    return length <= 5.25 * gap ? [{span, to, direction: forward ? 1 : -1, score: to.score + .22 * length}] : [];
+  }).sort((a, b) => a.score - b.score);
+}
+
 export function alignRiverFrontier(terrain, centerline, controlPath, radius) {
   const path = densify(controlPath);
   const matches = path.map((point, i) => {
-    if (i === 0 || i === path.length-1) return null; // Keep common realm junctions fixed.
-    const a = path[i-1], b = path[i+1];
-    return findRiver(terrain, centerline, point, [b[0]-a[0], b[1]-a[1]], radius);
-  });
-  const links = matches.slice(1).map((b, i) => {
-    const a = matches[i];
-    if (!a || !b) return null;
-    const forward = downstreamSpan(terrain, centerline, a,b);
-    const span = forward ?? downstreamSpan(terrain, centerline, b,a)?.reverse();
-    // Ignore close passes across a bend that would send the boundary far from its corridor.
-    return span && spanLength(span) <= 5.25 ? {span, forward: Boolean(forward)} : null;
+    // Shared junctions stay fixed so adjacent political rings meet cleanly.
+    if (i === 0 || i === path.length - 1) return [];
+    const a = path[i - 1], b = path[i + 1];
+    return riverCandidates(terrain, centerline, point, [b[0] - a[0], b[1] - a[1]], radius);
   });
   const points = [path[0]], riverSpans = [];
-  for (let i = 0; i < links.length;) {
-    const link = links[i];
-    if (!link || links[i+1]?.forward !== link.forward) {
-      points.push(path[++i]);
+  for (let i = 1; i < path.length;) {
+    // Require a continuous stretch of the same channel before leaving the
+    // historical line. This also rules out most brief perpendicular crossings.
+    let start, score = Infinity;
+    if (matches[i + 1]?.length && matches[i + 2]?.length) {
+      for (const from of matches[i]) {
+        for (const first of connect(terrain, centerline, from, matches[i + 1])) {
+          const next = connect(terrain, centerline, first.to, matches[i + 2], first.direction)[0];
+          if (!next || from.score + first.score + next.score >= score) continue;
+          score = from.score + first.score + next.score;
+          start = {first, next};
+        }
+      }
+    }
+    if (!start) {
+      points.push(path[i++]);
       continue;
     }
-    const start = i;
-    const span = link.span.slice();
-    for (i++; links[i]?.forward === link.forward; i++) span.push(...links[i].span.slice(1));
-    if (points.at(-1) === path[start]) points.pop();
+    const span = [...start.first.span, ...start.next.span.slice(1)];
+    const direction = start.first.direction;
+    let at = start.next.to;
+    i += 3;
+    while (i < path.length - 1) {
+      let gap = 1;
+      let next = connect(terrain, centerline, at, matches[i], direction)[0];
+      if (!next && i + 1 < path.length - 1) {
+        gap = 2;
+        next = connect(terrain, centerline, at, matches[i + 1], direction, gap)[0];
+      }
+      if (!next) break;
+      span.push(...next.span.slice(1));
+      at = next.to;
+      i += gap;
+    }
     points.push(...span);
     riverSpans.push(span);
   }

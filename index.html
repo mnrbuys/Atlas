@@ -68,6 +68,10 @@
     <input type="checkbox" id="contours-toggle" autocomplete="off">
     Elevation contours<span id="contour-spacing" hidden></span>
   </label>
+  <label class="contours-control">
+    <input type="checkbox" id="subregions-toggle" autocomplete="off" checked>
+    Historical sub-regions
+  </label>
   <ul>
     <li><span class="swatch ocean"></span>Deep ocean</li>
     <li><span class="swatch sea"></span>Sea</li>
@@ -226,7 +230,9 @@
     <span class="desktop-hint"><canvas class="icon" data-icon="keyboard" aria-hidden="true"></canvas>WASD to move</span>
     <span class="touch-hint"><canvas class="icon" data-icon="target" aria-hidden="true"></canvas>Pinch to zoom</span>
   </div>
-  <div id="realm-ribbon" hidden><span id="realm-ribbon-name"></span></div>
+  <div id="realm-ribbon" hidden><div class="realm-ribbon-face">
+    <span id="realm-ribbon-name"></span><small id="subregion-ribbon-name" hidden></small>
+  </div></div>
   <div class="projection"><b aria-hidden="true">◆</b><span id="current-view">Regional atlas</span></div>
 </footer>
 

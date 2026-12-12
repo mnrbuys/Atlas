@@ -161,6 +161,11 @@ function distanceFromReach(x, y, points) {
   return distance;
 }
 
+function pointSegmentSquared(x, y, ax, ay, dx, dy) {
+  const t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+  return (x - ax - dx * t) ** 2 + (y - ay - dy * t) ** 2;
+}
+
 function bucket(x, y) {
   return Math.floor(x / BUCKET_SIZE) + Math.floor(y / BUCKET_SIZE) * BUCKET_STRIDE;
 }
@@ -254,6 +259,30 @@ export function makeWaterways(terrain, shoreline) {
     return reaches;
   }
 
+  function crossesChannel(x, y, xx, yy) {
+    const left = Math.min(x, xx), right = Math.max(x, xx);
+    const top = Math.min(y, yy), bottom = Math.max(y, yy);
+    const dx = xx - x, dy = yy - y;
+    for (const {points} of reachesIn([left, top, right, bottom])) {
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1], b = points[i];
+        const width = Math.max(a.width, b.width) + 1;
+        if (Math.min(a.x, b.x) - width > right || Math.max(a.x, b.x) + width < left
+          || Math.min(a.y, b.y) - width > bottom || Math.max(a.y, b.y) + width < top) continue;
+        const sx = b.x - a.x, sy = b.y - a.y;
+        const det = dx * sy - dy * sx;
+        const f = (a.x - x) * sy - (a.y - y) * sx;
+        const g = (a.x - x) * dy - (a.y - y) * dx;
+        if (det && f / det >= 0 && f / det <= 1 && g / det >= 0 && g / det <= 1) return true;
+        if (Math.min(pointSegmentSquared(x, y, a.x, a.y, sx, sy),
+          pointSegmentSquared(xx, yy, a.x, a.y, sx, sy),
+          pointSegmentSquared(a.x, a.y, x, y, dx, dy),
+          pointSegmentSquared(b.x, b.y, x, y, dx, dy)) < width ** 2) return true;
+      }
+    }
+    return false;
+  }
+
   function rasterChannels(left, top, width, height, step) {
     const reaches = reachesIn([left, top, left + width * step, top + height * step]);
     if (!reaches.size) return null;
@@ -311,6 +340,7 @@ export function makeWaterways(terrain, shoreline) {
     mainUpstream: index => upstream[index],
     distance,
     channelDistance,
+    crossesChannel,
     freshwaterDistance,
     reachesIn,
     paint(context, bounds, tier, moving, inField) {

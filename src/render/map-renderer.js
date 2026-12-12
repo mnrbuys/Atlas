@@ -12,10 +12,12 @@ import { fieldCorners } from "../systems/FieldManager.js";
 import { hash } from "../math.js";
 import { makeAmbientMotion } from "./ambient-motion.js";
 import { makeSeasonalAtlas } from "./seasonal.js";
+import { buildSubregions } from "../world/subregions.js";
 import { makeRealmBorders } from "./realm-borders.js";
+import { makeWaterways } from "./waterways.js";
 import { makeAtlasCanvas } from "./atlas.js";
 
-export async function createMapRenderer(map, terrain, fieldManager, buildingManager, roadManager) {
+export async function createMapRenderer(map, terrain, fieldManager, buildingManager, roadManager, subregionData) {
   const pixi = await import("../../vendor/pixi.min.mjs");
   let app = new pixi.Application();
   const options = {
@@ -42,7 +44,8 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
   app.canvas.setAttribute("aria-hidden", "true");
 
   const shoreline = makeShoreline(terrain);
-  const roads = makeRoadNetwork(terrain);
+  const waterways = makeWaterways(terrain, shoreline);
+  const roads = makeRoadNetwork(terrain, waterways);
   const atlas = new pixi.Container();
   const atlasSprite = new pixi.Sprite(pixi.Texture.from(makeAtlasCanvas(terrain, shoreline), true));
   atlasSprite.width = MAP_WIDTH * ATLAS_TILE_SIZE;
@@ -53,12 +56,14 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
   atlas.setFromMatrix(new pixi.Matrix(xScale, yScale, -xScale, yScale));
   world.addChild(atlas);
   const detail = world.addChild(new pixi.Container());
-  const chunks = new ChunkManager(pixi, detail, terrain, shoreline, roads, fieldManager, buildingManager, roadManager);
+  const chunks = new ChunkManager(pixi, detail, terrain, shoreline, roads, fieldManager, buildingManager, roadManager, waterways);
   // The building renderer's container is the last thing ChunkManager adds.
   const structureLayer = detail.children.at(-1);
 
   // Realms: only the current realm keeps its full atlas colours.
   buildRealmMap(terrain, chunks.waterways);
+  const subregions = buildSubregions(subregionData, terrain, waterways, shoreline);
+  let currentSubregion = null;
   const home = places.find(place => place.id === "winchester");
   let currentRealm = Math.max(0, realmIndexAt(...unproject(home.x, home.y)));
   const overlays = new Map();
@@ -109,7 +114,7 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
 
   const matrix = new pixi.Matrix();
   const motion = makeAmbientMotion(map, chunks, shoreline);
-  const drawRealmBorders = makeRealmBorders(map, realmBorders);
+  const drawRealmBorders = makeRealmBorders(map, realmBorders, subregions.borders);
   const atlasSeasons = new Map();
   let atlasOrder = "";
 
@@ -142,6 +147,8 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
   return {
     roads,
     riverNames: riverNameAnchors(terrain, chunks.waterways, shoreline),
+    subregionLabels: subregions.labels,
+    get subregion() { return currentSubregion; },
     get realm() { return REALMS[currentRealm]; },
     get fieldLod() { return chunks.fieldRenderer.lod; },
     buildingOverlayChanged: placement => chunks.structures.changed(placement),
@@ -159,13 +166,14 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
       motion.draw(camera, now, active);
       if (animateBuildings(camera, now)) app.render();
     },
-    draw(camera, detailOpacity, animate, recipe, placement, now) {
+    draw(camera, detailOpacity, animate, recipe, placement, now, showSubregions) {
       const [a, b, c, d] = camera.projection;
       const [x, y] = camera.screenAt(0, 0);
       matrix.set(a * camera.zoom, b * camera.zoom, c * camera.zoom, d * camera.zoom, x, y);
       world.setFromMatrix(matrix);
       const here = realmAtPosition(camera.x, camera.y);
       if (here >= 0) currentRealm = here;
+      currentSubregion = showSubregions && here >= 0 ? subregions.find(camera.x, camera.y) : null;
       if (detailOpacity < 1 && displayedRealm !== currentRealm) {
         showRealm(currentRealm);
         displayedRealm = currentRealm;
@@ -184,7 +192,7 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
       map.dataset.buildingLod = String(chunks.structures.draw(camera, snow, placement));
       animateBuildings(camera, now);
       app.render();
-      drawRealmBorders(camera);
+      drawRealmBorders(camera, showSubregions);
       if (animate) motion.refresh(camera);
       return result;
     },

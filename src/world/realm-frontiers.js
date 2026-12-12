@@ -1,5 +1,6 @@
+import { mix } from "../math.js";
 import { geoToTerrain } from "./britain.js";
-import { unprojectTerrain } from "./grid.js";
+import { projectTerrain, unprojectTerrain } from "./grid.js";
 import { alignRiverFrontier, densify } from "./river-frontier.js";
 
 // Cartographic control points for a reconstruction of Britain immediately
@@ -61,20 +62,26 @@ export const FRONTIERS = {
 
 // Test both flanks across the frontier. A high slope on only one side
 // can be a valley wall, so it is not enough evidence for a crest.
-function followRidges(terrain, points, riverSpans) {
-  const riverPoints = new Set(riverSpans.flat());
-  const height = (x, y) => terrain.elevation[terrain.sampleIndex(Math.floor(x), Math.floor(y))];
+function followRidges(terrain, points, fixedSpans, radius) {
+  const fixed = new Set(fixedSpans.flat());
+  const height = (x, y) => {
+    // Elevation measurements represent the centres of source raster cells.
+    const u = Math.floor(x - .5), v = Math.floor(y - .5);
+    const a = x - .5 - u, b = y - .5 - v;
+    const at = (dx, dy) => terrain.elevation[terrain.sampleIndex(u + dx, v + dy)];
+    return mix(mix(at(0, 0), at(1, 0), a), mix(at(0, 1), at(1, 1), a), b);
+  };
   const matches = points.map(([x, y], i) => {
-    if (riverPoints.has(points[i]) || i === 0 || i === points.length - 1) return null;
+    if (fixed.has(points[i]) || i === 0 || i === points.length - 1) return null;
     const [ax, ay] = points[i - 1], [bx, by] = points[i + 1];
     const length = Math.hypot(bx - ax, by - ay);
     if (!length) return null;
     const nx = (ay - by) / length, ny = (bx - ax) / length;
     let best = null, score = 0;
-    for (let offset = -5; offset <= 5; offset++) {
+    for (let offset = -radius; offset <= radius; offset++) {
       const u = x + nx * offset, v = y + ny * offset;
       const tile = terrain.sampleIndex(Math.floor(u), Math.floor(v));
-      if (terrain.coast[tile] < 55 || terrain.lake[tile] || terrain.streamDistance[tile] < 16) continue;
+      if (!terrain.land[tile] || terrain.coast[tile] < 55 || terrain.lake[tile] || terrain.streamDistance[tile] < 16) continue;
       const crest = height(u, v);
       const flank = Math.max(height(u - 4 * nx, v - 4 * ny), height(u + 4 * nx, v + 4 * ny));
       const prominence = crest - flank;
@@ -97,22 +104,71 @@ function followRidges(terrain, points, riverSpans) {
   return {path, ridges};
 }
 
-export function projectFrontiers(terrain, waterways) {
+// Keep long sections in the body of lakes and narrow tidal waters. The
+// shoreline distance puts the line between the banks, including along lochs
+// whose observed outline does not have a flowing centreline in the river graph.
+function followWaterBodies(shoreline, points, riverSpans) {
+  if (!shoreline) return {path: points, spans: []};
+  const river = new Set(riverSpans.flat());
+  const coast = {};
+  const depth = (u, v) => {
+    const [x, y] = projectTerrain(u, v);
+    const lake = shoreline.freshwaterWorld(x, y);
+    shoreline.sampleWorld(x, y, coast);
+    return lake < 0 ? -lake : coast.distance < 0 && coast.distance >= -12 ? -coast.distance : 0;
+  };
+  const candidates = points.map(([u, v], i) => {
+    if (!i || i === points.length - 1 || river.has(points[i]) || !depth(u, v)) return null;
+    const [a, b] = points[i - 1], [c, d] = points[i + 1];
+    const length = Math.hypot(c - a, d - b);
+    if (!length) return null;
+    const nx = (b - d) / length, ny = (c - a) / length;
+    let best = {point: points[i], offset: 0}, score = depth(u, v);
+    for (let offset = -5; offset <= 5; offset += .5) {
+      const x = u + nx * offset, y = v + ny * offset;
+      const rank = depth(x, y) - Math.abs(offset) * .065;
+      if (rank <= score) continue;
+      score = rank;
+      best = {point: [x, y], offset};
+    }
+    return best;
+  });
+  const spans = [];
+  const path = points.map((point, i) => {
+    const candidate = candidates[i];
+    if (!candidate || ![candidates[i - 1], candidates[i + 1]].some(other =>
+      other && Math.abs(other.offset - candidate.offset) <= 1.75)) return point;
+    spans.push(candidate.point);
+    return candidate.point;
+  });
+  return {path, spans};
+}
+
+export function makeFrontierRefiner(terrain, waterways, shoreline) {
   const centerlines = new Map();
   const centerline = index => {
     if (!centerlines.has(index)) {
-      centerlines.set(index, waterways?.centerline(index)?.map(({x,y}) => unprojectTerrain(x,y)));
+      centerlines.set(index, waterways?.centerline(index)?.map(({x, y}) => unprojectTerrain(x, y)));
     }
     return centerlines.get(index);
   };
+  return (path, riverRadius = 4, ridgeRadius = 6) => {
+    const aligned = waterways ? alignRiverFrontier(terrain, centerline, path, riverRadius)
+      : {points: densify(path), riverSpans: []};
+    const water = followWaterBodies(shoreline, aligned.points, aligned.riverSpans);
+    const refined = followRidges(terrain, water.path, [...aligned.riverSpans, water.spans], ridgeRadius);
+    return {points: refined.path, riverSpans: aligned.riverSpans, waterPoints: water.spans, ridges: refined.ridges};
+  };
+}
+
+export function projectFrontiers(terrain, waterways) {
+  const refine = makeFrontierRefiner(terrain, waterways);
   const frontiers = {}, riverSpans = [], ridgePoints = [];
   for (const [id, {points, follow, uncertain = false}] of Object.entries(FRONTIERS)) {
     const path = points.map(point => geoToTerrain(...point));
-    const aligned = waterways ? alignRiverFrontier(terrain, centerline, path, follow === "river" ? 5 : 3)
-      : {points: densify(path), riverSpans: []};
-    const refined = followRidges(terrain, aligned.points, aligned.riverSpans);
-    frontiers[id] = refined.path;
-    ridgePoints.push(...refined.ridges);
+    const aligned = refine(path, follow === "river" ? 7 : 4);
+    frontiers[id] = aligned.points;
+    ridgePoints.push(...aligned.ridges);
     for (const span of aligned.riverSpans) riverSpans.push({points: span, uncertain});
   }
   return {frontiers, riverSpans, ridgePoints};
