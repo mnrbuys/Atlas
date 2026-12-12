@@ -2,6 +2,7 @@ import { clamp, hash, mix } from "../math.js";
 import { Road, ROAD_SURFACES } from "../world/roads.js";
 import { PLACEMENT_CELL_SIZE, TILE_HEIGHT, project, unproject } from "../world/grid.js";
 import { path, polygon } from "./chunk-surface.js";
+import { paintCloseRoadDetail } from "./road-detail.js";
 
 // A cell's projected height sets the nominal width unit for road profiles.
 const cellWidth = TILE_HEIGHT * PLACEMENT_CELL_SIZE;
@@ -24,6 +25,7 @@ function stroke(context, points, width, color) {
 
 function roadSegments(points, seed, surface) {
   const segments = [];
+  let run = 0;
   for (let i = 1; i < points.length; i++) {
     const [x, y] = points[i - 1];
     const [xx, yy] = points[i];
@@ -34,8 +36,9 @@ function roadSegments(points, seed, surface) {
     for (let j = 0; j < steps; j++) {
       const p = [mix(x, xx, j / steps), mix(y, yy, j / steps)];
       const q = [mix(x, xx, (j + 1) / steps), mix(y, yy, (j + 1) / steps)];
-      segments.push({p, q, nx, ny, seed: seed + segments.length, surface});
+      segments.push({p, q, nx, ny, seed: seed + segments.length, surface, start: run + length * j / steps, roadSeed: seed});
     }
+    run += length;
   }
   return segments;
 }
@@ -95,6 +98,10 @@ function paintSurface(context, segments, surface, tier) {
     context.stroke();
   }
   if (tier === 0) return;
+  if (tier === 2) {
+    paintCloseRoadDetail(context,segments,surface,width);
+    return;
+  }
 
   for (const {p, q, nx, ny, seed} of segments) {
     const [x, y] = p, [xx, yy] = q;
@@ -107,7 +114,7 @@ function paintSurface(context, segments, surface, tier) {
       const at = (d, across) => [mix(x,xx,d/run) + nx*across, mix(y,yy,d/run) + ny*across];
       paving(context, at, 0, run, width * (.37 + hash(seed, 0, 35) * .077), seed, tier);
     }
-    for (let i = 0; i < (tier === 2 ? 7 : 3); i++) {
+    for (let i = 0; i < 3; i++) {
       const t = hash(seed, i, 36);
       const side = i % 2 ? -1 : 1;
       const offset = i < 3 ? (hash(seed, i, 37) - .5) * (width - 2)

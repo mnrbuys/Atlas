@@ -1,7 +1,8 @@
 import { hash } from '../math.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { castShadow } from './building-shadow.js';
-import { mix, up, poly, line, oval, shadow, layout, box, roofFace, walls, sackPile, barrel } from './brewing-art.js';
+import { mix, up, poly, line, oval, shadow, layout, box, roofFace, sackPile, barrel } from './brewing-art.js';
+import { roughBoards } from './rough-timber.js';
 
 const visible=(i,turn)=>{const f=(i+turn)&3;return f===1||f===2;};
 
@@ -31,20 +32,31 @@ function crates(c,L,s,t,seed,lod){
 // louvred vents and sacks, crates and barrels in the yard.
 export function makeGranarySurface(building,frozen,lod=0,seed=0){
   const L=layout(building),{point,quad,turn}=L;
-  const rect=[.18,.18,.82,.82],floor=2.4,wallH=5.2;
+  const small=building.type==='small-granary';
+  const rect=small?[.17,.17,.83,.83]:[.18,.18,.82,.82];
+  const floor=small?1.65:2.4,wallH=small?4.25:5.2,roofRise=small?2.85:4.8;
   const ground=quad(...rect),g=ground.map(p=>up(p,floor)),e=g.map(p=>up(p,wallH));
   const ladderFront=visible(2,turn);
   const surface=structureSurface(buildingBounds(building),c=>{
-    castShadow(c,ground,floor+wallH+3);
-    for(const [k,t] of [.96,.99].entries())oval(c,point(.5,t),1.1-k*.2,.42,'#7c5c4470');
+    castShadow(c,ground,floor+wallH+roofRise*.625);
+    for(const [k,t] of [.96,.99].entries())oval(c,point(.5,t),(1.1-k*.2)*(small?.55:1),small?.24:.42,'#7c5c4470');
     const ladder=()=>{
-      const rails=[.45,.55].map(s=>[point(s,.97),up(point(s,.82),floor+.05)]);
-      for(let n=1;n<5;n++){const [a,b]=rails.map(([f,h])=>mix(f,h,n/5));line(c,a,b,'#4c3828',.3);}
-      for(const [f,h] of rails)line(c,f,h,'#5b4331',.42);
+      const rails=(small?[.42,.58]:[.45,.55]).map(s=>[point(s,.97),up(point(s,rect[3]),floor+.05)]);
+      const rungs=small?4:5;
+      for(let n=1;n<rungs;n++){const [a,b]=rails.map(([f,h])=>mix(f,h,n/rungs));line(c,a,b,'#4c3828',small?.23:.3);}
+      for(const [f,h] of rails)line(c,f,h,'#5b4331',small?.30:.42);
     };
     const center=point(.5,.5)[1];
     const props=[];
-    if(lod<2){
+    if(small&&lod<2){
+      const p=point(.86,.9);
+      props.push({y:p[1],draw:()=>{
+        c.save();c.translate(...p);c.scale(.55,.55);
+        if(hash(seed,0,53)<.5)barrel(c,[0,0],1.45,.62);
+        else sackPile(c,[0,0],seed,1);
+        c.restore();
+      }});
+    }else if(lod<2){
       const slots=[[.06,.24],[.94,.26],[.08,.9],[.92,.9],[.26,.05]];
       const kinds=[
         p=>sackPile(c,p,seed+1,lod===0?5+Math.floor(hash(seed,1,52)*4):4),
@@ -57,30 +69,35 @@ export function makeGranarySurface(building,frozen,lod=0,seed=0){
     props.filter(p=>p.y<center).sort((a,b)=>a.y-b.y).forEach(p=>p.draw());
     if(!ladderFront)ladder();
     // Staddle stones and the sill beam they carry.
-    const stones=[];for(const s of [.24,.5,.76])for(const t of [.24,.5,.76])stones.push(point(s,t));
-    stones.sort((a,b)=>a[1]-b[1]).forEach(p=>staddle(c,p,floor,frozen));
-    for(let i=0;i<4;i++)if(visible(i,turn)){const j=(i+1)&3;poly(c,[g[i],g[j],up(g[j],-.45),up(g[i],-.45)],'#5b4331');}
-    walls(c,{g,e,h:wallH,turn,upper:'studs',lod,seed,openings:(i,p,lit,H)=>{
-      poly(c,[p(0,0),p(1,0),p(1,H),p(0,H)],lit?'#94704b':'#6d5139');
-      if(lod<2)for(let z=.5;z<H;z+=lod===0?.48:.78){
-        line(c,p(0,z),p(1,z),lit?'#62462f':'#4f3829',.22);
-        if(lod===0)line(c,p(.02,z+.12),p(.98,z+.12),lit?'#b68f62':'#8a6a4b',.11);
+    const positions=small?[.24,.76]:[.24,.5,.76],stones=[];
+    for(const s of positions)for(const t of positions)stones.push(point(s,t));
+    stones.sort((a,b)=>a[1]-b[1]).forEach(p=>{
+      if(!small){staddle(c,p,floor,frozen);return;}
+      c.save();c.translate(...p);c.scale(.55,.55);staddle(c,[0,0],floor/.55,frozen);c.restore();
+    });
+    for(let i=0;i<4;i++){
+      if(!visible(i,turn))continue;
+      const j=(i+1)&3,lit=((i+turn)&3)===2;
+      const p=(s,z)=>up(mix(g[i],g[j],s),z),H=wallH;
+      poly(c,[g[i],g[j],up(g[j],-.38),up(g[i],-.38)],'#594737');
+      roughBoards(c,(s,z)=>p(s,z*H),{lod,seed:seed+i,lit,count:small?6:11});
+      for(const s of (small?[.02,.98]:[.02,.5,.98])){
+        line(c,p(s,0),p(s,H),'#4c3828',small?.32:.5);
       }
-      for(const s of [.02,.5,.98])line(c,p(s,0),p(s,H),'#4c3828',.5);
-      line(c,p(0,0),p(1,0),'#4c3828',.6);line(c,p(0,H),p(1,H),'#4c3828',.45);
       if(i===2){
-        poly(c,[p(.36,0),p(.64,0),p(.64,3.6),p(.36,3.6)],'#4a3627');
-        poly(c,[p(.38,.1),p(.62,.1),p(.62,3.45),p(.38,3.45)],lit?'#7f5e3f':'#614832');
-        if(lod<2){for(const s of [.44,.5,.56])line(c,p(s,.15),p(s,3.4),'#5a412d',.14);line(c,p(.39,.6),p(.61,3),'#a8845a',.2);}
+        const w=small?.19:.14,z=H*.69;
+        poly(c,[p(.5-w,0),p(.5+w,0),p(.5+w,z),p(.5-w,z)],'#47372b');
+        roughBoards(c,(d,s)=>p(.5+(s*2-1)*(w-.025),.10+d*(z-.24)),{lod,seed:seed+20,lit,count:4});
+        if(lod<2)line(c,p(.53-w,z*.17),p(.47+w,z*.82),lit?'#68543e':'#493b30',.24);
       }else{
-        poly(c,[p(.4,2.3),p(.6,2.3),p(.6,3.9),p(.4,3.9)],'#2f2a24');
-        if(lod<2)for(const z of [2.7,3.1,3.5])line(c,p(.41,z),p(.59,z),lit?'#a5825a':'#7e6447',.18);
+        poly(c,[p(.4,H*.44),p(.6,H*.44),p(.6,H*.75),p(.4,H*.75)],'#2f2a24');
+        if(lod<2)for(const z of [.52,.60,.68])line(c,p(.41,z*H),p(.59,z*H),lit?'#8b7656':'#6a5540',.18);
       }
-    }});
+    }
     // Thatched hipped roof with generous eaves.
     const cen=up(point(.5,.5),floor+wallH);
     const eave=e.map(p=>[cen[0]+(p[0]-cen[0])*1.18,cen[1]+(p[1]-cen[1])*1.18+.55]);
-    const peak=up(point(.5,.5),floor+wallH+4.8);
+    const peak=up(point(.5,.5),floor+wallH+roofRise);
     for(const i of [0,1,2,3].sort((a,b)=>mix(eave[a],eave[(a+1)&3],.5)[1]-mix(eave[b],eave[(b+1)&3],.5)[1])){
       const j=(i+1)&3;
       roofFace(c,[eave[i],eave[j],peak,peak],mix(eave[i],eave[j],.5)[0]<peak[0],frozen,lod,seed+i,'thatch');

@@ -50,6 +50,7 @@ function ivy(c,p,s,h,seed,frozen,lod){
 export function makeHovelSurface(building,frozen,lod=0){
   const a=building.appearanceSeed??hovelAppearance(building.id??1),seed=a.seed;
   const stone=building.type.endsWith('-stone'),small=building.type.startsWith('hovel-2x2');
+  const upper=stone?(lod<2?'rubble':'stone'):'plaster';
   const L=layout(building),{point,quad,turn}=L,effects={};
   const sLen=turn&1?building.v1:building.u1,tLen=turn&1?building.u1:building.v1;
   const alongT=tLen>=sLen;
@@ -63,7 +64,7 @@ export function makeHovelSurface(building,frozen,lod=0){
     for(const [k,t] of [.0,.35,.7].entries())oval(c,point(...doorSide.map((v,i)=>i===(front%2?0:1)?v+(v<.5?-t*.06:t*.06):v)),1.25-k*.2,.5,'#7c5c4470');
     const items=[];
     items.push({y:point(.5,.5)[1],draw:()=>{
-      gabled(c,L,{rect,h,rise,alongT,plinth:stone?0:.8,upper:stone?'stone':'plaster',roof:'thatch',lod,frozen,seed,openings:(i,p,lit,wallH)=>{
+      gabled(c,L,{rect,h,rise,alongT,plinth:stone?0:.8,upper,roof:'thatch',lod,frozen,seed,openings:(i,p,lit,wallH)=>{
         const len=Math.hypot(p(1,0)[0]-p(0,0)[0],p(1,0)[1]-p(0,0)[1])||1;
         if(hash(seed,i,213)<.55)ivy(c,p,hash(seed,i,214)<.5?.05:.95,wallH,seed+i*31,frozen,lod);
         const dw=1.05/len,ww=.62/len,gap=.45/len;

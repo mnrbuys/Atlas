@@ -3,6 +3,8 @@ import { Road, ROAD_SURFACES } from '../world/roads.js';
 import { TILE_HEIGHT, PLACEMENT_CELL_SIZE } from '../world/grid.js';
 import { hash } from '../math.js';
 import { setPastureRoadProbe, pastureRoadsChanged } from './pasture-art.js';
+import { paintCloseRoadDetail } from './road-detail.js';
+import { paintRoadSurfaceAreas } from './road-surface-area.js';
 
 const roadWidth = surface => ROAD_SURFACES[surface].widthCells * TILE_HEIGHT * PLACEMENT_CELL_SIZE;
 const bucketSize = 64;
@@ -109,7 +111,8 @@ export function makeCellRoadPainter(roads, waterways, landAt) {
     for(let row=Math.floor((top-12)/bucketSize);row<=Math.floor((bottom+12)/bucketSize);row++)
       for(let col=Math.floor((left-12)/bucketSize);col<=Math.floor((right+12)/bucketSize);col++)
         for(const segment of buckets.get(key(col,row))??[])found.add(segment);
-    return [...found];
+    return [...found].filter(({p,q})=>Math.max(p[0],q[0])>=left-12&&Math.min(p[0],q[0])<=right+12
+      &&Math.max(p[1],q[1])>=top-12&&Math.min(p[1],q[1])<=bottom+12);
   }
   function paintCorridors(ctx,segments,tier){
     if(!segments.length)return;
@@ -124,10 +127,10 @@ export function makeCellRoadPainter(roads, waterways, landAt) {
         ctx.globalAlpha=alpha;ctx.stroke();
       }
       ctx.globalAlpha=1;
-      if(!tier)continue;
-      for(const {p,q,seed=0,nx=0,ny=0} of group){
+      if(tier===2)paintCloseRoadDetail(ctx,group,surface,width);
+      if(tier===1)for(const {p,q,seed=0,nx=0,ny=0} of group){
         const length=Math.hypot(q[0]-p[0],q[1]-p[1]);
-        const count=Math.max(1,Math.ceil(length/(tier===2?1.1:2.4)));
+        const count=Math.max(1,Math.ceil(length/2.4));
         for(let i=0;i<count;i++){
           const t=(i+hash(seed,i,36))/count;
           const offset=(hash(seed,i,37)-.5)*width*.72;
@@ -138,6 +141,7 @@ export function makeCellRoadPainter(roads, waterways, landAt) {
         }
       }
       ctx.globalAlpha=1;
+      paintRoadSurfaceAreas(ctx,group,surface,tier,baseColor);
     }
     ctx.restore();
   }

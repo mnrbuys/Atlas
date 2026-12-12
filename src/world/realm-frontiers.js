@@ -1,7 +1,11 @@
 import { mix } from "../math.js";
 import { geoToTerrain } from "./britain.js";
+import { roundFrontier, roundWaterFrontier, sampleFrontier } from "./frontier-path.js";
+import { connectFrontierMeanders } from "./frontier-river-links.js";
 import { projectTerrain, unprojectTerrain } from "./grid.js";
 import { alignRiverFrontier, densify } from "./river-frontier.js";
+import { traceThamesFrontier } from "./thames-frontier.js";
+import { tidalCentre } from "./tidal-frontier.js";
 
 // Cartographic control points for a reconstruction of Britain immediately
 // before Hastings. River sections and dyke corridors are stylized at map scale.
@@ -29,10 +33,12 @@ export const FRONTIERS = {
     [.21,52.67],[.16,52.74],[.18,52.81],[.29,52.93],[.40,53.12],
   ]},
   merseyHumber: {follow: "ridge", points: [
-    [-3.29,53.49],[-3.01,53.37],[-2.79,53.36],[-2.63,53.40],[-2.44,53.42],
+    [-3.29,53.49],[-3.01,53.39],[-2.95,53.36],[-2.89,53.328],[-2.81,53.313],
+    [-2.74,53.309],[-2.67,53.36],[-2.56,53.41],[-2.44,53.42],
     [-2.28,53.43],[-2.14,53.41],[-1.93,53.44],[-1.82,53.41],[-1.69,53.44],
     [-1.55,53.46],[-1.31,53.54],[-1.11,53.61],[-.89,53.66],[-.76,53.70],
-    [-.52,53.70],[-.34,53.70],[-.12,53.66],[.03,53.60],[.35,53.61],
+    [-.72,53.699],[-.64,53.727],[-.52,53.695],[-.43,53.701],[-.31,53.720],[-.24,53.695],[-.16,53.645],
+    [-.08,53.599],[.03,53.581],[.105,53.578],[.35,53.61],
   ]},
   welshMarchNorth: {follow: "none", uncertain: true, points: [
     [-3.29,53.49],[-3.16,53.34],[-3.06,53.27],[-3.04,53.17],[-3.01,53.08],
@@ -107,44 +113,80 @@ function followRidges(terrain, points, fixedSpans, radius) {
 // Keep long sections in the body of lakes and narrow tidal waters. The
 // shoreline distance puts the line between the banks, including along lochs
 // whose observed outline does not have a flowing centreline in the river graph.
-function followWaterBodies(shoreline, points, riverSpans) {
-  if (!shoreline) return {path: points, spans: []};
-  const river = new Set(riverSpans.flat());
+function waterCentres(shoreline, points, radius) {
+  const centres = new Map();
+  if (!shoreline) return centres;
   const coast = {};
-  const depth = (u, v) => {
+  const depth = (u, v, tidal) => {
     const [x, y] = projectTerrain(u, v);
     const lake = shoreline.freshwaterWorld(x, y);
-    shoreline.sampleWorld(x, y, coast);
-    return lake < 0 ? -lake : coast.distance < 0 && coast.distance >= -12 ? -coast.distance : 0;
+    // Tide can fade near a bank or the mouth. Once a cross-section is known
+    // to be tidal, use the shoreline itself to find both banks.
+    return tidal ? Math.max(-lake, -shoreline.sampleWorld(x, y, coast).distance) : -lake;
   };
   const candidates = points.map(([u, v], i) => {
-    if (!i || i === points.length - 1 || river.has(points[i]) || !depth(u, v)) return null;
-    const [a, b] = points[i - 1], [c, d] = points[i + 1];
+    if (!i || i === points.length - 1) return null;
+    const [a, b] = points[Math.max(0, i - 3)], [c, d] = points[Math.min(points.length - 1, i + 3)];
     const length = Math.hypot(c - a, d - b);
     if (!length) return null;
     const nx = (b - d) / length, ny = (c - a) / length;
-    let best = {point: points[i], offset: 0}, score = depth(u, v);
-    for (let offset = -5; offset <= 5; offset += .5) {
-      const x = u + nx * offset, y = v + ny * offset;
-      const rank = depth(x, y) - Math.abs(offset) * .065;
-      if (rank <= score) continue;
-      score = rank;
-      best = {point: [x, y], offset};
+    let best = null, score = Infinity, entry;
+    const tidal = [0, -6, 6, -12, 12].some(offset => {
+      shoreline.sampleWorld(...projectTerrain(u + nx * offset, v + ny * offset), coast);
+      return coast.tide > .26 && coast.distance < 1;
+    });
+    const snapRadius = tidal ? Math.max(radius, 13) : radius;
+    const limit = snapRadius + (tidal ? 12 : 5);
+    let previous = depth(u - nx * limit, v - ny * limit, tidal);
+    // A transverse pair of banks distinguishes an inland channel from the
+    // open coast. Interpolating across both edges keeps the stroke off the banks.
+    for (let offset = -limit + .5; offset <= limit; offset += .5) {
+      const next = depth(u + nx * offset, v + ny * offset, tidal);
+      if ((next > 0) !== (previous > 0)) {
+        const edge = Number.isFinite(previous - next) ? offset - .5 + .5 * previous / (previous - next) : offset - .25;
+        if (next > 0) entry = edge;
+        else if (entry !== undefined) {
+          const middle = (entry + edge) / 2, rank = Math.abs(middle);
+          const width = edge - entry;
+          if (rank < score && rank <= snapRadius && width >= (tidal ? 1.2 : .65)) {
+            const point = [u + nx * middle, v + ny * middle];
+            if (depth(...point, tidal) > 0) {
+              score = rank;
+              const inTide = tidal && shoreline.sampleWorld(...projectTerrain(...point), coast).distance < 0;
+              best = {point, tidal: inTide};
+            }
+          }
+          entry = undefined;
+        }
+      }
+      previous = next;
     }
     return best;
   });
-  const spans = [];
-  const path = points.map((point, i) => {
-    const candidate = candidates[i];
-    if (!candidate || ![candidates[i - 1], candidates[i + 1]].some(other =>
-      other && Math.abs(other.offset - candidate.offset) <= 1.75)) return point;
-    spans.push(candidate.point);
-    return candidate.point;
-  });
-  return {path, spans};
+  function connects(i) {
+    const a = candidates[i - 1], b = candidates[i];
+    if (!a || !b) return false;
+    const [x, y] = a.point, dx = b.point[0] - x, dy = b.point[1] - y;
+    const [u, v] = points[i - 1], [p, q] = points[i];
+    if (dx * (p - u) + dy * (q - v) < .12 || Math.hypot(dx, dy) > 3.2) return false;
+    // A parallel creek on the opposite bank is a different route, even if
+    // both cross-sections are individually plausible.
+    return [.25, .5, .75].every(t => depth(x + dx * t, y + dy * t, a.tidal || b.tidal) > 0);
+  }
+  for (let i = 1; i < candidates.length - 1;) {
+    const start = i++;
+    while (i < candidates.length - 1 && connects(i)) i++;
+    if (i - start < 3) continue;
+    const run = candidates.slice(start, i);
+    const tidal = run.some(centre => centre.tidal);
+    const approach = [points[start - 1], ...run.map(({point}) => point), points[i]];
+    const rounded = roundWaterFrontier(approach, point => depth(...point, tidal) > 0, .95).slice(1, -1);
+    rounded.forEach((point, j) => centres.set(points[start + j], {point, tidal: run[j].tidal}));
+  }
+  return centres;
 }
 
-export function makeFrontierRefiner(terrain, waterways, shoreline) {
+export function makeFrontierRefiner(terrain, waterways, shoreline, {connectMeanders = false} = {}) {
   const centerlines = new Map();
   const centerline = index => {
     if (!centerlines.has(index)) {
@@ -152,24 +194,65 @@ export function makeFrontierRefiner(terrain, waterways, shoreline) {
     }
     return centerlines.get(index);
   };
-  return (path, riverRadius = 4, ridgeRadius = 6) => {
-    const aligned = waterways ? alignRiverFrontier(terrain, centerline, path, riverRadius)
-      : {points: densify(path), riverSpans: []};
-    const water = followWaterBodies(shoreline, aligned.points, aligned.riverSpans);
-    const refined = followRidges(terrain, water.path, [...aligned.riverSpans, water.spans], ridgeRadius);
-    return {points: refined.path, riverSpans: aligned.riverSpans, waterPoints: water.spans, ridges: refined.ridges};
+  const isWet = connectMeanders && waterways?.channelDistance ? point => {
+    const world = projectTerrain(...point);
+    return waterways.channelDistance(...world) < 0 || shoreline?.freshwaterWorld(...world) < 0;
+  } : undefined;
+  return (control, riverRadius = 4, ridgeRadius = 6, mainChannelsOnly = false) => {
+    const guide = roundFrontier(sampleFrontier(control), new Set(), 6);
+    const water = waterCentres(shoreline, guide, riverRadius);
+    const tidal = new Set([...water].filter(([, centre]) => centre.tidal).map(([point]) => point));
+    const channel = mainChannelsOnly ? index => terrain.channel[index] === 2 ? centerline(index) : null : centerline;
+    const aligned = waterways ? alignRiverFrontier(terrain, channel, guide, riverRadius, tidal, isWet)
+      : {points: guide, riverSpans: []};
+    const waterPoints = [];
+    const path = aligned.points.map(point => {
+      const centre = water.get(point);
+      if (!centre) return point;
+      waterPoints.push(centre.point);
+      return centre.point;
+    });
+    const fixed = [...aligned.riverSpans, waterPoints];
+    const refined = followRidges(terrain, path, fixed, ridgeRadius);
+    const points = roundFrontier(refined.path, new Set(fixed.flat()), 16);
+    const ridgeSet = new Set(refined.ridges);
+    const ridges = points.filter((_, i) => ridgeSet.has(refined.path[i]));
+    return {points, riverSpans: aligned.riverSpans, waterPoints, ridges};
   };
 }
 
-export function projectFrontiers(terrain, waterways) {
-  const refine = makeFrontierRefiner(terrain, waterways);
-  const frontiers = {}, riverSpans = [], ridgePoints = [];
+export function projectFrontiers(terrain, waterways, shoreline) {
+  const refine = makeFrontierRefiner(terrain, waterways, shoreline);
+  const thames = traceThamesFrontier(terrain, waterways, shoreline);
+  const frontiers = {}, riverSpans = [], waterPoints = [], ridgePoints = [];
   for (const [id, {points, follow, uncertain = false}] of Object.entries(FRONTIERS)) {
     const path = points.map(point => geoToTerrain(...point));
-    const aligned = refine(path, follow === "river" ? 7 : 4);
+    let aligned;
+    if (thames && id === "thamesWest") {
+      // Keep the overland approach west of the river. The mapped main stem
+      // supplies the whole frontier from the upper Thames into London.
+      const approach = path.slice(0, thames.upper ? 10 : -2);
+      const upper = refine([...approach, thames.west[0]], 9);
+      aligned = {...upper, points: [...upper.points.slice(0, -1), ...thames.west], riverSpans: [...upper.riverSpans, thames.west]};
+    } else if (thames && id === "thamesEast") {
+      const mouth = thames.tide.length ? thames.tide : path.slice(3, -1);
+      aligned = {points: [...thames.east, ...mouth, ...densify([mouth.at(-1), path.at(-1)]).slice(1)],
+        ridges: [], riverSpans: [thames.east, mouth]};
+    } else if (id === "merseyHumber" && shoreline) {
+      const mouthStart = points.findIndex(([lon]) => lon === -.72);
+      const mouth = tidalCentre(shoreline, points.slice(mouthStart, -1), .10, .002);
+      const inland = refine([...path.slice(0, mouthStart), mouth[0]], 3, 3, true);
+      aligned = {...inland, points: [...inland.points.slice(0, -1), ...mouth, ...densify([mouth.at(-1), path.at(-1)]).slice(1)],
+        waterPoints: [...inland.waterPoints, ...mouth]};
+    } else {
+      if (thames && id === "eastAnglia") path[0] = thames.east[0];
+      aligned = id === "merseyHumber" ? refine(path, 3, 3, true) : refine(path, follow === "river" ? 7 : 4);
+    }
+    aligned = connectFrontierMeanders(id, aligned, terrain, waterways);
     frontiers[id] = aligned.points;
     ridgePoints.push(...aligned.ridges);
     for (const span of aligned.riverSpans) riverSpans.push({points: span, uncertain});
+    if (aligned.waterPoints) waterPoints.push(...aligned.waterPoints);
   }
-  return {frontiers, riverSpans, ridgePoints};
+  return {frontiers, riverSpans, waterPoints, ridgePoints};
 }

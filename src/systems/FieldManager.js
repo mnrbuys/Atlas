@@ -9,7 +9,7 @@ import { constrain, fieldArea, fieldCells, fieldContains, fieldOverlapsRect, fie
 const YEAR_DAYS = DAYS_PER_MONTH * MONTHS_PER_YEAR;
 const MIN_CELLS = 4;
 const MAX_SIDE = 10;
-const FARMHOUSE_REQUIRED = "Build a Farmhouse under Construct → Farming & Food before assigning a field.";
+const FARMHOUSE_REQUIRED = "Build a Small Farmhouse or Farmhouse under Construct → Farming & Food before assigning a field.";
 export const PASTURE_TYPES = Object.freeze({pasture:"Unassigned", "cow-pasture":"Cattle", "horse-pasture":"Horses", "sheep-pasture":"Sheep"});
 // Prototype balance: one animal per map tile (64 placement cells), minimum one.
 export function pastureCapacity(field) {

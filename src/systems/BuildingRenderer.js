@@ -5,6 +5,7 @@ import { isChurch, paintPlacedBuilding, placedArtBounds } from "../render/buildi
 import { makeHovelSurface, hovelAppearance } from "../render/hovel-art.js";
 import { makeChurchSurface } from "../render/church-art.js";
 import { makeFarmhouseSurface } from "../render/farmhouse-art.js";
+import { makeSmallFarmhouseSurface } from "../render/small-farmhouse-art.js";
 import { makeGranarySurface } from "../render/granary-art.js";
 import { makeBarnSurface } from "../render/barn-art.js";
 import { makeWatermillSurface, paintMillWheel } from "../render/watermill-art.js";
@@ -16,9 +17,9 @@ import { addBuildingGreenery } from "../render/building-greenery.js";
 import { isPasture, makePastureSurface, pastureGates, pastureRoadRevision } from "../render/pasture-art.js";
 const intersects=([l,t,r,b],[left,top,right,bottom])=>r>=left&&l<=right&&b>=top&&t<=bottom;
 export const siteSeed=({u0,v0})=>Math.imul(Math.round(u0/PLACEMENT_CELL_SIZE),73856093)^Math.imul(Math.round(v0/PLACEMENT_CELL_SIZE),19349663);
-const seeded=type=>['farmhouse','granary','barn','water-mill','windmill','bakery','malthouse','brew-house',...TRADE_TYPES].includes(type)||isChurch(type);
+const seeded=type=>['farmhouse','small-farmhouse','granary','small-granary','barn','water-mill','windmill','bakery','malthouse','brew-house',...TRADE_TYPES].includes(type)||isChurch(type);
 const plantingSeed=site=>{const seed=siteSeed(site);return (seed^(seed>>>16))&31;};
-const painters={farmhouse:makeFarmhouseSurface,granary:makeGranarySurface,barn:makeBarnSurface,'water-mill':makeWatermillSurface,windmill:makeWindmillSurface,bakery:makeBakerySurface,malthouse:makeMalthouseSurface,'brew-house':makeBrewhouseSurface,
+const painters={farmhouse:makeFarmhouseSurface,'small-farmhouse':makeSmallFarmhouseSurface,granary:makeGranarySurface,'small-granary':makeGranarySurface,barn:makeBarnSurface,'water-mill':makeWatermillSurface,windmill:makeWindmillSurface,bakery:makeBakerySurface,malthouse:makeMalthouseSurface,'brew-house':makeBrewhouseSurface,
   ...Object.fromEntries(TRADE_TYPES.map(type=>[type,makeTradeSurface]))};
 const previewSensitive=type=>type==='water-mill'||type==='windmill';
 export function buildingLOD(zoom,previous=2){return 2-terrainDetailTier(zoom,2-previous);}

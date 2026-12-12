@@ -22,7 +22,9 @@ const catalog = [
   ["timber-church","Timber Church","civic",5,7,"church","Worship"],
   ["stone-church","Stone Church","civic",5,7,"church","Worship"],
   ["tavern","Tavern","civic",5,5,"workshop","Hospitality"],
+  ["small-farmhouse","Small Farmhouse","food",3,5,"cottage","Agriculture"],
   ["farmhouse","Farmhouse","food",5,6,"cottage","Agriculture"],
+  ["small-granary","Small Granary","food",2,2,"barn","Storage"],
   ["granary","Granary","food",4,4,"barn","Storage"],
   ["water-mill","Water Mill","food",4,4,"mill","Mid Production","water",{"Wheat Grain":2},{Flour:2}],
   ["windmill","Windmill","food",4,4,"mill","Mid Production",null,{"Wheat Grain":2},{Flour:2}],
@@ -54,17 +56,19 @@ const catalog = [
   ["storehouse","Storehouse","storage",5,6,"barn","Storage"],
   ["trade-house","TradeHouse","storage",6,6,"market","Logistics"],
 ];
-const ARCHITECTURE={"water-mill":"mill",blacksmith:"forge",bloomery:"forge",farmhouse:"longhouse",granary:"longhouse",barn:"hip-barn",bakery:"bakery","sawyer-yard":"saw-shed","deep-mine":"mine-headgear"};
+const ARCHITECTURE={"water-mill":"mill",blacksmith:"forge",bloomery:"forge",farmhouse:"longhouse","small-farmhouse":"longhouse",granary:"longhouse",barn:"hip-barn",bakery:"bakery","sawyer-yard":"saw-shed","deep-mine":"mine-headgear"};
+const FARMHOUSE_WORKERS=new Map([["farmhouse",4],["small-farmhouse",2]]);
 export const BUILDINGS=Object.freeze(Object.fromEntries(catalog.map(([id,name,category,width,height,appearance,role,constraint,inputs,outputs])=>[id,{
   id,name,category,width,height,appearance,role,constraint,architecture:ARCHITECTURE[id]??appearance,
   recipe:outputs?{inputs,outputs,days:constraint==="rock"?6:4}:null,
-  capacity:role==="Storage"||role==="Logistics"?60:20,
+  capacity:id==="small-granary"?15:(role==="Storage"||role==="Logistics"?60:20),
+  workerCapacity:FARMHOUSE_WORKERS.get(id),
 }])));
 export const buildings=[];
 export function nearestFarmhouse({u0,v0,u1,v1}) {
   let nearest=null,best=Infinity;
   for(const building of buildings) {
-    if(building.type!=="farmhouse")continue;
+    if(!FARMHOUSE_WORKERS.has(building.type))continue;
     const distance=(building.u0+building.u1-u0-u1)**2+(building.v0+building.v1-v0-v1)**2;
     if(distance<best||(distance===best&&building.id<nearest.id)){nearest=building;best=distance;}
   }

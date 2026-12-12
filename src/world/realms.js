@@ -59,6 +59,7 @@ const LAND = [176, 175, 172], SEA = [84, 86, 94], RIVER = [72, 74, 80], INK = [2
 
 let realmMap = null, edgeDist = null, coastDist = null;
 const realmGeometry = [];
+export const realmRings = [];
 export const realmBorders = [];
 const realmBoxes = [];
 const isLand = (terrain, i) => terrain.land[i] && !terrain.estuary[i] && !terrain.lake[i];
@@ -98,19 +99,24 @@ function distanceFrom(seeds, passable) {
 }
 
 // Per-tile realm index (-1 for open sea), built once from the rings.
-export function buildRealmMap(terrain, waterways) {
+export function buildRealmMap(terrain, waterways, shoreline) {
   if (realmMap) return realmMap;
   const map = new Int8Array(W * H).fill(-1);
   const canvas = document.createElement("canvas");
   canvas.width = W; canvas.height = H;
   const c = canvas.getContext("2d", {willReadFrequently: true});
-  const {frontiers} = projectFrontiers(terrain, waterways);
+  const {frontiers, riverSpans, waterPoints} = projectFrontiers(terrain, waterways, shoreline);
+  const inWater = new Set(waterPoints);
+  for (const {points} of riverSpans) for (const point of points) inWater.add(point);
+  const coast = {};
   for (const points of Object.values(frontiers)) {
     let run = [];
     for (const point of points) {
       const i = terrain.sampleIndex(...point.map(Math.floor));
-      if (terrain.land[i] || terrain.seaDepth[i] < 24) {
-        run.push(projectTerrain(...point));
+      const world = projectTerrain(...point);
+      if (shoreline) shoreline.sampleWorld(...world, coast);
+      if (terrain.land[i] || terrain.seaDepth[i] < 24 || coast.tide > .32 || inWater.has(point)) {
+        run.push(world);
       } else {
         if (run.length > 1) realmBorders.push(run);
         run = [];
@@ -124,6 +130,7 @@ export function buildRealmMap(terrain, waterways) {
       return part.startsWith("~") ? frontiers[part.slice(1)].slice().reverse() : frontiers[part];
     }));
     realmGeometry[index] = vertices.map(ring => ring.map(point => projectTerrain(...point)));
+    realmRings[index] = realmGeometry[index].slice();
     realmBoxes[index] = realmGeometry[index].map(boundsFor);
     const points = vertices.flat();
     const xs = points.map(([u]) => u), ys = points.map(([,v]) => v);

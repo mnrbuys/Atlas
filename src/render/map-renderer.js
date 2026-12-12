@@ -61,7 +61,7 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
   const structureLayer = detail.children.at(-1);
 
   // Realms: only the current realm keeps its full atlas colours.
-  buildRealmMap(terrain, chunks.waterways);
+  buildRealmMap(terrain, waterways, shoreline);
   const subregions = buildSubregions(subregionData, terrain, waterways, shoreline);
   let currentSubregion = null;
   const home = places.find(place => place.id === "winchester");

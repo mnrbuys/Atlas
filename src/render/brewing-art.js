@@ -4,6 +4,7 @@ import { buildingBounds, structureSurface } from './building-art.js';
 import { thatchGrain, wallGrain } from './farm-materials.js';
 import { snowRoof } from './settlement.js';
 import { castShadow } from './building-shadow.js';
+import { paintFieldstone } from './fieldstone.js';
 
 const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
 const up=([x,y],z)=>[x,y-z];
@@ -66,8 +67,11 @@ function walls(c,{g,e,h,turn,gables=[],ridgeFor,rise=0,plinth=0,upper='plaster',
     if(!visible(i,turn))continue;
     const j=(i+1)&3,lit=((i+turn)&3)===2,k=lit?1.08:.8,p=(s,z)=>up(mix(g[i],g[j],s),z);
     const gable=gables.includes(i),top=s=>h+(gable?2*rise*Math.min(s,1-s):0);
-    poly(c,[g[i],g[j],e[j],...(gable?[ridgeFor(i)]:[]),e[i]],shade(upper==='stone'?'#a89d88':'#cbb995',k));
-    if(upper==='stone'){
+    const wallColor=upper==='rubble'?'#786e5c':upper==='stone'?'#a89d88':'#cbb995';
+    poly(c,[g[i],g[j],e[j],...(gable?[ridgeFor(i)]:[]),e[i]],shade(wallColor,k));
+    if(upper==='rubble'){
+      paintFieldstone(c,p,h,gable?rise:0,seed+i,k,lod);
+    }else if(upper==='stone'){
       masonry(c,p,0,h,lod,seed+i,k);
       for(const s of [.02,.98])line(c,p(s,0),p(s,h),shade('#c9bda5',k),.45);
     }else{

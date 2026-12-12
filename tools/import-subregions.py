@@ -113,6 +113,17 @@ def topology(regions):
                     owners[edge_key(a, b)].add(i)
         polygons_by_region.append(cleaned)
 
+    incidence = defaultdict(list)
+    for (a, b), regions_at_edge in owners.items():
+        incidence[a].append(regions_at_edge)
+        incidence[b].append(regions_at_edge)
+    # Split every ring at the same junctions. A ring can pass a third
+    # boundary without changing its own neighbours, so its local edge
+    # ownership alone doesn't always identify a shared arc's endpoints.
+    junctions = {point for point, sides in incidence.items()
+                 if (len(sides) != 2 or sides[0] != sides[1])
+                 and any(len(side) > 1 for side in sides)}
+
     arcs, index = [], {}
     def arc_reference(points, shared):
         reverse = list(reversed(points))
@@ -129,9 +140,15 @@ def topology(regions):
 
     def split(ring):
         sides = [owners[edge_key(a, b)] for a, b in zip(ring, ring[1:])]
-        changes = [i for i in range(len(sides)) if sides[i] != sides[i - 1]]
+        changes = [i for i, point in enumerate(ring[:-1]) if point in junctions]
         if not changes:
-            return [arc_reference(ring, len(sides[0]) > 1)]
+            if len(sides[0]) == 1:
+                return [arc_reference(ring, False)]
+            # An enclave has no junction at which to start. Rotate both
+            # rings to the same vertex before comparing their directions.
+            start = min(range(len(sides)), key=ring.__getitem__)
+            loop = ring[start:-1] + ring[:start + 1]
+            return [arc_reference(loop, len(sides[0]) > 1)]
         loop = ring[:-1] * 2
         changes.append(changes[0] + len(sides))
         return [arc_reference(loop[a:b + 1], len(sides[a]) > 1) for a, b in zip(changes, changes[1:])]

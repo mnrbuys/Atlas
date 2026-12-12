@@ -1,9 +1,9 @@
 import { PLACEMENT_CELLS_PER_TILE } from "../world/grid.js";
 import { BUILD_CATEGORIES, BUILDINGS, productionStatus } from "../systems/BuildingManager.js";
 
-export const FARMHOUSE_WORKER_CAPACITY = 4;
 export function setFarmhouseWorkerCount(building, count) {
-  if (building?.type !== "farmhouse" || !Number.isInteger(count) || count < 0 || count > FARMHOUSE_WORKER_CAPACITY) return false;
+  const capacity = BUILDINGS[building?.type]?.workerCapacity;
+  if (!capacity || !Number.isInteger(count) || count < 0 || count > capacity) return false;
   building.workerCount = count;
   return true;
 }
@@ -36,10 +36,9 @@ export function createBuildingInspector(panel, manager) {
   const workerRow = document.createElement("div");
   workerRow.hidden = true;
   const workerLabel = document.createElement("label");
-  workerLabel.textContent = "Workers assigned (max " + FARMHOUSE_WORKER_CAPACITY + ") ";
+  const workerText = document.createTextNode("");
   const workerSelect = document.createElement("select");
-  for (let count = 0; count <= FARMHOUSE_WORKER_CAPACITY; count++) workerSelect.add(new Option(String(count), String(count)));
-  workerLabel.append(workerSelect);
+  workerLabel.append(workerText, workerSelect);
   workerRow.append(workerLabel);
   el("coordinates").after(workerRow);
   workerSelect.addEventListener("change", () => {
@@ -55,7 +54,7 @@ export function createBuildingInspector(panel, manager) {
     const key = JSON.stringify([selected.id, input, output, state, selected.workerCount]);
     if (previous === key) return;
     previous = key;
-    if (selected.type === "farmhouse") workerSelect.value = String(selected.workerCount ?? 0);
+    if (BUILDINGS[selected.type].workerCapacity) workerSelect.value = String(selected.workerCount ?? 0);
     el("state").textContent = state;
     el("input-capacity").textContent = used(input) + " / " + capacity;
     el("output-capacity").textContent = used(output) + " / " + capacity;
@@ -82,8 +81,14 @@ export function createBuildingInspector(panel, manager) {
     selected = manager.selected;
     confirm.hidden = true;
     panel.hidden = !selected;
-    workerRow.hidden = selected?.type !== "farmhouse";
+    const workerCapacity = BUILDINGS[selected?.type]?.workerCapacity;
+    workerRow.hidden = !workerCapacity;
     if (!selected) return;
+    if (workerCapacity) {
+      workerText.textContent = `Workers assigned (max ${workerCapacity}) `;
+      workerSelect.replaceChildren();
+      for (let count = 0; count <= workerCapacity; count++) workerSelect.add(new Option(String(count), String(count)));
+    }
     const {name, role, recipe, category} = BUILDINGS[selected.type];
     el("title").textContent = name;
     el("category").textContent = BUILD_CATEGORIES.find(entry => entry.id === category).name + " · " + role;
@@ -97,6 +102,7 @@ export function createBuildingInspector(panel, manager) {
     el("recipe").textContent = recipe
       ? (describe(recipe.inputs) || "Local resources") + " → " + describe(recipe.outputs) + " · " + recipe.days + " days"
       : "No recipe assigned";
+    previous = "";
     update();
   });
 
