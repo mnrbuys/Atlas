@@ -1,5 +1,8 @@
 // Centre lines traced on ESA WorldCover 2021 v200 water pixels (CC BY 4.0).
 // The Bristol Avon and lower Severn use the mapped corridor at tidal scale.
+// The lower Teifi is a hand-placed guide (Newcastle Emlyn to Cardigan Bay)
+// so the river reaches the sea through its estuary; refine it against the
+// water raster if the course drifts off the channel.
 export const BRISTOL_WATERCOURSES = [
   {id: "bristol-avon", flow: 520, points: [
     [-2.55779,51.44646],[-2.56137,51.44487],[-2.57046,51.44304],[-2.57696,51.44404],[-2.57762,51.44504],[-2.57712,51.44721],
@@ -25,5 +28,10 @@ export const BRISTOL_WATERCOURSES = [
     [-2.47808,51.72588],[-2.48242,51.72588],[-2.49111,51.7202],[-2.49226,51.71676],[-2.53228,51.69059],[-2.53617,51.68999],
     [-2.54737,51.68461],[-2.55652,51.68192],[-2.5643,51.67698],[-2.58511,51.67698],[-2.58579,51.67489],[-2.61072,51.65859],
     [-2.61072,51.64917],[-2.6201,51.64304],
+  ]},
+  {id: "lower-teifi", flow: 320, points: [
+    [-4.466,52.039],[-4.490,52.041],[-4.512,52.042],[-4.525,52.045],[-4.548,52.052],[-4.567,52.057],
+    [-4.584,52.062],[-4.603,52.064],[-4.620,52.061],[-4.635,52.062],[-4.648,52.071],[-4.660,52.082],
+    [-4.672,52.089],[-4.684,52.098],[-4.697,52.108],[-4.712,52.118],[-4.735,52.130],
   ]},
 ];

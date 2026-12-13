@@ -10,6 +10,9 @@ const PRECISION = 4;
 const TILE_AREA = TILE_WIDTH * TILE_HEIGHT * TERRAIN_TILE_SPAN ** 2 * PRECISION ** 2 / 2;
 // Approximate linear size of one terrain cell in packed units.
 const CELL = Math.sqrt(TILE_AREA);
+// Strips of a district narrower than twice this are treated as slivers and
+// handed to the neighbour they lie against.
+const SLIVER_HALF_WIDTH = CELL * 1.5;
 const pack = ring => ring.map(([x, y]) => ({X: Math.round(x * PRECISION), Y: Math.round(y * PRECISION)}));
 const unpack = ring => ring.map(({X, Y}) => [X / PRECISION, Y / PRECISION]);
 
@@ -156,7 +159,8 @@ function splitGap(gap, contacts) {
 }
 
 // Assign unowned pieces of a realm to the districts around them. Returns the
-// pieces that could not be assigned.
+// pieces that could not be assigned. The closing (force) pass assigns every
+// piece: a district map has no unowned land inside a realm.
 function fillGaps(remaining, claimants, {force = false} = {}) {
   const indexed = claimants.map(owner => ({owner, parts: owner.parts.map(part => ({part, box: partBounds(part)}))}));
   const additions = new Map();
@@ -183,21 +187,18 @@ function fillGaps(remaining, claimants, {force = false} = {}) {
     // and separately surveyed river banks leave strips along the water.
     // Absorb a gap when enough of its perimeter already touches named territory.
     const narrow = gapArea <= 350 * TILE_AREA && gapArea / perimeter <= TILE_WIDTH * TERRAIN_TILE_SPAN * PRECISION;
-    const small = gapArea <= 400 * TILE_AREA;
     const limit = force ? Infinity
       : gapArea <= 40 * TILE_AREA ? Infinity : perimeter * (narrow ? .45 : .05);
     const measured = neighbours.length ? gapContacts(gap, neighbours, limit) : null;
-    // The closing pass takes any small piece that touches a district, and a
-    // larger one only where districts hold at least a quarter of its edge.
-    const accepted = measured?.contacts.size && (!force || small || measured.exposed <= perimeter * .75);
-    if (accepted) {
+    if (measured?.contacts.size) {
       for (const [owner, pieces] of splitGap(gap, measured.contacts)) add(owner, pieces);
       continue;
     }
-    // A detached islet with no surveyed neighbour joins the nearest district
-    // of its realm when it is close by; anything else stays unassigned.
-    if (force && small) {
-      let best = null, distance = CELL * 40;
+    // Land with no district along its edge (a strip between the realm
+    // frontier and the surveyed districts, or a detached islet) joins the
+    // nearest district of the same realm.
+    if (force) {
+      let best = null, distance = Infinity;
       for (const {owner, parts} of indexed) for (const {box: other} of parts) {
         const d = boxGap(box, other);
         if (d < distance) { distance = d; best = owner; }
@@ -210,6 +211,48 @@ function fillGaps(remaining, claimants, {force = false} = {}) {
     // These pieces already share an edge. The final union can keep point
     // contacts without the extra pass that splits rings at coincident vertices.
     owner.parts = clip([...paths(owner.parts), ...paths(gaps)], ClipType.ctUnion, [], false);
+  }
+  return leftover;
+}
+
+// Cut away the thin parts of each district: strips along a coast or realm
+// frontier, and narrow tongues that run along another district's edge. The
+// cut pieces are returned so they can be shared out again by adjacency, which
+// gives them to the district they actually lie against.
+function trimSlivers(local) {
+  const cut = [];
+  for (const entry of local) {
+    if (!entry.parts.length) continue;
+    const before = totalArea(entry.parts);
+    const opened = offset(offset(paths(entry.parts), -SLIVER_HALF_WIDTH, JoinType.jtRound),
+      SLIVER_HALF_WIDTH, JoinType.jtRound);
+    if (!opened.length) continue;
+    const kept = clip(paths(entry.parts), ClipType.ctIntersection, opened);
+    // Leave small or genuinely narrow districts alone.
+    if (totalArea(kept) < before * .6) continue;
+    const slivers = clip(paths(entry.parts), ClipType.ctDifference, paths(kept))
+      .filter(piece => area(piece) >= TILE_AREA * .5);
+    if (!slivers.length) continue;
+    entry.parts = clip(paths(entry.parts), ClipType.ctDifference, paths(slivers));
+    cut.push(...slivers);
+  }
+  return cut;
+}
+
+// Pieces of a district cut off from its main territory on the same island
+// (enclaves inside a neighbour) are reassigned to the districts around them.
+function rerouteDetached(local, islands) {
+  const leftover = [];
+  for (let pass = 0; pass < 3; pass++) {
+    const dropped = [];
+    for (const entry of local) {
+      const kept = mainParts(entry.parts, islands);
+      if (kept.length === entry.parts.length) continue;
+      dropped.push(...entry.parts.filter(part => !kept.includes(part)));
+      entry.parts = kept;
+    }
+    if (!dropped.length) break;
+    leftover.push(...fillGaps(dropped, local, {force: true}));
   }
   return leftover;
 }
@@ -252,7 +295,7 @@ export function closeSubregionAreas(regions, realmRings) {
   const {extra, report: orphanLand} = assignOrphanLand(coast, realms);
   const claimed = [];
   const result = regions.map(region => ({region, parts: []}));
-  const audit = {orphanLand, unassigned: [], crossings: [], empty: [], unparented: []};
+  const audit = {orphanLand, unassigned: [], crossings: [], empty: [], unparented: [], slivers: 0};
   for (let i = realms.length - 1; i >= 0; i--) {
     const realm = realms[i];
     const land = paths(clip([...paths(clip(realm, ClipType.ctIntersection, paths(coast))), ...paths(extra[i])], ClipType.ctUnion));
@@ -280,19 +323,17 @@ export function closeSubregionAreas(regions, realmRings) {
     remaining = fillGaps(remaining, local);
     // Fragments split off a district by the fill are rerouted to their
     // neighbours instead of being dropped, which would reopen a hole.
-    for (let pass = 0; pass < 2; pass++) {
-      const dropped = [];
-      for (const entry of local) {
-        const kept = mainParts(entry.parts, islands);
-        if (kept.length === entry.parts.length) continue;
-        dropped.push(...entry.parts.filter(part => !kept.includes(part)));
-        entry.parts = kept;
-      }
-      if (!dropped.length) break;
-      remaining.push(...fillGaps(dropped, local, {force: true}));
-    }
-    // Close what is left inside the realm wherever it mostly borders districts.
+    remaining.push(...rerouteDetached(local, islands));
+    // Close everything left inside the realm.
     remaining = fillGaps(clip(paths(remaining), ClipType.ctUnion), local, {force: true});
+    // Thin strips along coasts and frontiers, and tongues of one district
+    // lying along another, are shared out again by adjacency.
+    const slivers = trimSlivers(local);
+    audit.slivers += slivers.length;
+    if (slivers.length) {
+      remaining.push(...fillGaps(clip(paths(slivers), ClipType.ctUnion), local, {force: true}));
+      remaining.push(...rerouteDetached(local, islands));
+    }
     for (const gap of remaining) {
       const size = tiles(area(gap));
       if (size >= 4) {
