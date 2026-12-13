@@ -13,6 +13,9 @@ const GLAMORGAN_SEA = [-3.60,51.34];   // Morgannwg–Wessex, south of the Vale 
 const GOWER_SEA = [-4.24,51.45];       // Morgannwg–Deheubarth–Wessex, south of Gower
 const DYFED_SEA = [-6.0,51.30];        // Deheubarth–Wessex, south-west of Pembroke
 const CARDIGAN_SEA = [-4.8,52.51];     // Gwynedd–Deheubarth, off the Dyfi mouth
+// A frontier drawn over water is only inked where land lies within this many
+// tiles on both sides (a river or estuary), not across open sea.
+const BANK_REACH = 12;
 
 // Rings share the same frontier segments. A tilde reverses a shared section.
 // Later realms take precedence where rings overlap (the Isles over Alba).
@@ -113,6 +116,23 @@ function distanceFrom(seeds, passable) {
   return dist;
 }
 
+// True when land lies within BANK_REACH tiles on both sides of the frontier
+// at points[k], measured across the local direction of the line.
+function betweenBanks(terrain, points, k) {
+  const [a, b] = points[Math.max(0, k - 2)], [c, d] = points[Math.min(points.length - 1, k + 2)];
+  const length = Math.hypot(c - a, d - b);
+  if (!length) return true;
+  const nx = (b - d) / length, ny = (c - a) / length;
+  const [u, v] = points[k];
+  const reaches = side => {
+    for (let r = 1; r <= BANK_REACH; r++) {
+      if (terrain.land[terrain.sampleIndex(Math.floor(u + nx * r * side), Math.floor(v + ny * r * side))]) return true;
+    }
+    return false;
+  };
+  return reaches(1) && reaches(-1);
+}
+
 // Per-tile realm index (-1 for open sea), built once from the rings.
 export function buildRealmMap(terrain, waterways, shoreline) {
   if (realmMap) return realmMap;
@@ -126,17 +146,18 @@ export function buildRealmMap(terrain, waterways, shoreline) {
   const coast = {};
   for (const points of Object.values(frontiers)) {
     let run = [];
-    for (const point of points) {
+    points.forEach((point, k) => {
       const i = terrain.sampleIndex(...point.map(Math.floor));
       const world = projectTerrain(...point);
       if (shoreline) shoreline.sampleWorld(...world, coast);
-      if (terrain.land[i] || terrain.seaDepth[i] < 24 || coast.tide > .32 || inWater.has(point)) {
+      const water = terrain.seaDepth[i] < 24 || coast.tide > .32 || inWater.has(point);
+      if (terrain.land[i] || (water && betweenBanks(terrain, points, k))) {
         run.push(world);
       } else {
         if (run.length > 1) realmBorders.push(run);
         run = [];
       }
-    }
+    });
     if (run.length > 1) realmBorders.push(run);
   }
   REALMS.forEach((realm, index) => {
