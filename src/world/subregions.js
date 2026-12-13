@@ -130,15 +130,27 @@ function labelPoint(polygons, landAt) {
 
 function parentRealm(polygons, landAt) {
   const votes = new Float64Array(REALMS.length);
-  for (const polygon of polygons) {
-    const [left, top, right, bottom] = polygon.box;
-    const weight = (right - left) * (bottom - top);
-    for (let i = 0; i < 13; i++) for (let j = 0; j < 13; j++) {
-      const x = left + (right - left) * (i + .5) / 13;
-      const y = top + (bottom - top) * (j + .5) / 13;
-      if (!landAt(x, y) || !inPolygon(polygon, x, y)) continue;
+  const vote = (density, requireLand) => {
+    for (const polygon of polygons) {
+      const [left, top, right, bottom] = polygon.box;
+      const weight = (right - left) * (bottom - top);
+      for (let i = 0; i < density; i++) for (let j = 0; j < density; j++) {
+        const x = left + (right - left) * (i + .5) / density;
+        const y = top + (bottom - top) * (j + .5) / density;
+        if ((requireLand && !landAt(x, y)) || !inPolygon(polygon, x, y)) continue;
+        const realm = realmAtPosition(x, y);
+        if (realm >= 0) votes[realm] += weight;
+      }
+    }
+  };
+  vote(13, true);
+  // Thin coastal parcels can fall between the coarse samples. Without a
+  // fallback they would have no realm and silently leave a hole in the map.
+  if (!votes.some(Boolean)) vote(41, false);
+  if (!votes.some(Boolean)) {
+    for (const {rings} of polygons) for (const [x, y] of rings[0]) {
       const realm = realmAtPosition(x, y);
-      if (realm >= 0) votes[realm] += weight;
+      if (realm >= 0) votes[realm]++;
     }
   }
   const best = votes.indexOf(Math.max(...votes));
@@ -204,12 +216,19 @@ function inlandBorders(regions, at, shoreline) {
         const point = t => [x + dx * t, y + dy * t];
         const visible = t => {
           const [a, b] = point(t);
-          const other = at(a + nx, b + ny, parent);
+          // Outer rings and holes wind in opposite directions, so find which
+          // side of this edge is the district before looking across it.
+          // Otherwise enclaves and holes lose their outline.
+          const ahead = at(a + nx, b + ny, parent), behind = at(a - nx, b - ny, parent);
+          const side = behind?.id === id ? 1 : ahead?.id === id ? -1 : 0;
+          if (!side) return false;
+          const other = side > 0 ? ahead : behind;
+          const ox = a + nx * side, oy = b + ny * side;
           // Close the outline across unsurveyed inland territory as well.
           // The realm frontier and coastline already close the territory.
           const inland = other ? other.id > id
-            : surveyLandAt(a + nx, b + ny) && inRealm([a + nx, b + ny], parent);
-          return inland && at(a - nx, b - ny, parent)?.id === id && inRealm([a, b], parent);
+            : surveyLandAt(ox, oy) && inRealm([ox, oy], parent);
+          return inland && inRealm([a, b], parent);
         };
         const clipEnd = (outer, inner) => {
           if (inRealm(point(outer), parent)) return outer;
@@ -255,6 +274,30 @@ function closeSubregionAreas(surveys) {
   return result.finally(() => worker.terminate());
 }
 
+// Summarise boundary consistency in the console. Add ?boundaryAudit to the
+// page address for the full tables.
+function reportBoundaries(audit) {
+  if (!audit) return;
+  const name = index => REALMS[index]?.name ?? "none";
+  const detailed = typeof location !== "undefined" && /[?&]boundaryAudit\b/.test(location.search);
+  const unassigned = audit.unassigned.reduce((sum, gap) => sum + gap.tiles, 0);
+  const orphaned = audit.orphanLand.reduce((sum, piece) => sum + piece.tiles, 0);
+  console.info(`Boundary audit: ${audit.orphanLand.length} land pieces outside every realm ring (${orphaned} cells, reassigned); `
+    + `${audit.unassigned.length} unassigned areas inside realms (${unassigned} cells); `
+    + `${audit.crossings.length} district surveys cross a realm frontier; `
+    + `${audit.empty.length} districts without area; ${audit.unparented.length} without a realm.`);
+  if (!detailed) return;
+  console.groupCollapsed("Boundary audit details");
+  if (audit.orphanLand.length) console.table(audit.orphanLand.map(({realm, tiles}) => ({realm: name(realm), cells: tiles})));
+  if (audit.unassigned.length) console.table(audit.unassigned.map(({realm, tiles, centre}) =>
+    ({realm: name(realm), cells: tiles, x: Math.round(centre[0]), y: Math.round(centre[1])})));
+  if (audit.crossings.length) console.table(audit.crossings.map(({name: district, realm, outsideTiles, share}) =>
+    ({district, realm: name(realm), cellsOutside: outsideTiles, shareOutside: share})));
+  if (audit.empty.length) console.log("Districts without area:", audit.empty.join(", "));
+  if (audit.unparented.length) console.log("Districts without a realm:", audit.unparented.join(", "));
+  console.groupEnd();
+}
+
 export async function buildSubregions(data, terrain, waterways, shoreline) {
   if (!data) return {labels: [], borders: [], find: () => null};
   const refine = makeFrontierRefiner(terrain, waterways, shoreline, {connectMeanders: true});
@@ -293,7 +336,10 @@ export async function buildSubregions(data, terrain, waterways, shoreline) {
       ? REALMS.findIndex(realm => realm.id === ISLAND_REALMS[name]) : parentRealm(polygons, landAt);
     return {name, kind, parent, realmId: REALMS[parent]?.id, polygons};
   });
-  const clipped = await closeSubregionAreas(surveys);
+  const closed = await closeSubregionAreas(surveys);
+  // Older workers returned the region list on its own.
+  const {regions: clipped, audit = null} = Array.isArray(closed) ? {regions: closed} : closed;
+  reportBoundaries(audit);
   const regions = clipped.map(region => ({
     ...region, polygons: region.polygons.map(polygonWithBounds),
   }));
@@ -307,7 +353,7 @@ export async function buildSubregions(data, terrain, waterways, shoreline) {
     return point ? [{name, kind, point, realmId}] : [];
   });
   return {
-    labels, borders,
+    labels, borders, audit,
     find(x, y) {
       if (!landAt(x, y)) return null;
       const parent = realmAtPosition(x, y);
