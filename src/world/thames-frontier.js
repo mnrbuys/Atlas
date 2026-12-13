@@ -5,11 +5,14 @@ import { projectTerrain, unprojectTerrain } from "./grid.js";
 
 // The lower Thames enters tidal water near Woolwich. These guide points keep
 // the search in the main channel, including south of the Canvey Island creeks.
+// Below Canvey the points sit midway between the Essex and Kent shores
+// (Southend and Grain, Shoeburyness and Sheerness), where the estuary is wider
+// than the cross-channel search and the guide itself sets the line.
 const TIDAL_GUIDE = [
   [.050, 51.508], [.065, 51.502], [.115, 51.512], [.140, 51.512], [.165, 51.507],
   [.190, 51.485], [.214, 51.485], [.265, 51.461], [.309, 51.466], [.339, 51.463],
-  [.365, 51.451], [.392, 51.449], [.433, 51.470], [.467, 51.496], [.615, 51.503],
-  [.730, 51.497], [.844, 51.493],
+  [.365, 51.451], [.392, 51.449], [.433, 51.470], [.467, 51.496], [.615, 51.492],
+  [.730, 51.490], [.844, 51.485],
 ];
 
 function channelSeed(waterways, lon, lat) {
