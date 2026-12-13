@@ -3,12 +3,17 @@ import { removeSmallFrontierLoops } from "./frontier-path.js";
 import { connectRiverSections, riverAnchor } from "./frontier-river-links.js";
 import { projectTerrain, unprojectTerrain } from "./grid.js";
 import { makeFrontierRefiner } from "./realm-frontiers.js";
-import { REALMS, realmAtPosition, realmRings } from "./realms.js";
+import { REALMS, realmAtPosition, realmIndexAt, realmRings } from "./realms.js";
+import { buildDistrictCoverage } from "./district-coverage.js";
+import { TERRAIN_TILE_SPAN, TERRAIN_WIDTH } from "../config.js";
 
 const ISLAND_REALMS = {
   Orkney: "orkney", Shetland: "orkney", "Inner Hebrides": "isles", "Outer Hebrides": "isles",
 };
 export const SUBREGION_LABEL_ZOOM = .014;
+// Outline fragments shorter than this (world units, about one terrain cell)
+// are crumbs left where a district edge grazes the coast or a frontier.
+const MIN_BORDER_LENGTH = 128;
 
 // Water anchors on shared survey arcs whose mapped river takes a different
 // course. Key each correction by its survey endpoints so it survives re-imports.
@@ -130,15 +135,27 @@ function labelPoint(polygons, landAt) {
 
 function parentRealm(polygons, landAt) {
   const votes = new Float64Array(REALMS.length);
-  for (const polygon of polygons) {
-    const [left, top, right, bottom] = polygon.box;
-    const weight = (right - left) * (bottom - top);
-    for (let i = 0; i < 13; i++) for (let j = 0; j < 13; j++) {
-      const x = left + (right - left) * (i + .5) / 13;
-      const y = top + (bottom - top) * (j + .5) / 13;
-      if (!landAt(x, y) || !inPolygon(polygon, x, y)) continue;
+  const vote = (density, requireLand) => {
+    for (const polygon of polygons) {
+      const [left, top, right, bottom] = polygon.box;
+      const weight = (right - left) * (bottom - top);
+      for (let i = 0; i < density; i++) for (let j = 0; j < density; j++) {
+        const x = left + (right - left) * (i + .5) / density;
+        const y = top + (bottom - top) * (j + .5) / density;
+        if ((requireLand && !landAt(x, y)) || !inPolygon(polygon, x, y)) continue;
+        const realm = realmAtPosition(x, y);
+        if (realm >= 0) votes[realm] += weight;
+      }
+    }
+  };
+  vote(13, true);
+  // Thin coastal parcels can fall between the coarse samples. Without a
+  // fallback they would have no realm and silently leave a hole in the map.
+  if (!votes.some(Boolean)) vote(41, false);
+  if (!votes.some(Boolean)) {
+    for (const {rings} of polygons) for (const [x, y] of rings[0]) {
       const realm = realmAtPosition(x, y);
-      if (realm >= 0) votes[realm] += weight;
+      if (realm >= 0) votes[realm]++;
     }
   }
   const best = votes.indexOf(Math.max(...votes));
@@ -186,7 +203,10 @@ function surveyLandLookup() {
   };
 }
 
-function inlandBorders(regions, at, shoreline) {
+const runLength = run => run.reduce((sum, [x, y], i) =>
+  i ? sum + Math.hypot(x - run[i - 1][0], y - run[i - 1][1]) : 0, 0);
+
+function inlandBorders(regions, at, shoreline, landAt) {
   const borders = [], coast = {};
   const surveyLandAt = surveyLandLookup();
   const inRealm = ([x, y], parent) => (!shoreline || shoreline.sampleWorld(x, y, coast).distance >= 0)
@@ -204,12 +224,21 @@ function inlandBorders(regions, at, shoreline) {
         const point = t => [x + dx * t, y + dy * t];
         const visible = t => {
           const [a, b] = point(t);
-          const other = at(a + nx, b + ny, parent);
+          // Outer rings and holes wind in opposite directions, so find which
+          // side of this edge is the district before looking across it.
+          // Otherwise enclaves and holes lose their outline.
+          const ahead = at(a + nx, b + ny, parent), behind = at(a - nx, b - ny, parent);
+          const side = behind?.id === id ? 1 : ahead?.id === id ? -1 : 0;
+          if (!side) return false;
+          const other = side > 0 ? ahead : behind;
+          const ox = a + nx * side, oy = b + ny * side;
           // Close the outline across unsurveyed inland territory as well.
           // The realm frontier and coastline already close the territory.
+          // Creeks and estuaries that the coast survey counts as land but the
+          // terrain shows as water are not a district edge, so they are not inked.
           const inland = other ? other.id > id
-            : surveyLandAt(a + nx, b + ny) && inRealm([a + nx, b + ny], parent);
-          return inland && at(a - nx, b - ny, parent)?.id === id && inRealm([a, b], parent);
+            : surveyLandAt(ox, oy) && landAt(ox, oy) && inRealm([ox, oy], parent);
+          return inland && inRealm([a, b], parent);
         };
         const clipEnd = (outer, inner) => {
           if (inRealm(point(outer), parent)) return outer;
@@ -238,7 +267,7 @@ function inlandBorders(regions, at, shoreline) {
       finish();
     }
   });
-  return borders;
+  return borders.filter(run => runLength(run) >= MIN_BORDER_LENGTH);
 }
 
 function closeSubregionAreas(surveys) {
@@ -253,6 +282,49 @@ function closeSubregionAreas(surveys) {
     worker.postMessage({surveys, realmRings});
   });
   return result.finally(() => worker.terminate());
+}
+
+// Summarise boundary consistency in the console. Add ?boundaryAudit to the
+// page address for the full tables.
+function reportBoundaries(audit) {
+  if (!audit) return;
+  const name = index => REALMS[index]?.name ?? "none";
+  const detailed = typeof location !== "undefined" && /[?&]boundaryAudit\b/.test(location.search);
+  const unassigned = audit.unassigned.reduce((sum, gap) => sum + gap.tiles, 0);
+  const orphaned = audit.orphanLand.reduce((sum, piece) => sum + piece.tiles, 0);
+  console.info(`Boundary audit: ${audit.orphanLand.length} land pieces outside every realm ring (${orphaned} cells, reassigned); `
+    + `${audit.unassigned.length} unassigned areas inside realms (${unassigned} cells); `
+    + `${audit.crossings.length} district surveys cross a realm frontier; `
+    + `${audit.slivers ?? 0} slivers reassigned; `
+    + `${audit.empty.length} districts without area; ${audit.unparented.length} without a realm.`);
+  if (!detailed) return;
+  console.groupCollapsed("Boundary audit details");
+  if (audit.orphanLand.length) console.table(audit.orphanLand.map(({realm, tiles}) => ({realm: name(realm), cells: tiles})));
+  if (audit.unassigned.length) console.table(audit.unassigned.map(({realm, tiles, centre}) =>
+    ({realm: name(realm), cells: tiles, x: Math.round(centre[0]), y: Math.round(centre[1])})));
+  if (audit.crossings.length) console.table(audit.crossings.map(({name: district, realm, outsideTiles, share}) =>
+    ({district, realm: name(realm), cellsOutside: outsideTiles, shareOutside: share})));
+  if (audit.empty.length) console.log("Districts without area:", audit.empty.join(", "));
+  if (audit.unparented.length) console.log("Districts without a realm:", audit.unparented.join(", "));
+  console.groupEnd();
+}
+
+// Report how much land hover would have missed without the per-cell map.
+function reportCoverage(stats) {
+  const name = index => REALMS[index]?.name ?? "none";
+  const detailed = typeof location !== "undefined" && /[?&]boundaryAudit\b/.test(location.search);
+  const outside = stats.landCells - stats.outlined;
+  console.info(`District coverage: ${stats.landCells} land cells; ${outside} lay outside every district outline `
+    + `(${stats.grown} joined a neighbouring district, ${stats.rescued} in ${stats.pieces.length} detached pieces joined the nearest district); `
+    + `${stats.uncovered} cells in ${stats.unresolved.length} pieces have no district.`);
+  if (!detailed) return;
+  console.groupCollapsed("District coverage details (tile U/V as shown in the HUD)");
+  const rows = [...stats.pieces].sort((a, b) => b.cells - a.cells).slice(0, 100);
+  if (rows.length) console.table(rows.map(({cells, realm, tileU, tileV, district, sameRealm}) =>
+    ({cells, realm: name(realm), tileU, tileV, district, sameRealm})));
+  if (stats.unresolved.length) console.table(stats.unresolved.map(({cells, realm, tileU, tileV}) =>
+    ({cells, realm: name(realm), tileU, tileV})));
+  console.groupEnd();
 }
 
 export async function buildSubregions(data, terrain, waterways, shoreline) {
@@ -293,12 +365,20 @@ export async function buildSubregions(data, terrain, waterways, shoreline) {
       ? REALMS.findIndex(realm => realm.id === ISLAND_REALMS[name]) : parentRealm(polygons, landAt);
     return {name, kind, parent, realmId: REALMS[parent]?.id, polygons};
   });
-  const clipped = await closeSubregionAreas(surveys);
+  const closed = await closeSubregionAreas(surveys);
+  // Older workers returned the region list on its own.
+  const {regions: clipped, audit = null} = Array.isArray(closed) ? {regions: closed} : closed;
+  reportBoundaries(audit);
   const regions = clipped.map(region => ({
     ...region, polygons: region.polygons.map(polygonWithBounds),
   }));
   const at = subregionIndex(regions);
-  const borders = inlandBorders(regions, at, shoreline);
+  const borders = inlandBorders(regions, at, shoreline, landAt);
+  // Every land cell gets a district, including strips the outlines miss
+  // along realm frontiers, rivers and the coast.
+  const coverage = buildDistrictCoverage(regions, terrain, i =>
+    realmIndexAt((i % TERRAIN_WIDTH + .5) * TERRAIN_TILE_SPAN, (Math.floor(i / TERRAIN_WIDTH) + .5) * TERRAIN_TILE_SPAN));
+  reportCoverage(coverage.stats);
 
   const labels = regions.flatMap(region => {
     const {name, kind, polygons, parent, realmId} = region;
@@ -307,12 +387,15 @@ export async function buildSubregions(data, terrain, waterways, shoreline) {
     return point ? [{name, kind, point, realmId}] : [];
   });
   return {
-    labels, borders,
+    labels, borders, audit, coverage: coverage.stats,
     find(x, y) {
       if (!landAt(x, y)) return null;
       const parent = realmAtPosition(x, y);
       const region = parent >= 0 ? at(x, y, parent)?.region : null;
-      return region ?? null;
+      if (region) return region;
+      // Outside every outline: use the per-cell district map.
+      const id = coverage.at(...unprojectTerrain(x, y), parent);
+      return id >= 0 ? regions[id] : null;
     },
   };
 }
