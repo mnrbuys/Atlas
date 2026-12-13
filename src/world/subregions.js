@@ -9,6 +9,9 @@ const ISLAND_REALMS = {
   Orkney: "orkney", Shetland: "orkney", "Inner Hebrides": "isles", "Outer Hebrides": "isles",
 };
 export const SUBREGION_LABEL_ZOOM = .014;
+// Outline fragments shorter than this (world units, about one terrain cell)
+// are crumbs left where a district edge grazes the coast or a frontier.
+const MIN_BORDER_LENGTH = 128;
 
 // Water anchors on shared survey arcs whose mapped river takes a different
 // course. Key each correction by its survey endpoints so it survives re-imports.
@@ -198,7 +201,10 @@ function surveyLandLookup() {
   };
 }
 
-function inlandBorders(regions, at, shoreline) {
+const runLength = run => run.reduce((sum, [x, y], i) =>
+  i ? sum + Math.hypot(x - run[i - 1][0], y - run[i - 1][1]) : 0, 0);
+
+function inlandBorders(regions, at, shoreline, landAt) {
   const borders = [], coast = {};
   const surveyLandAt = surveyLandLookup();
   const inRealm = ([x, y], parent) => (!shoreline || shoreline.sampleWorld(x, y, coast).distance >= 0)
@@ -226,8 +232,10 @@ function inlandBorders(regions, at, shoreline) {
           const ox = a + nx * side, oy = b + ny * side;
           // Close the outline across unsurveyed inland territory as well.
           // The realm frontier and coastline already close the territory.
+          // Creeks and estuaries that the coast survey counts as land but the
+          // terrain shows as water are not a district edge, so they are not inked.
           const inland = other ? other.id > id
-            : surveyLandAt(ox, oy) && inRealm([ox, oy], parent);
+            : surveyLandAt(ox, oy) && landAt(ox, oy) && inRealm([ox, oy], parent);
           return inland && inRealm([a, b], parent);
         };
         const clipEnd = (outer, inner) => {
@@ -257,7 +265,7 @@ function inlandBorders(regions, at, shoreline) {
       finish();
     }
   });
-  return borders;
+  return borders.filter(run => runLength(run) >= MIN_BORDER_LENGTH);
 }
 
 function closeSubregionAreas(surveys) {
@@ -285,6 +293,7 @@ function reportBoundaries(audit) {
   console.info(`Boundary audit: ${audit.orphanLand.length} land pieces outside every realm ring (${orphaned} cells, reassigned); `
     + `${audit.unassigned.length} unassigned areas inside realms (${unassigned} cells); `
     + `${audit.crossings.length} district surveys cross a realm frontier; `
+    + `${audit.slivers ?? 0} slivers reassigned; `
     + `${audit.empty.length} districts without area; ${audit.unparented.length} without a realm.`);
   if (!detailed) return;
   console.groupCollapsed("Boundary audit details");
@@ -344,7 +353,7 @@ export async function buildSubregions(data, terrain, waterways, shoreline) {
     ...region, polygons: region.polygons.map(polygonWithBounds),
   }));
   const at = subregionIndex(regions);
-  const borders = inlandBorders(regions, at, shoreline);
+  const borders = inlandBorders(regions, at, shoreline, landAt);
 
   const labels = regions.flatMap(region => {
     const {name, kind, polygons, parent, realmId} = region;

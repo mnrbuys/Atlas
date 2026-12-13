@@ -11,6 +11,9 @@ const SEVERN_JUNCTION = [-2.615,51.636];
 const BRISTOL_CHANNEL_JUNCTION = [-3.08,51.38];
 const WYE_JUNCTION = [-3.13928,52.08892];
 const WYE_UPSTREAM = [-3.18742,52.05070];
+// The Scots March leaves the Cheviot ridge by the Redden Burn and meets the
+// Tweed at Carham; the river is the frontier from there to the sea.
+const CARHAM = [-2.320,55.637];
 const WELSH_FRONTIERS = new Set(["gwyneddPowys", "powysSouth", "powysGwent", "deheubarthSouth",
   "gwentWest", "welshMarchNorth", "welshMarchSouth", "dyfi"]);
 
@@ -64,15 +67,21 @@ export const FRONTIERS = {
     WYE_JUNCTION,[-3.03,52.017],[-2.96,51.95],[-2.83,51.85],[-2.71,51.806],
     [-2.65,51.746],[-2.67,51.676],[-2.652,51.653],SEVERN_JUNCTION,
   ]},
+  // The march used to run on past Carham to a point east of the Till and then
+  // double back west to the Tweed. That hairpin enclosed a straight-edged
+  // wedge of land between its two legs.
   scotsMarch: {follow: "ridge", uncertain: true, points: [
     [-3.39,54.89],[-3.20,54.91],[-3.04,55.00],[-2.93,55.08],[-2.87,55.15],
     [-2.74,55.23],[-2.66,55.26],[-2.55,55.30],[-2.46,55.33],[-2.38,55.39],
-    [-2.34,55.44],[-2.27,55.49],[-2.24,55.54],[-2.13,55.56],[-2.08,55.62],
+    [-2.34,55.44],[-2.27,55.49],[-2.23,55.53],[-2.26,55.58],[-2.29,55.61],CARHAM,
   ]},
+  // The Tweed from Carham past Coldstream, Norham and Berwick to the sea. The
+  // earlier guide lay north of the channel, giving Northumbria a lobe of the
+  // Merse that the river alignment could not pull back.
   tweed: {follow: "river", uncertain: true, points: [
-    [-2.08,55.62],[-2.26,55.64],[-2.35,55.64],[-2.33,55.68],[-2.26,55.70],
-    [-2.19,55.71],[-2.15,55.75],[-2.07,55.75],[-2.03,55.75],[-1.99,55.77],
-    [-1.95,55.77],[-1.91,55.77],[-1.80,55.77],
+    CARHAM,[-2.287,55.643],[-2.252,55.650],[-2.215,55.662],[-2.185,55.676],
+    [-2.162,55.695],[-2.158,55.720],[-2.130,55.737],[-2.100,55.748],[-2.070,55.757],
+    [-2.040,55.762],[-2.006,55.768],[-1.985,55.766],[-1.80,55.77],
   ]},
   dyfi: {follow: "river", uncertain: true, points: [
     [-4.40,52.53],[-4.11,52.54],[-3.99,52.56],[-3.89,52.59],[-3.80,52.62],[-3.66,52.68],[-3.55,52.78],
