@@ -1,6 +1,6 @@
-import { mix } from "../math.js";
+import { clamp, mix } from "../math.js";
 import { geoToTerrain } from "./britain.js";
-import { roundWaterFrontier } from "./frontier-path.js";
+import { roundFrontier, roundWaterFrontier } from "./frontier-path.js";
 import { projectTerrain } from "./grid.js";
 
 export function tidalCentre(shoreline, guide, range = .065, spacing = .001) {
@@ -33,4 +33,40 @@ export function tidalCentre(shoreline, guide, range = .065, spacing = .001) {
     }
   }
   return roundWaterFrontier(result, point => shoreline.sampleWorld(...projectTerrain(...point), coast).distance < 0);
+}
+
+// Measure banks outward from the existing channel, so a creek beyond the
+// first bank cannot pull the frontier off the estuary.
+export function centreTidalFrontier(shoreline, guide) {
+  if (!shoreline) return guide;
+  const coast = {};
+  const isWet = point => shoreline.sampleWorld(...projectTerrain(...point), coast).distance < 0;
+  const offset = ([u, v], [a, b], amount) => [u + a * amount, v + b * amount];
+  const normals = guide.map((_, i) => {
+    const a = guide[Math.max(0, i - 3)], b = guide[Math.min(guide.length - 1, i + 3)];
+    const dx = b[0] - a[0], dy = b[1] - a[1], length = Math.hypot(dx, dy) || 1;
+    return [-dy / length, dx / length];
+  });
+  const targets = guide.map((point, i) => {
+    if (!i || i === guide.length - 1 || !isWet(point)) return [0, 0];
+    const bank = direction => {
+      for (let step = 1; step <= 40; step++) {
+        if (!isWet(offset(point, normals[i], step * direction))) return (step - .5) * direction;
+      }
+      return null;
+    };
+    const left = bank(-1), right = bank(1);
+    return [left === null || right === null ? 0 : clamp((left + right) / 2, -7, 7), 0];
+  });
+  const smooth = roundFrontier(targets, new Set(), 27);
+  for (const strength of [1, .65, .35]) {
+    const centred = guide.map((point, i) => {
+      const candidate = offset(point, normals[i], smooth[i][0] * strength);
+      return isWet(candidate) ? candidate : point;
+    });
+    const wetSpan = centred.slice(1).every((b, i) => [.25, .5, .75].every(t =>
+      isWet([mix(centred[i][0], b[0], t), mix(centred[i][1], b[1], t)])));
+    if (wetSpan) return centred;
+  }
+  return guide;
 }

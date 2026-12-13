@@ -8,6 +8,7 @@ import { REALMS, realmAtPosition, realmRings } from "./realms.js";
 const ISLAND_REALMS = {
   Orkney: "orkney", Shetland: "orkney", "Inner Hebrides": "isles", "Outer Hebrides": "isles",
 };
+export const SUBREGION_LABEL_ZOOM = .014;
 
 // Water anchors on shared survey arcs whose mapped river takes a different
 // course. Key each correction by its survey endpoints so it survives re-imports.
@@ -58,6 +59,12 @@ const SURVEY_CONTROLS = {
     [-2.944,51.743],[-2.910,51.749],[-2.889,51.759],[-2.872,51.772],[-2.862,51.792],
     [-2.837,51.807],[-2.815,51.814],[-2.780,51.824],
   ], // Uwch Coed–Is Coed, meeting the realm frontier at the eastern end
+  "-3.12589,52.07832/-3.06738,51.98314": [
+    [-3.118,52.066],[-3.100,52.049],[-3.093,52.023],[-3.079,52.004],
+  ], // Talgarth's eastern ridge
+  "-3.06738,51.98314/-2.96779,51.90463": [
+    [-3.052,51.969],[-3.031,51.953],[-3.013,51.935],[-2.991,51.925],[-2.977,51.916],
+  ], // Ewias on the Welsh March
 };
 const INLAND_SURVEY_ARCS = new Set([
   "-4.64484,51.73404/-4.27868,51.86094", // Gwarthaf near the coastal Cydweli boundary
@@ -71,7 +78,7 @@ export async function loadSubregions() {
     if (!response.ok) throw new Error("HTTP " + response.status);
     return await response.json();
   } catch (error) {
-    console.warn("Historical sub-regions could not be loaded.", error);
+    console.warn("Historic districts could not be loaded.", error);
     return null;
   }
 }
@@ -257,14 +264,19 @@ export async function buildSubregions(data, terrain, waterways, shoreline) {
     return terrain.land[tile] && !terrain.lake[tile];
   };
   const junction = riverAnchor(waterways, OUSE_JUNCTION);
-  const arcs = data.arcs.map(([shared, points]) => {
+  const cantrefArcs = new Set(data.regions.filter(([,kind]) => kind === "Cantref").flatMap(([, , parts]) =>
+    parts.flat(2).map(ref => ref >= 0 ? ref : ~ref)));
+  const arcs = data.arcs.map(([shared, points], index) => {
     const endpoints = points[0] + "/" + points.at(-1);
     const interior = SURVEY_CONTROLS[endpoints];
     const guide = interior ? [points[0], ...interior, points.at(-1)] : points;
     const control = guide.map(point => junction && point.join(",") === "0.42582,52.43974" ? junction : geoToTerrain(...point));
+    const [a, b] = control[0], [c, d] = control.at(-1);
+    const inlandCantref = cantrefArcs.has(index) && Math.hypot(c - a, d - b) > 7
+      && control.every(point => (shoreline?.sampleWorld(...projectTerrain(...point), {}).distance ?? Infinity) > 4);
     // The county and cantref surveys already define narrow geographic corridors.
     const river = SURVEY_RIVERS[endpoints];
-    const alignment = shared || INLAND_SURVEY_ARCS.has(endpoints) ? refine(control, 3.5, 3) : null;
+    const alignment = shared || inlandCantref || INLAND_SURVEY_ARCS.has(endpoints) ? refine(control, 3.5, 3) : null;
     const boundary = alignment
       ? removeSmallFrontierLoops(connectRiverSections(alignment, terrain, waterways, river ?? []).points) : control;
     return boundary.map(point => projectTerrain(...point));
@@ -288,8 +300,10 @@ export async function buildSubregions(data, terrain, waterways, shoreline) {
   const at = subregionIndex(regions);
   const borders = inlandBorders(regions, at, shoreline);
 
-  const labels = regions.flatMap(({name, kind, polygons, parent, realmId}) => {
+  const labels = regions.flatMap(region => {
+    const {name, kind, polygons, parent, realmId} = region;
     const point = labelPoint(polygons, (x, y) => landAt(x, y) && realmAtPosition(x, y) === parent);
+    region.point = point;
     return point ? [{name, kind, point, realmId}] : [];
   });
   return {
@@ -298,7 +312,7 @@ export async function buildSubregions(data, terrain, waterways, shoreline) {
       if (!landAt(x, y)) return null;
       const parent = realmAtPosition(x, y);
       const region = parent >= 0 ? at(x, y, parent)?.region : null;
-      return region ? {name: region.name, kind: region.kind, realmId: region.realmId} : null;
+      return region ?? null;
     },
   };
 }

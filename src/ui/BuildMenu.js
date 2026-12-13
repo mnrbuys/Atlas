@@ -1,6 +1,7 @@
 import { buildingLOD } from "../systems/BuildingRenderer.js";
 import { BUILD_CATEGORIES, BUILDINGS, placementHint } from "../systems/BuildingManager.js";
 import { PLACEMENT_CELLS_PER_TILE, snapPlacementCell, unproject } from "../world/grid.js";
+import { randomStallAppearance } from "../world/market-stall.js";
 
 const HOVEL_OCCUPANCY = new Map([["hovel-2x2", 2], ["hovel-2x3", 3], ["hovel-3x3", 4]]);
 
@@ -54,6 +55,7 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
   let rotation = 0;
   let cursor = null;
   let placement = null;
+  let appearance = null;
   function showCategory(id, focusTab = false) {
     currentCategory = id;
     for (const [category, tab] of categories) {
@@ -120,6 +122,7 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
   }
   function finish(text = "") {
     blueprint = null;
+    appearance = null;
     placement = null;
     cursor = null;
     map.classList.remove("placing-building");
@@ -131,6 +134,7 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
     focus();
     open(false);
     blueprint = entry;
+    appearance = entry.id === "market-stall" ? randomStallAppearance() : null;
     rotation = 0;
     cursor = null;
     placement = null;
@@ -149,7 +153,7 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
     const [u, v] = unproject(...camera.worldAt(...cursor)).map(snapPlacementCell);
     if (!force && placement?.rect?.u0 === u && placement.rect.v0 === v && placement.rotation === rotation) return;
     const result = manager.validate(blueprint.id, u, v, rotation);
-    placement = {type: blueprint.id, rotation, ...result};
+    placement = {type: blueprint.id, rotation, ...result, ...appearance};
     message(blueprint.name + " · " + (result.reason || "Ready to build"), Boolean(result.reason));
   }
   function rotatePlan() {
@@ -201,7 +205,7 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
       cursor = [x, y];
       update(true);
       if (!placement || placement.reason) return true;
-      const building = manager.create(blueprint.id, placement.rect.u0, placement.rect.v0, rotation);
+      const building = manager.create(blueprint.id, placement.rect.u0, placement.rect.v0, rotation, appearance);
       if (building) finish(blueprint.name + " constructed.");
       return true;
     },

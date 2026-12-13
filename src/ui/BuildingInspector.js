@@ -1,5 +1,6 @@
 import { PLACEMENT_CELLS_PER_TILE } from "../world/grid.js";
 import { BUILD_CATEGORIES, BUILDINGS, productionStatus } from "../systems/BuildingManager.js";
+import { DEFAULT_STALL_CANOPY, STALL_CANOPIES } from "../world/market-stall.js";
 
 export function setFarmhouseWorkerCount(building, count) {
   const capacity = BUILDINGS[building?.type]?.workerCapacity;
@@ -33,6 +34,11 @@ export function createBuildingInspector(panel, manager) {
   const el = name => panel.querySelector("#building-" + name);
   let selected = null;
   let previous = "";
+  const canopySelect = el("canopy-style");
+  for (const [value, label] of Object.entries(STALL_CANOPIES)) canopySelect.add(new Option(label,value));
+  canopySelect.addEventListener("change", () => {
+    if (manager.setStallCanopy(selected, canopySelect.value)) update();
+  });
   const workerRow = document.createElement("div");
   workerRow.hidden = true;
   const workerLabel = document.createElement("label");
@@ -48,6 +54,12 @@ export function createBuildingInspector(panel, manager) {
 
   function update() {
     if (!selected) return;
+    if (selected.type === "market-stall") {
+      const canopy = Object.hasOwn(STALL_CANOPIES, selected.stallCanopy) ? selected.stallCanopy : DEFAULT_STALL_CANOPY;
+      if (canopySelect.value !== canopy) canopySelect.value = canopy;
+      el("stock").hidden = true;
+      return;
+    }
     const {recipe, capacity} = BUILDINGS[selected.type];
     const state = productionStatus(selected);
     const {input, output} = selected.inventory;
@@ -83,6 +95,9 @@ export function createBuildingInspector(panel, manager) {
     panel.hidden = !selected;
     const workerCapacity = BUILDINGS[selected?.type]?.workerCapacity;
     workerRow.hidden = !workerCapacity;
+    const stall = selected?.type === "market-stall";
+    el("canopy").hidden = !stall;
+    el("production").hidden = stall;
     if (!selected) return;
     if (workerCapacity) {
       workerText.textContent = `Workers assigned (max ${workerCapacity}) `;

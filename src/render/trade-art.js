@@ -1,5 +1,7 @@
 import { hash } from '../math.js';
-import { TILE_HEIGHT } from '../world/grid.js';
+import { Road } from '../world/roads.js';
+import { DEFAULT_STALL_CANOPY } from '../world/market-stall.js';
+import { roadSurfacePattern } from './road-material.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { castShadow } from './building-shadow.js';
 import { mix, up, poly, line, oval, shadow, layout, box, roofFace, walls, door, windowOpening, leanTo, sackPile, barrel, basket } from './brewing-art.js';
@@ -83,36 +85,27 @@ function hurdle(c,a,b,h,lod){
   for(const f of [0,.33,.66,1])line(c,up(mix(a,b,f),-.1),up(mix(a,b,f),h+.25),'#4c3828',.24);
 }
 function doorMud(k,s,t){for(const [n,d] of [0,.04,.08].entries())oval(k.c,k.point(s,t+d),1.2-n*.25,.45,'#7c5c4470');}
-function paintMuddyYard({c,point,lod,seed,frozen,building}) {
-  // Break up the perimeter with worn patches so the mud meets the verge
-  // gradually, while most of the working area stays bare.
-  const sides=[[[0,0],[1,0]],[[1,0],[1,1]],[[1,1],[0,1]],[[0,1],[0,0]]];
-  const outline=sides.flatMap(([a,b],side)=>Array.from({length:7},(_,i)=>{
-    const [s,t]=mix(a,b,(i+.5)/7);
-    const inset=.87+hash(seed,side*7+i,817)*.10;
-    return [(s-.5)*inset,(t-.5)*inset];
-  }));
-  const rim=scale=>outline.map(([s,t])=>point(.5+s*scale,.5+t*scale));
-  poly(c,rim(1),frozen?'#77746765':'#70563d65');
-  poly(c,rim(.965),frozen?'#716d61bb':'#6b513bbc');
+function paintGravelPatches({c,point,seed}, patches) {
+  const material=roadSurfacePattern(c,Road.GRAVEL);
   c.save();
-  poly(c,rim(.92),frozen?'#72695e':'#6a4e39');
-  c.clip();
-  const scale=TILE_HEIGHT*.05*Math.sqrt((building.u1-building.u0)*(building.v1-building.v0));
-  const patches=frozen?['#bab9ac53','#9f9b8b6b','#4d484282']:['#896b4d7d','#533c2e91','#775944a6'];
-  for(let i=0;i<15;i++){
-    const p=point(hash(seed,i,818),hash(seed,i,819));
-    const width=scale*(.95+hash(seed,i,820)*1.65);
-    oval(c,p,width,width*.38,patches[i%3]);
-  }
-  if(lod<2){
-    for(let i=0;i<(lod===0?165:75);i++){
-      const s=hash(seed,i,821),t=hash(seed,i,822);
-      const p=point(s,t),width=.12+hash(seed,i,823)*.40;
-      oval(c,p,width,width*.48,i%3===0?'#ac8b655e':'#46342864');
-      if(lod===0&&i%11===0){
-        line(c,p,point(s+.018,t-.035),'#b59a7855',.16);
-      }
+  // Concentrate wear around doors, tools and stockpiles. The gaps show the
+  // local ground, including terrain texture and seasonal colour.
+  for(const [i,[s,t,width,depth]] of patches.entries()){
+    const turn=hash(seed,i,817)*Math.PI*2;
+    const rim=Array.from({length:14},(_,j)=>{
+      const angle=turn+j*Math.PI*2/14;
+      const r=.76+hash(seed,i*14+j,818)*.24;
+      return [Math.cos(angle)*width*r,Math.sin(angle)*depth*r];
+    });
+    for(const [scale,alpha] of [[1,.22],[.92,.48],[.81,1]]){
+      const outline=rim.map(([x,y])=>point(s+x*scale,t+y*scale));
+      c.beginPath();
+      c.moveTo(...mix(outline.at(-1),outline[0],.5));
+      for(const [j,p] of outline.entries())c.quadraticCurveTo(...p,...mix(p,outline[(j+1)%outline.length],.5));
+      c.closePath();
+      c.globalAlpha=alpha;
+      c.fillStyle=material;
+      c.fill();
     }
   }
   c.restore();
@@ -201,6 +194,80 @@ function table(c,[x,y]){
 // build(k,add): add(s,t,draw) queues a depth-sorted draw at local point (s,t).
 // props: functions (k,p,seed); slots: local points tried for props.
 
+const stallCloth = {
+  madder: {colors:['#a34638','#e5cf9e'], pattern:['0101010']},
+  woad: {colors:['#3d6285','#ded5b8'], pattern:['00000','11111','00000','00000']},
+  moss: {colors:['#647953','#b6b985'], pattern:['01010','10101','01010']},
+  ochre: {colors:['#c49445','#3f5062'], pattern:['00000','00000','00000','11111']},
+};
+const stallFrame = {back:3.86,front:4.02,ridge:4.95};
+
+function stallCanopy(k, style) {
+  const {c,point,frozen,lod}=k;
+  const {colors,pattern}=stallCloth[style]??stallCloth[DEFAULT_STALL_CANOPY];
+  const spans=[{edge:.10,eave:stallFrame.back},{edge:.70,eave:stallFrame.front}];
+  spans.sort((a,b)=>point(.5,a.edge)[1]-point(.5,b.edge)[1]);
+  for(const {edge,eave} of spans){
+    const at=(s,t)=>up(point(.09+s*.82,.37+(edge-.37)*t),stallFrame.ridge+(eave-stallFrame.ridge)*t);
+    const face=[at(0,0),at(1,0),at(1,1),at(0,1)];
+    for(const [i,row] of pattern.entries()){
+      const t=i/pattern.length,b=(i+1)/pattern.length;
+      for(const [j,color] of [...row].entries()){
+        const l=j/row.length,r=(j+1)/row.length;
+        poly(c,[at(l,t),at(r,t),at(r,b),at(l,b)],colors[Number(color)]);
+      }
+    }
+    const dark=at(.5,1)[0]>at(.5,0)[0];
+    poly(c,face,dark?'#281d2544':'#ffecb91d');
+    if(frozen)poly(c,[at(0,0),at(1,0),at(1,.46),at(.61,.34),at(.38,.46),at(0,.36)],'#e5edf1a0');
+    if(lod<2)for(const s of [.035,.5,.965])line(c,at(s,.04),at(s,.98),dark?'#f5e3c038':'#312b243c',.20);
+    const hem=pattern.at(-1);
+    for(const [i,color] of [...hem].entries()){
+      const a=at(i/hem.length,1),b=at((i+1)/hem.length,1);
+      const valance=[a,b,up(b,-.24),up(mix(a,b,.5),-.39),up(a,-.24)];
+      poly(c,valance,colors[Number(color)]);
+      poly(c,valance,'#2d222442');
+    }
+    line(c,at(0,1),at(1,1),'#48362e94',.19);
+    line(c,...face.slice(0,2),frozen?'#ebefed':'#e8d2a791',.21);
+  }
+}
+
+function stallCounter(k) {
+  const {c,point,quad,turn,seed,lod}=k;
+  const top=1.62, board=quad(.16,.42,.84,.78);
+  for(const p of quad(.20,.46,.80,.74))line(c,p,up(p,top),TIMBER,.35);
+  box(c,board,top-.23,.23,turn,['#62472f','#835d3b','#ae895e']);
+  for(const t of [.54,.66])line(c,up(point(.16,t),top),up(point(.84,t),top),'#6f5239',.16);
+  const produce=[
+    ['#9e4834','#c1633e','#c8874c'],['#77813f','#a5a554','#d1ba67'],['#b1804b','#d2a760','#c89556'],
+  ][Math.floor(hash(seed,0,851)*3)];
+  for(const [i,s] of [.27,.53,.72].entries()){
+    const p=up(point(s,.64-i%2*.10),top);
+    oval(c,p,.60,.28,'#6c4a2f');
+    oval(c,up(p,.16),.57,.25,'#c1a06a');
+    for(let j=0;j<(lod===2?3:6);j++){
+      const a=j*2.4,d=.13+hash(seed,i*8+j,852)*.24;
+      oval(c,[p[0]+Math.cos(a)*d,p[1]-.20+Math.sin(a)*d*.48],.14,.11,produce[j%3]);
+    }
+  }
+}
+
+function stallSign(k) {
+  const {c,point,seed}=k;
+  const variation=hash(seed,0,853);
+  if(variation<.18)return;
+  const s=variation<.61?.24:.78;
+  const a=point(s-.09,.72),b=point(s+.09,.72),mid=mix(a,b,.5);
+  line(c,up(mid,stallFrame.front),up(mid,3.53),'#5e4b3b',.15);
+  poly(c,[up(a,3.55),up(b,3.55),up(b,2.82),up(a,2.82)],variation<.48?'#684233':'#536353');
+  if(variation<.61)oval(c,up(mid,3.19),.24,.18,'#d8b77b');
+  else{
+    line(c,up(mix(a,b,.22),3.29),up(mix(a,b,.79),3.29),'#dfc391',.15);
+    line(c,up(mix(a,b,.29),3.07),up(mix(a,b,.72),3.07),'#dfc391',.13);
+  }
+}
+
 const SPECS={
   // Dairy: cool, low plastered room with louvred (unglazed) windows, a
   // lean-to cheese house, churns, pails and a cheese press in the yard.
@@ -272,9 +339,9 @@ const SPECS={
   // Logging camp: a turf-roofed woodcutters' hut, felled timber stacked by
   // length, stumps with axes, a sawhorse and a brushwood heap.
   'logging-camp':{
-    muddyYard:true,
+    gravelPatches:[[.29,.50,.20,.19],[.66,.39,.26,.13],[.67,.73,.24,.16],[.28,.78,.14,.12],[.83,.90,.10,.08]],
     build(k,add){
-      const R=[.08,.08,.44,.42];castShadow(k.c,k.quad(...R),4.8);doorMud(k,.26,.48);
+      const R=[.08,.08,.44,.42];castShadow(k.c,k.quad(...R),4.8);
       add(.26,.25,()=>hall(k,{rect:R,h:4.2,rise:3.8,alongT:false,upper:'studs',openings:(i,p,lit)=>{if(i===2)doorAt(k,p,.5,1,3.1);else win(k,p,.5,2.1,lit);}}));
       add(.75,.25,()=>logPile(k.c,k.point(.66,.3),k.seed,k.lod,4));
       add(.72,.7,()=>logPile(k.c,k.point(.62,.74),k.seed+1,k.lod,3));
@@ -291,7 +358,7 @@ const SPECS={
   // Sawyer's yard: a saw pit with a log on trestles and a two-man pit saw,
   // an open shed stacked with planks, and timber waiting to be cut.
   'sawyer-yard':{
-    muddyYard:true,
+    gravelPatches:[[.25,.34,.21,.15],[.50,.61,.25,.22],[.78,.37,.17,.16],[.19,.79,.13,.10],[.77,.84,.13,.10]],
     build(k,add){
       add(.28,.2,()=>shed(k,[.06,.06,.5,.36],4.6,3.4,{roof:'thatch',under:()=>{planks(k.c,k.point(.26,.2),k.lod);planks(k.c,k.point(.38,.26),k.lod);}}));
       add(.5,.6,()=>{
@@ -310,7 +377,7 @@ const SPECS={
   // Charcoal burner: a smoking earth-covered clamp, the collier's conical
   // turf hut, stacked billets, raked charcoal and sacks.
   'charcoal-burner':{
-    muddyYard:true,
+    gravelPatches:[[.26,.35,.16,.17],[.60,.53,.34,.27],[.40,.78,.17,.12],[.81,.85,.14,.11],[.80,.22,.12,.09]],
     build(k,add){
       add(.6,.56,()=>{const p=k.point(.6,.56);mound(k.c,p,4.2,4.4,k.frozen?'#c9cfcf':'#5b4e3d','#3e352b',k.seed,k.lod,'#6d6a3f');k.effects.smoke=up(p,4.5);if(k.lod<2)for(let i=0;i<3;i++)oval(k.c,[p[0]-1.5+i*1.5,p[1]-.4-i%2*.6],.25,.12,'#d06a35');});
       add(.2,.22,()=>{const g=k.quad(.08,.1,.32,.34);castShadow(k.c,g,4);hipRoof(k,g,k.point(.2,.22),6.2,'thatch',1.08,30);const p=k.point(.2,.34);poly(k.c,[[p[0]-.5,p[1]-.2],[p[0]+.5,p[1]-.4],[p[0]+.4,p[1]-2],[p[0]-.4,p[1]-1.8]],'#2b2520');});
@@ -321,9 +388,9 @@ const SPECS={
   // Woodworker: a timber workshop with a pole lathe under a lean-to, planks
   // racked against the wall, shavings and finished bowls.
   woodworker:{
-    muddyYard:true,
+    gravelPatches:[[.38,.65,.27,.18],[.80,.41,.16,.26],[.68,.77,.16,.12],[.19,.87,.12,.09],[.87,.85,.08,.08]],
     build(k,add){
-      const R=[.1,.1,.66,.62];castShadow(k.c,k.quad(...R),6);doorMud(k,.4,.68);
+      const R=[.1,.1,.66,.62];castShadow(k.c,k.quad(...R),6);
       add(.38,.36,()=>hall(k,{rect:R,h:5.6,rise:4.4,alongT:true,plinth:.6,upper:'studs',openings:(i,p,lit)=>{if(i===2){doorAt(k,p,.4);win(k,p,.8,2.4,lit);}else win(k,p,.5,2.4,lit);}}));
       add(.83,.4,()=>shed(k,[.7,.16,.95,.64],4.4,3.1,{under:()=>{
         const a=k.point(.76,.4),b=k.point(.9,.4);
@@ -579,6 +646,29 @@ const SPECS={
     slots:[[.12,.84],[.32,.9],[.7,.9],[.9,.84],[.5,.97]],
     props:[(k,p)=>crates(k.c,p,k.seed+1,k.lod),(k,p)=>sackPile(k.c,p,k.seed+2,5),(k,p)=>{barrel(k.c,p,1.45,.62);barrel(k.c,[p[0]+1.35,p[1]+.4],1.3,.56);},(k,p)=>cart(k.c,p),(k,p)=>crates(k.c,p,k.seed+3,k.lod)],
   },
+  'market-stall':{
+    build(k,add){
+      const {c,point,quad}=k;
+      castShadow(c,quad(.10,.14,.90,.71),stallFrame.front);
+      const posts=[.13,.87].flatMap(s=>[
+        {p:point(s,.14),height:stallFrame.back+.19},{p:point(s,.66),height:stallFrame.front+.16},
+      ]).sort((a,b)=>a.p[1]-b.p[1]);
+      const post=({p,height})=>line(c,p,up(p,height),TIMBER,.40);
+      add(.50,.41,()=>{
+        posts.slice(0,2).forEach(post);
+        stallCounter(k);
+        posts.slice(2).forEach(post);
+        stallCanopy(k,k.stallCanopy);
+        stallSign(k);
+      });
+    },
+    slots:[[.17,.88],[.83,.86],[.78,.22]],
+    props:[
+      (k,p)=>{shadow(k.c,p,.61,.26);barrel(k.c,p,.97,.39);},
+      (k,p)=>sackPile(k.c,[p[0]+.60,p[1]],k.seed+4,1),
+      (k,p)=>crate(k.c,p,.49),
+    ],
+  },
   // Trade house: a market hall with a timber-framed upper floor raised on an
   // open arcade of posts, stalls trading underneath, a tiled roof, awning
   // stalls in the yard and a stone market cross.
@@ -660,8 +750,8 @@ export function makeTradeSurface(building,frozen,lod=0,seed=0){
   const rotation=spec.waterSide?waterTurn(building):building.rotation;
   const L=layout({...building,rotation}),effects={};
   const surface=structureSurface(buildingBounds(building),c=>{
-    const k={c,L,point:L.point,quad:L.quad,turn:L.turn,frozen,lod,seed,effects,building};
-    if(spec.muddyYard)paintMuddyYard(k);
+    const k={c,L,point:L.point,quad:L.quad,turn:L.turn,frozen,lod,seed,effects,stallCanopy:building.stallCanopy};
+    if(spec.gravelPatches)paintGravelPatches(k,spec.gravelPatches);
     const items=[];
     const add=(s,t,draw)=>items.push({y:L.point(s,t)[1],draw});
     spec.build(k,add);

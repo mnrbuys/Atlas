@@ -18,8 +18,9 @@ export function makeRealmBorders(map, borders) {
   map.appendChild(canvas);
   const ink = canvas.getContext("2d");
   const realmPaths = indexPaths(borders);
+  const highlightPaths = new WeakMap();
   let subregionPaths = [];
-  function draw(camera, showSubregions) {
+  function draw(camera, showSubregions, highlight) {
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     const width = Math.ceil(camera.width * ratio), height = Math.ceil(camera.height * ratio);
     if (canvas.width !== width || canvas.height !== height) {
@@ -28,6 +29,26 @@ export function makeRealmBorders(map, borders) {
     }
     ink.setTransform(ratio, 0, 0, ratio, 0, 0);
     ink.clearRect(0, 0, camera.width, camera.height);
+    if (highlight) {
+      let shape = highlightPaths.get(highlight);
+      if (!shape) {
+        shape = new Path2D();
+        for (const {rings} of highlight.polygons) for (const ring of rings) {
+          shape.moveTo(...ring[0]);
+          for (const point of ring.slice(1)) shape.lineTo(...point);
+          shape.closePath();
+        }
+        highlightPaths.set(highlight, shape);
+      }
+      const [a, b, c, d] = camera.projection;
+      const [x, y] = camera.screenAt(0, 0);
+      const scale = ratio * camera.zoom;
+      ink.save();
+      ink.setTransform(a * scale, b * scale, c * scale, d * scale, x * ratio, y * ratio);
+      ink.fillStyle = "#f6ca5c65";
+      ink.fill(shape, "evenodd");
+      ink.restore();
+    }
     ink.lineCap = "round";
     ink.lineJoin = "round";
     const thickness = clamp(1.22 + Math.log2(camera.zoom / .01) * .34, 1, 4.4);

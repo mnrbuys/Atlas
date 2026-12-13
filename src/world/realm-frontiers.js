@@ -1,21 +1,28 @@
 import { mix } from "../math.js";
 import { geoToTerrain } from "./britain.js";
-import { roundFrontier, roundWaterFrontier, sampleFrontier } from "./frontier-path.js";
-import { connectFrontierMeanders } from "./frontier-river-links.js";
+import { removeSmallFrontierLoops, roundFrontier, roundWaterFrontier, sampleFrontier } from "./frontier-path.js";
+import { connectFrontierMeanders, connectRiverSections, riverAnchor } from "./frontier-river-links.js";
 import { projectTerrain, unprojectTerrain } from "./grid.js";
 import { alignRiverFrontier, densify } from "./river-frontier.js";
 import { traceThamesFrontier } from "./thames-frontier.js";
-import { tidalCentre } from "./tidal-frontier.js";
+import { centreTidalFrontier, tidalCentre } from "./tidal-frontier.js";
 
 const SEVERN_JUNCTION = [-2.615,51.636];
 const BRISTOL_CHANNEL_JUNCTION = [-3.08,51.38];
+const WYE_JUNCTION = [-3.13928,52.08892];
+const WYE_UPSTREAM = [-3.18742,52.05070];
+const WELSH_FRONTIERS = new Set(["gwyneddPowys", "powysSouth", "powysGwent", "deheubarthSouth",
+  "gwentWest", "welshMarchNorth", "welshMarchSouth", "dyfi"]);
 
 // Cartographic control points for a reconstruction of Britain immediately
 // before Hastings. River sections and dyke corridors are stylized at map scale.
 export const FRONTIERS = {
   gwyneddPowys: {uncertain: true, points: [[-3.29,53.49],[-3.30,53.19],[-3.47,53.03],[-3.55,52.86],[-3.55,52.78]]},
   powysSouth: {uncertain: true, points: [[-3.29,52.14],[-3.43,52.21],[-3.54,52.31],[-3.56,52.48],[-3.54,52.56],[-3.55,52.78]]},
-  powysGwent: {uncertain: true, points: [[-3.06,51.99],[-3.20,52.12],[-3.29,52.14]]},
+  powysGwent: {follow: "river", uncertain: true, points: [
+    WYE_JUNCTION,[-3.154,52.074],[-3.169,52.061],WYE_UPSTREAM,
+    [-3.211,52.062],[-3.231,52.103],[-3.255,52.134],[-3.274,52.144],[-3.29,52.14],
+  ]},
   deheubarthSouth: {uncertain: true, points: [[-3.29,52.14],[-3.49,51.99],[-3.66,51.92],[-3.75,51.83],[-3.85,51.75],[-4.03,51.67],[-4.20,51.55]]},
   gwentWest: {uncertain: true, points: [[-3.29,52.14],[-3.24,51.99],[-3.20,51.89],[-3.14,51.81],[-3.16,51.71],[-3.11,51.65],BRISTOL_CHANNEL_JUNCTION]},
   severnGwent: {follow: "tidal", uncertain: true, points: [
@@ -51,11 +58,11 @@ export const FRONTIERS = {
     [-3.03,53.02],[-3.05,52.94],[-3.11,52.89],[-3.11,52.79],[-3.09,52.74],
     [-3.09,52.68],[-3.14,52.63],[-3.12,52.57],[-3.06,52.52],[-3.06,52.45],
     [-3.03,52.39],[-3.00,52.32],[-3.04,52.25],[-3.09,52.20],[-3.12,52.12],
-    [-3.10,52.05],[-3.06,51.99],
+    WYE_JUNCTION,
   ]},
   welshMarchSouth: {follow: "none", uncertain: true, points: [
-    [-3.06,51.99],[-2.96,51.95],[-2.83,51.83],[-2.69,51.82],
-    [-2.63,51.75],[-2.67,51.66],SEVERN_JUNCTION,
+    WYE_JUNCTION,[-3.03,52.017],[-2.96,51.95],[-2.83,51.85],[-2.71,51.806],
+    [-2.65,51.746],[-2.67,51.676],[-2.652,51.653],SEVERN_JUNCTION,
   ]},
   scotsMarch: {follow: "ridge", uncertain: true, points: [
     [-3.39,54.89],[-3.20,54.91],[-3.04,55.00],[-2.93,55.08],[-2.87,55.15],
@@ -230,9 +237,10 @@ export function makeFrontierRefiner(terrain, waterways, shoreline, {connectMeand
 export function projectFrontiers(terrain, waterways, shoreline) {
   const refine = makeFrontierRefiner(terrain, waterways, shoreline);
   const thames = traceThamesFrontier(terrain, waterways, shoreline);
+  const wye = riverAnchor(waterways, WYE_JUNCTION);
   const frontiers = {}, riverSpans = [], waterPoints = [], ridgePoints = [];
   for (const [id, {points, follow, uncertain = false}] of Object.entries(FRONTIERS)) {
-    const path = points.map(point => geoToTerrain(...point));
+    const path = points.map(point => point === WYE_JUNCTION && wye ? wye : geoToTerrain(...point));
     let aligned;
     if (thames && id === "thamesWest") {
       // Keep the overland approach west of the river. The mapped main stem
@@ -251,9 +259,8 @@ export function projectFrontiers(terrain, waterways, shoreline) {
       const shore = densify(path.slice(-2)).slice(1);
       aligned = {...inland, points: [...inland.points, ...shore], waterPoints: [...inland.waterPoints, ...shore]};
     } else if (follow === "tidal") {
-      // The guide follows the broad channel through its shoals, where a
-      // bank search can switch across a headland to a separate inlet.
-      aligned = {points: roundFrontier(sampleFrontier(path), new Set(), 16), ridges: [], riverSpans: []};
+      const guide = roundFrontier(sampleFrontier(path), new Set(), 16);
+      aligned = {points: centreTidalFrontier(shoreline, guide), ridges: [], riverSpans: []};
     } else if (id === "merseyHumber" && shoreline) {
       const mouthStart = points.findIndex(([lon]) => lon === -.72);
       const mouth = tidalCentre(shoreline, points.slice(mouthStart, -1), .10, .002);
@@ -265,7 +272,8 @@ export function projectFrontiers(terrain, waterways, shoreline) {
       aligned = id === "merseyHumber" ? refine(path, 3, 3, true) : refine(path, follow === "river" ? 7 : 4);
     }
     aligned = connectFrontierMeanders(id, aligned, terrain, waterways);
-    frontiers[id] = aligned.points;
+    if (id === "powysGwent") aligned = connectRiverSections(aligned, terrain, waterways, [[WYE_JUNCTION, WYE_UPSTREAM]]);
+    frontiers[id] = WELSH_FRONTIERS.has(id) ? removeSmallFrontierLoops(aligned.points) : aligned.points;
     ridgePoints.push(...aligned.ridges);
     for (const span of aligned.riverSpans) riverSpans.push({points: span, uncertain});
     if (aligned.waterPoints) waterPoints.push(...aligned.waterPoints);

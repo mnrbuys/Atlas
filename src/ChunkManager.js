@@ -14,6 +14,7 @@ import { makeDepthFoliage } from "./render/depth-foliage.js";
 import { buildingBounds } from "./render/building-art.js";
 import { paintSpringFlowers } from "./render/seasonal.js";
 import { fieldCorners } from "./systems/FieldManager.js";
+import { edgeDistance, fieldContains, fieldPoly } from "./systems/field-shape.js";
 import { createBuildingRenderer } from "./systems/BuildingRenderer.js";
 import { PLACEMENT_CELL_SIZE, project, terrainDetailTier, unproject, visibleChunks } from "./world/grid.js";
 const STYLES = [
@@ -92,7 +93,6 @@ export class ChunkManager {
       const plot = fieldManager.fieldAt(u, v);
       return Boolean((plot && !plot.pastureType) || buildingManager.buildingAt(u, v));
     };
-    const clearWoody = (u, v) => Boolean(fieldManager.fieldAt(u, v)?.pastureType);
     this.grassCleared = (x, y, margin = 0) => cleared(x, y)
       || settlements.contains(x, y, margin) || landUse.fieldContains(x, y)
       || roadLayer.distance(x, y, margin + 6) <= margin + 3
@@ -111,8 +111,26 @@ export class ChunkManager {
         waterways.paint(context, bounds, tier, grass, cleared);
         if (showRoads) roadLayer.paint(context, bounds, true, tier);
         paintShoreDetails(context, bounds, shoreline, tier, grass, cleared);
-        const nearby = [...buildingManager.buildings.map(buildingBounds), ...fieldManager.fields.map(fieldGroundBounds)]
-          .filter(([l,t,r,b]) => l <= bounds[2]+65 && r >= bounds[0]-65 && t <= bounds[3]+65 && b >= bounds[1]-65);
+        const nearChunk = ([l,t,r,b]) => l <= bounds[2]+65 && r >= bounds[0]-65 && t <= bounds[3]+65 && b >= bounds[1]-65;
+        const fields = fieldManager.fields.flatMap(field => {
+          const box = fieldGroundBounds(field);
+          return nearChunk(box) ? [{field,box,poly:fieldPoly(field)}] : [];
+        });
+        const nearby = [...buildingManager.buildings.map(buildingBounds).filter(nearChunk), ...fields.map(({box}) => box)];
+        const clearWoody = fields.length ? (u,v,x,crown,clearance,shrub,size) => {
+          const large = !shrub || size > 5;
+          const [cu,cv] = unproject(x,crown);
+          const reach = Math.hypot(...unproject(clearance,0));
+          const verge = PLACEMENT_CELL_SIZE * 1.5;
+          return fields.some(({field,poly}) => {
+            if (field.pastureType && fieldContains(field,u,v)) return true;
+            if (!large) return false;
+            const near = (a,b,radius) => a >= field.u0-radius && a <= field.u1+radius
+              && b >= field.v0-radius && b <= field.v1+radius;
+            return (near(u,v,verge) && edgeDistance(poly,u,v) <= verge)
+              || (near(cu,cv,reach) && (fieldContains(field,cu,cv) || edgeDistance(poly,cu,cv) <= reach));
+          });
+        } : null;
         const defer = ({x,y,size}) => nearby.some(([l,t,r,b]) =>
           x+size*.5>=l && x-size*.5<=r && y+size*.12>=t && y-size<=b);
         const plants = paintVegetation(context, bounds, tier, grass, season, cleared, defer, clearWoody, showRoads);

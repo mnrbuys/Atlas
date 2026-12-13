@@ -135,7 +135,6 @@ export function makeVegetationPainter(terrain, waterways, landUse, shoreline, ro
         const variation = hash(i, j, 55), shrub = marker >= chance;
         const scrubChance = HEATH.has(biome) ? .25 : openWetland ? .04 : biome === Biome.MONTANE_GRASS ? .09 : banks < 17 ? .17 : .11;
         if (!shrub || (!ROCK.has(biome) && marker < chance + scrubChance + Math.max(0, cluster) * .17)) {
-          if (clearWoody?.(u, v)) continue;
           const species = shrub ? shrubSpecies(biome, banks, variation)
             : treeSpecies(biome, terrain.elevation[index], banks, woodland, variation);
           let size = shrub ? 7.1 + hash(i, j, 51) * 12 : (15 + hash(i, j, 51) * 20) * (woodland > .36 ? 1 : .78);
@@ -143,6 +142,7 @@ export function makeVegetationPainter(terrain, waterways, landUse, shoreline, ro
           if (species === "heather" || species === "bilberry" || species === "bogMyrtle") size *= .70;
           if (species === "rowan" || species === "juniper") size *= .85;
           const crown = y - size * (shrub ? .31 : .54), clearance = size * (shrub ? .37 : .52);
+          if (clearWoody?.(u, v, x, crown, clearance, shrub, size)) continue;
           if (banks < 5 + clearance || waterways.distance(x, crown) < clearance + 2
             || settlements.contains(x, crown, clearance)) continue;
           if (showRoads && (roads.distance(x, y) < clearance + 5 || roads.distance(x, crown) < clearance + 5

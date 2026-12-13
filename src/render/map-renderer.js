@@ -153,6 +153,8 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
       return subregions.labels;
     },
     get subregion() { return currentSubregion; },
+    subregionAt(x, y) { return subregions?.find(x, y); },
+    drawBorders: borders.draw,
     get realm() { return REALMS[currentRealm]; },
     get fieldLod() { return chunks.fieldRenderer.lod; },
     buildingOverlayChanged: placement => chunks.structures.changed(placement),
@@ -196,7 +198,6 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
       map.dataset.buildingLod = String(chunks.structures.draw(camera, snow, placement));
       animateBuildings(camera, now);
       app.render();
-      borders.draw(camera, showSubregions);
       if (animate) motion.refresh(camera);
       return result;
     },

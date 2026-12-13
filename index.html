@@ -70,7 +70,7 @@
   </label>
   <label class="contours-control">
     <input type="checkbox" id="subregions-toggle" autocomplete="off" checked>
-    Historical sub-regions
+    Historic districts
   </label>
   <ul>
     <li><span class="swatch ocean"></span>Deep ocean</li>
@@ -133,19 +133,25 @@
   </div>
   <p id="building-terrain"></p>
   <p id="building-coordinates"></p>
-  <div class="building-buffers">
-    <section aria-label="Input buffer">
-      <h3>Inputs <span id="building-input-capacity"></span></h3>
-      <ul id="building-input"></ul>
-    </section>
-    <section aria-label="Output buffer">
-      <h3>Outputs <span id="building-output-capacity"></span></h3>
-      <ul id="building-output"></ul>
-    </section>
+  <div id="building-canopy" hidden>
+    <label for="building-canopy-style">Canopy style</label>
+    <select id="building-canopy-style"></select>
   </div>
-  <h3>Production</h3>
-  <p id="building-recipe"></p>
-  <p id="building-state"></p>
+  <div id="building-production">
+    <div class="building-buffers">
+      <section aria-label="Input buffer">
+        <h3>Inputs <span id="building-input-capacity"></span></h3>
+        <ul id="building-input"></ul>
+      </section>
+      <section aria-label="Output buffer">
+        <h3>Outputs <span id="building-output-capacity"></span></h3>
+        <ul id="building-output"></ul>
+      </section>
+    </div>
+    <h3>Production</h3>
+    <p id="building-recipe"></p>
+    <p id="building-state"></p>
+  </div>
   <div class="build-actions">
     <button type="button" id="building-stock" title="Add one batch of inputs for this prototype">Stock one batch</button>
     <button type="button" id="building-demolish">Demolish Building</button>

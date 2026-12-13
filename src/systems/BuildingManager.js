@@ -1,6 +1,7 @@
 import { Biome, WOODLAND_BIOMES } from "../config.js";
 import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE } from "../world/grid.js";
 import { hovelAppearance } from "../render/hovel-art.js";
+import { STALL_CANOPIES, randomStallAppearance } from "../world/market-stall.js";
 
 export const BUILD_CATEGORIES = Object.freeze([
   {id:"housing",name:"Housing",icon:"🏠"},
@@ -55,6 +56,7 @@ const catalog = [
   ["blacksmith","Blacksmith","mining",4,5,"workshop","Crafting",null,{"Iron Bloom":1,Charcoal:1},{Tools:1}],
   ["storehouse","Storehouse","storage",5,6,"barn","Storage"],
   ["trade-house","TradeHouse","storage",6,6,"market","Logistics"],
+  ["market-stall","Market Stall","storage",2,2,"market","Trade"],
 ];
 const ARCHITECTURE={"water-mill":"mill",blacksmith:"forge",bloomery:"forge",farmhouse:"longhouse","small-farmhouse":"longhouse",granary:"longhouse",barn:"hip-barn",bakery:"bakery","sawyer-yard":"saw-shed","deep-mine":"mine-headgear"};
 const FARMHOUSE_WORKERS=new Map([["farmhouse",4],["small-farmhouse",2]]);
@@ -170,14 +172,27 @@ export class BuildingManager extends EventTarget {
     }
     return {reason:"",rect,status,waterEdge};
   }
-  create(type,u,v,rotation=0){
+  create(type,u,v,rotation=0,appearance){
     const {reason,rect,status,waterEdge}=this.validate(type,u,v,rotation);if(reason)return null;
     while(this.buildings.some(b=>b.id===this.#nextId))this.#nextId++;
     const id=this.#nextId++;
+    const stall = type === "market-stall" ? (
+      Object.hasOwn(STALL_CANOPIES,appearance?.stallCanopy) && Number.isSafeInteger(appearance.stallSeed)
+        ? {stallCanopy:appearance.stallCanopy,stallSeed:appearance.stallSeed} : randomStallAppearance()
+    ) : null;
     const building={...rect,id,type,rotation,waterEdge,terrainStatus:status,
       ...(BUILDINGS[type].architecture==="hovel"?{appearanceSeed:hovelAppearance(siteSeed(rect))}:{}),
+      ...stall,
       inventory:{input:{},output:{}},progress:0};
     this.buildings.push(building);this.dispatchEvent(new CustomEvent("footprintchange",{detail:building}));this.select(building);return building;
+  }
+  setStallCanopy(building, canopy) {
+    if (building?.type !== "market-stall" || !this.buildings.includes(building) || !Object.hasOwn(STALL_CANOPIES, canopy)) return false;
+    if (building.stallCanopy !== canopy) {
+      building.stallCanopy = canopy;
+      this.dispatchEvent(new Event("appearancechange"));
+    }
+    return true;
   }
   select(building){if(building===this.selected||(building&&!this.buildings.includes(building)))return;this.selected=building;this.dispatchEvent(new Event("selection"));}
   demolish(building){const index=this.buildings.indexOf(building);if(index<0)return;this.buildings.splice(index,1);if(this.selected===building)this.select(null);this.dispatchEvent(new CustomEvent("footprintchange",{detail:building}));}

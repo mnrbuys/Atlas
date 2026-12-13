@@ -19,7 +19,7 @@ import { createFieldInspector } from "./ui/FieldInspector.js";
 import { Calendar } from "./systems/Calendar.js";
 import { Weather, makeWeatherEffects } from "./systems/Weather.js";
 import { seasonalLayers } from "./render/seasonal.js";
-import { loadSubregions } from "./world/subregions.js";
+import { loadSubregions, SUBREGION_LABEL_ZOOM } from "./world/subregions.js";
 import { loadHabitat } from "./world/habitat.js";
 import { loadElevation } from "./world/elevation.js";
 import { unproject } from "./world/grid.js";
@@ -64,9 +64,25 @@ async function start() {
   const subregionToggle = document.getElementById("subregions-toggle");
   subregionToggle.disabled = true;
   const subregionLabel = subregionToggle.closest("label");
-  subregionLabel.title = "Loading historical sub-regions…";
+  subregionLabel.title = "Loading historic districts…";
   subregionToggle.addEventListener("change", () => { needsRender = true; });
   const hud = createHud(camera, renderer.roads, renderer.riverNames);
+  const canVisitSubregions = () => !subregionToggle.disabled && subregionToggle.checked
+    && camera.zoom >= SUBREGION_LABEL_ZOOM && camera.zoom < TERRAIN_FADE_END
+    && !map.classList.contains("demolishing-road");
+  let pointer = null;
+  let pointerChanged = false;
+  let hovered = null;
+  function trackSubregionPointer(event) {
+    pointer = (event.type === "pointermove" || event.type === "pointerup") && event.pointerType !== "touch" && !event.buttons
+      && map.contains(document.elementFromPoint(event.clientX, event.clientY))
+      ? [event.clientX, event.clientY] : null;
+    pointerChanged = true;
+  }
+  for (const event of ["pointermove", "pointerdown", "pointerup", "pointerleave", "pointercancel"]) {
+    map.addEventListener(event, trackSubregionPointer);
+  }
+  window.addEventListener("blur", () => { pointer = null; pointerChanged = true; });
   roadManager.addEventListener("roaddemolished", hud.refreshRoads);
   function focusPlacement() {
     const minZoom = 2;
@@ -142,7 +158,15 @@ async function start() {
       }
     }
     if (roadTool.placeAt(x, y) || buildMenu.placeAt(x, y)) return;
-    const building = renderer.buildingAt(...camera.worldAt(x, y));
+    const world = camera.worldAt(x, y);
+    const subregion = canVisitSubregions() ? renderer.subregionAt(...world) : null;
+    if (subregion?.point) {
+      buildings.select(null);
+      fields.select(null);
+      hud.visitSubregion(subregion);
+      return;
+    }
+    const building = renderer.buildingAt(...world);
     buildings.select(building);
     if (building) fields.select(null);
     else fieldTool.selectAt(x, y);
@@ -196,12 +220,24 @@ async function start() {
     const nextOpacity = camera.reducedMotion ? targetOpacity : approach(detailOpacity, targetOpacity, blend, .008);
     const fieldsChanged = renderer.updateFields(camera, recipe, nextOpacity);
     const animate = camera.zoom >= 3 && !camera.reducedMotion && !document.hidden;
-    if (needsRender || moved || fieldsChanged || buildingOverlayChanged || seasonKey !== previousSeason || nextOpacity !== detailOpacity || (animate && !wasAnimating)) {
+    const redraw = needsRender || moved || fieldsChanged || buildingOverlayChanged || seasonKey !== previousSeason
+      || nextOpacity !== detailOpacity || (animate && !wasAnimating);
+    if (redraw) {
       detailOpacity = nextOpacity;
       const { count, pending, tier } = renderer.draw(camera, detailOpacity, animate, recipe, buildMenu.placement, now, subregionToggle.checked);
       map.dataset.lod = String(tier);
       hud.update(count, detailOpacity, renderer.realm, subregionToggle.checked ? renderer.subregion : null, subregionToggle.checked);
       needsRender = pending;
+    }
+    if (redraw || pointerChanged) {
+      const hit = pointer && canVisitSubregions() ? renderer.subregionAt(...camera.worldAt(...pointer)) : null;
+      const highlight = hit?.point ? hit : null;
+      if (redraw || hovered !== highlight) {
+        hovered = highlight;
+        map.classList.toggle("visiting-subregion", Boolean(highlight));
+        renderer.drawBorders(camera, subregionToggle.checked, highlight);
+      }
+      pointerChanged = false;
     }
     const local = weather.sample(...unproject(camera.x, camera.y));
     calendarHUD.update(local);
@@ -230,9 +266,9 @@ async function start() {
       subregionToggle.disabled = !labels.length;
       needsRender = true;
     } catch (error) {
-      console.warn("Historical sub-regions could not be prepared.", error);
+      console.warn("Historic districts could not be prepared.", error);
     }
-    subregionLabel.title = subregionToggle.disabled ? "Historical sub-regions are unavailable." : "";
+    subregionLabel.title = subregionToggle.disabled ? "Historic districts are unavailable." : "";
   }, 0));
 }
 

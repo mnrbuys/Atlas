@@ -5,6 +5,7 @@ import { project, unproject } from "../world/grid.js";
 import { ROAD_SURFACES } from "../world/roads.js";
 import { features, places } from "../world/geography.js";
 import { RIVER_LABEL_FULL_ZOOM, RIVER_LABEL_ZOOM, visibleRiverPoints } from "../world/river-names.js";
+import { SUBREGION_LABEL_ZOOM } from "../world/subregions.js";
 import { drawIcon, icon } from "./decoration.js";
 
 const el = id => document.getElementById(id);
@@ -33,12 +34,18 @@ export function createHud(camera, roads, riverNames) {
 
   const subregionRibbon = el("subregion-ribbon-name");
   const subregionLabels = [];
+  function visitSubregion({point}) {
+    camera.flyTo(...point, COUNTRYSIDE_ZOOM);
+  }
   function addSubregionLabels(places) {
     for (const place of places) {
-      const label = document.createElement("div");
+      const label = document.createElement("button");
+      label.type = "button";
       label.className = "map-label subregion";
       label.textContent = place.name;
       label.title = place.kind;
+      label.setAttribute("aria-label", `Visit ${place.name} · ${place.kind}`);
+      label.addEventListener("click", () => visitSubregion(place));
       label.hidden = true;
       labels.append(label);
       subregionLabels.push({...place, label});
@@ -261,7 +268,7 @@ export function createHud(camera, roads, riverNames) {
     }
     for (const {label, name, point} of subregionLabels) {
       label.hidden = true;
-      if (!showSubregions || camera.zoom < .014 || mode !== "regional") continue;
+      if (!showSubregions || camera.zoom < SUBREGION_LABEL_ZOOM || mode !== "regional") continue;
       const [x, y] = camera.screenAt(...point);
       const width = name.length * 3.7 + 7;
       if (x < Math.max(38, width) || x > camera.width - Math.max(38, width)
@@ -314,5 +321,5 @@ export function createHud(camera, roads, riverNames) {
     return true;
   }
 
-  return {refreshRoads: () => updateRoadTimes(selected), labels, update, resetCamera, focusPlace, addSubregionLabels };
+  return {refreshRoads: () => updateRoadTimes(selected), labels, update, resetCamera, focusPlace, addSubregionLabels, visitSubregion };
 }

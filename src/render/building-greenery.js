@@ -10,21 +10,22 @@ function oval(c,x,y,rx,ry,color){c.beginPath();c.ellipse(x,y,rx,ry,0,0,Math.PI*2
 export function addBuildingGreenery(surface,building,seed,frozen,lod){
   const {context:c,canvas,left,top,width,height}=surface;
   const sx=canvas.width/width,sy=canvas.height/height;
-  const {u1,v1,waterEdge}=building;
+  const {type,u1,v1,waterEdge}=building;
   const candidates=slots.map((p,i)=>({p,i})).filter(({i})=>i!==waterEdge&&i!==((waterEdge+1)&3));
   if(!candidates.length)return surface;
   const offset=Math.floor(hash(seed,0,161)*candidates.length);
   const compact=Math.min(u1,v1)<.45;
+  const stall=type==='market-stall';
   c.save();
   try {
     c.setTransform(sx,0,0,sy,-left*sx,-top*sy);
     c.globalCompositeOperation='destination-over';
-    for(let k=0;k<Math.min(candidates.length,3);k++){
+    for(let k=0;k<Math.min(candidates.length,stall?2:3);k++){
       const {p:[u,v],i}=candidates[(k+offset)%candidates.length];
       if(k===2&&hash(seed,i,162)<.36)continue;
       const [x,y]=project(u*u1,v*v1),r=hash(seed,i,163);
       const kind=(k+Math.floor(hash(seed,0,164)*3))%3;
-      if(kind===0&&r>.22){
+      if(!stall&&kind===0&&r>.22){
         const h=(compact?2.3:3.3)+r*2.0,w=h*.36;
         for(let j=0;j<(lod===0?7:4);j++){
           const a=hash(seed,i*9+j,165)*Math.PI*2,d=hash(seed,i*9+j,166);
@@ -40,7 +41,7 @@ export function addBuildingGreenery(surface,building,seed,frozen,lod){
           oval(c,x+dx,y+dy,.11,.21,'#5d7748');
         }
       }else{
-        const w=.67+r*.43;
+        const w=(.67+r*.43)*(stall?.65:1);
         oval(c,x-w*.35,y-.56,w*.59,w*.47,frozen?'#839285':'#6d8754');
         oval(c,x+w*.35,y-.50,w*.61,w*.49,frozen?'#687c6b':'#567346');
         oval(c,x,y-.34,w,w*.60,frozen?'#586b5d':'#435f3e');

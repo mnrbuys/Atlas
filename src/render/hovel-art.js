@@ -43,10 +43,6 @@ function ivy(c,p,s,h,seed,frozen,lod){
   }
 }
 
-// Hovel: a low single-cell cottage built the same way as the farm buildings -
-// wattle-and-daub or rubble-stone walls on a low plinth, a steep thick thatch
-// roof with a smoke vent on the ridge, a small boarded door with shuttered
-// windows either side, and rear windows. Ivy, props and planting vary by house.
 export function makeHovelSurface(building,frozen,lod=0){
   const a=building.appearanceSeed??hovelAppearance(building.id??1),seed=a.seed;
   const stone=building.type.endsWith('-stone'),small=building.type.startsWith('hovel-2x2');
@@ -54,18 +50,33 @@ export function makeHovelSurface(building,frozen,lod=0){
   const L=layout(building),{point,quad,turn}=L,effects={};
   const sLen=turn&1?building.v1:building.u1,tLen=turn&1?building.u1:building.v1;
   const alongT=tLen>=sLen;
-  const rect=[.15,.15,.85,.85],h=5+a.variant*.12,rise=4.4+a.wall*.18;
-  // The door is fixed to one long wall in the building's own frame, so the
-  // rotation chosen while placing alone decides which way the hovel faces.
-  const front=alongT?1:2,rear=(front+2)&3;
+  // The smallest hovel is a narrow one-room dwelling with a gable entrance.
+  const rect=small?[.23,.10,.77,.86]:[.15,.15,.85,.85];
+  const h=small?3.65+a.variant*.08:5+a.variant*.12;
+  const rise=small?3.35+a.wall*.12:4.4+a.wall*.18;
+  const front=small?2:alongT?1:2,rear=(front+2)&3;
+  const entry=small?(a.variant%2?.59:.41):.5;
   const surface=structureSurface(buildingBounds(building),c=>{
     castShadow(c,quad(...rect),h);
-    const doorSide=[[.5,.07],[.93,.5],[.5,.93],[.07,.5]][front];
+    const doorSide=small?[.77-entry*.54,.89]:[[.5,.07],[.93,.5],[.5,.93],[.07,.5]][front];
     for(const [k,t] of [.0,.35,.7].entries())oval(c,point(...doorSide.map((v,i)=>i===(front%2?0:1)?v+(v<.5?-t*.06:t*.06):v)),1.25-k*.2,.5,'#7c5c4470');
     const items=[];
     items.push({y:point(.5,.5)[1],draw:()=>{
-      gabled(c,L,{rect,h,rise,alongT,plinth:stone?0:.8,upper,roof:'thatch',lod,frozen,seed,openings:(i,p,lit,wallH)=>{
+      gabled(c,L,{rect,h,rise,alongT:small||alongT,plinth:stone?0:small?.42:.8,upper,roof:'thatch',lod,frozen,seed,openings:(i,p,lit,wallH)=>{
         const len=Math.hypot(p(1,0)[0]-p(0,0)[0],p(1,0)[1]-p(0,0)[1])||1;
+        if(small){
+          if(i===front){
+            const w=.91/len;
+            poly(c,[p(entry-w,0),p(entry+w,0),p(entry+w,2.95),p(entry-w,2.95)],'#624630');
+            line(c,p(entry-w*1.18,2.95),p(entry+w*1.18,2.95),'#9c784f',.37);
+            if(lod<2)for(const s of [-.52,0,.52])line(c,p(entry+s*w,.1),p(entry+s*w,2.74),'#896442',.17);
+          }else if(i%2===1){
+            const s=i===1?.34:.66,w=.44/len;
+            poly(c,[p(s-w,1.62),p(s+w,1.62),p(s+w,2.31),p(s-w,2.31)],'#3c3529');
+            if(lod<2)line(c,p(s-w*1.25,1.56),p(s+w*1.25,1.56),'#977958',.24);
+          }
+          return;
+        }
         if(hash(seed,i,213)<.55)ivy(c,p,hash(seed,i,214)<.5?.05:.95,wallH,seed+i*31,frozen,lod);
         const dw=1.05/len,ww=.62/len,gap=.45/len;
         if(i===front){
@@ -73,9 +84,15 @@ export function makeHovelSurface(building,frozen,lod=0){
           const off=dw*1.22+gap+ww*2.2;
           if(.5-off-ww*1.3>.06)for(const s of [.5-off,.5+off])windowOpening(c,p,s,ww,2.4,1.25,lit,lod,'shutter');
         }else if(i===rear){
-          for(const s of small?[.5]:[.3,.7])windowOpening(c,p,s,ww,2.4,1.25,lit,lod,'shutter');
+          for(const s of [.3,.7])windowOpening(c,p,s,ww,2.4,1.25,lit,lod,'shutter');
         }else windowOpening(c,p,.5,ww*.8,wallH+.7,.9,lit,lod,'louvre');
       }});
+      if(small){
+        const vent=up(point(.5,.29+a.roof*.06),h+rise);
+        oval(c,vent,.61,.24,'#594832');
+        if(lod===0)effects.smoke=vent;
+        return;
+      }
       // Thatched smoke vent on the ridge; hovels had no chimney.
       const v=up(alongT?point(.5,.42):point(.42,.5),h+rise-.1);
       poly(c,[[v[0]-.9,v[1]+.1],[v[0]+.9,v[1]+.1],[v[0]+.7,v[1]-.9],[v[0]-.7,v[1]-.9]],frozen?'#c9d1d2':'#5f4a33');
@@ -83,7 +100,10 @@ export function makeHovelSurface(building,frozen,lod=0){
       if(lod<2)line(c,[v[0]-.6,v[1]-.45],[v[0]+.6,v[1]-.45],'#2f2a24',.4);
       if(lod===0)effects.smoke=[v[0],v[1]-1.6];
     }});
-    if(lod<2){
+    if(lod<2&&small){
+      const p=point(a.detail%2?.19:.82,.74);
+      items.push({y:p[1],draw:()=>basket(c,p)});
+    }else if(lod<2){
       const slots=[[.05,.24],[.76,.05],[.95,.76],[.24,.95]];
       const kinds=[p=>woodpile(c,p,lod),p=>barrel(c,p,1.3,.55),p=>{basket(c,p);if(lod===0)basket(c,[p[0]+1.3,p[1]+.3]);},p=>sackPile(c,p,seed+3,3),p=>choppingBlock(c,p,lod)];
       const o=Math.floor(hash(seed,0,220)*kinds.length);
