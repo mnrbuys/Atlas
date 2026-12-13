@@ -3,7 +3,9 @@ import { removeSmallFrontierLoops } from "./frontier-path.js";
 import { connectRiverSections, riverAnchor } from "./frontier-river-links.js";
 import { projectTerrain, unprojectTerrain } from "./grid.js";
 import { makeFrontierRefiner } from "./realm-frontiers.js";
-import { REALMS, realmAtPosition, realmRings } from "./realms.js";
+import { REALMS, realmAtPosition, realmIndexAt, realmRings } from "./realms.js";
+import { buildDistrictCoverage } from "./district-coverage.js";
+import { TERRAIN_TILE_SPAN, TERRAIN_WIDTH } from "../config.js";
 
 const ISLAND_REALMS = {
   Orkney: "orkney", Shetland: "orkney", "Inner Hebrides": "isles", "Outer Hebrides": "isles",
@@ -307,6 +309,24 @@ function reportBoundaries(audit) {
   console.groupEnd();
 }
 
+// Report how much land hover would have missed without the per-cell map.
+function reportCoverage(stats) {
+  const name = index => REALMS[index]?.name ?? "none";
+  const detailed = typeof location !== "undefined" && /[?&]boundaryAudit\b/.test(location.search);
+  const outside = stats.landCells - stats.outlined;
+  console.info(`District coverage: ${stats.landCells} land cells; ${outside} lay outside every district outline `
+    + `(${stats.grown} joined a neighbouring district, ${stats.rescued} in ${stats.pieces.length} detached pieces joined the nearest district); `
+    + `${stats.uncovered} cells in ${stats.unresolved.length} pieces have no district.`);
+  if (!detailed) return;
+  console.groupCollapsed("District coverage details (tile U/V as shown in the HUD)");
+  const rows = [...stats.pieces].sort((a, b) => b.cells - a.cells).slice(0, 100);
+  if (rows.length) console.table(rows.map(({cells, realm, tileU, tileV, district, sameRealm}) =>
+    ({cells, realm: name(realm), tileU, tileV, district, sameRealm})));
+  if (stats.unresolved.length) console.table(stats.unresolved.map(({cells, realm, tileU, tileV}) =>
+    ({cells, realm: name(realm), tileU, tileV})));
+  console.groupEnd();
+}
+
 export async function buildSubregions(data, terrain, waterways, shoreline) {
   if (!data) return {labels: [], borders: [], find: () => null};
   const refine = makeFrontierRefiner(terrain, waterways, shoreline, {connectMeanders: true});
@@ -354,6 +374,11 @@ export async function buildSubregions(data, terrain, waterways, shoreline) {
   }));
   const at = subregionIndex(regions);
   const borders = inlandBorders(regions, at, shoreline, landAt);
+  // Every land cell gets a district, including strips the outlines miss
+  // along realm frontiers, rivers and the coast.
+  const coverage = buildDistrictCoverage(regions, terrain, i =>
+    realmIndexAt((i % TERRAIN_WIDTH + .5) * TERRAIN_TILE_SPAN, (Math.floor(i / TERRAIN_WIDTH) + .5) * TERRAIN_TILE_SPAN));
+  reportCoverage(coverage.stats);
 
   const labels = regions.flatMap(region => {
     const {name, kind, polygons, parent, realmId} = region;
@@ -362,12 +387,15 @@ export async function buildSubregions(data, terrain, waterways, shoreline) {
     return point ? [{name, kind, point, realmId}] : [];
   });
   return {
-    labels, borders, audit,
+    labels, borders, audit, coverage: coverage.stats,
     find(x, y) {
       if (!landAt(x, y)) return null;
       const parent = realmAtPosition(x, y);
       const region = parent >= 0 ? at(x, y, parent)?.region : null;
-      return region ?? null;
+      if (region) return region;
+      // Outside every outline: use the per-cell district map.
+      const id = coverage.at(...unprojectTerrain(x, y), parent);
+      return id >= 0 ? regions[id] : null;
     },
   };
 }
