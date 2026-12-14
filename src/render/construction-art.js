@@ -1,3 +1,4 @@
+import { schoolHall, schoolOpenings } from "./school-art.js";
 import { hash } from "../math.js";
 import { buildingBounds, structureSurface } from "./building-art.js";
 import { castShadow } from "./building-shadow.js";
@@ -11,7 +12,7 @@ const hall = (rect,h,rise,options={}) => ({rect,h,rise,...options});
 const workshop = hall([.08,.09,.88,.64],5.6,4.6);
 const plans = {
   "builders-workshop":[workshop],
-  school:[hall([.18,.145,.82,.855],6.5,4.4)],
+  school:[schoolHall],
   tavern:[hall([.08,.06,.92,.46],8,5,{plinth:3.3})],
   farmhouse:[hall([.08,.1,.7,.8],7,5.6,{alongT:true,entry:1,doorAt:.38}),hall([.7,.47,.88,.78],3.7,1.5)],
   "small-farmhouse":[hall([.13,.1,.8,.84],4.9,2.4,{alongT:true,entry:1})],
@@ -233,7 +234,7 @@ function drawPart(c,L,o,phase,lod,frozen) {
       seed:23,lod,
       paintUpper:boards ? (ctx,p,options)=>uprights(ctx,p,{...options,
         len:Math.hypot(p(1,0)[0]-p(0,0)[0],p(1,0)[1]-p(0,0)[1])}) : undefined,
-      openings:(i,p,lit)=>{
+      openings:o===schoolHall ? schoolOpenings(c,lod) : (i,p,lit)=>{
         if(o.church) {
           const panes=i%2 ? (o.chancel ? [.5] : [.2,.5,.8]) : o.chancel && i===2 ? [.5] : [];
           for(const s of panes) roundWindow(c,p,s,o.chancel ? .045 : .026,3,stone ? 2.4 : 1.2,lit,lod);

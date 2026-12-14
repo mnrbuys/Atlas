@@ -255,14 +255,7 @@ function drawPlaced(context,building,frozen,seed,detailed,effects) {
   }
   if(detailed)line(context,[ridgeA,ridgeB],frozen?"#edf0f0":"#bd9f6d",1.25);
 
-  if(building.type==="school") {
-    // Timber bellcote and bronze school bell at the centre of the ridge.
-    const [x,y]=at(ridgeA,ridgeB,.5);
-    for(const dx of [-3,3])line(context,[[x+dx,y+1],[x+dx,y-8]],"#493324",1.4);
-    polygon(context,[[x-5,y-7],[x,y-12],[x+5,y-7]],frozen?"#dce5e6":"#7f4837","#473627");
-    polygon(context,[[x-1,y-6],[x+1,y-6],[x+2.3,y-2],[x-2.3,y-2]],"#d3a353","#573c20");
-    line(context,[[x,y-2],[x,y-1]],"#543a21",1.3);
-  } else if(["cottage","workshop","mill","kiln"].includes(kind)||fieldstone) {
+  if(["cottage","workshop","mill","kiln"].includes(kind)||fieldstone) {
     const [x,y]=at(ridgeA,ridgeB,turn<2?.25:.75);
     const top=y-(fieldstone?(building.type==="bloomery"?21:16):8);
     polygon(context,[[x-2,y+5],[x-2,top+2],[x+2,top],[x+5,top+2],[x+5,y+3],[x+1,y+6]],"#797164","#51463b");

@@ -11,7 +11,7 @@ const referenceCells = Object.freeze({
 export const isChurch = type => type === 'timber-church' || type === 'stone-church';
 
 // Painters that already draw their own shadow in snow as well as in summer.
-const OWN_SNOW_SHADOW=new Set(['builders-workshop','farmhouse','small-farmhouse','granary','small-granary','barn','water-mill','windmill','bakery','malthouse','brew-house','salt-house','storehouse','small-storehouse','mason','bloomery','potters-workshop','blacksmith','tavern','timber-church','stone-church',...TRADE_TYPES]);
+const OWN_SNOW_SHADOW=new Set(['school','builders-workshop','farmhouse','small-farmhouse','granary','small-granary','barn','water-mill','windmill','bakery','malthouse','brew-house','salt-house','storehouse','small-storehouse','mason','bloomery','potters-workshop','blacksmith','tavern','timber-church','stone-church',...TRADE_TYPES]);
 const FLAT=new Set(['pasture','cow-pasture','sheep-pasture','horse-pasture','fish-pond']);
 
 export function buildingArtScale({type,u0,v0,u1,v1}) {
