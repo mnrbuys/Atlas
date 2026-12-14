@@ -16,6 +16,7 @@ import { makeMalthouseSurface, makeBrewhouseSurface } from "../render/brewing-ar
 import { makeTradeSurface, TRADE_TYPES } from "../render/trade-art.js";
 import { addBuildingGreenery } from "../render/building-greenery.js";
 import { isPasture, makePastureSurface, pastureGates, pastureRoadRevision } from "../render/pasture-art.js";
+import { addEntrancePath } from "../render/entrance-path.js";
 const intersects=([l,t,r,b],[left,top,right,bottom])=>r>=left&&l<=right&&b>=top&&t<=bottom;
 export const siteSeed=({u0,v0})=>Math.imul(Math.round(u0/PLACEMENT_CELL_SIZE),73856093)^Math.imul(Math.round(v0/PLACEMENT_CELL_SIZE),19349663);
 const seeded=type=>['farmhouse','small-farmhouse','granary','small-granary','barn','water-mill','windmill','bakery','malthouse','brew-house',...TRADE_TYPES].includes(type)||isChurch(type);
@@ -23,8 +24,29 @@ const plantingSeed=site=>{const seed=siteSeed(site);return (seed^(seed>>>16))&31
 const painters={farmhouse:makeFarmhouseSurface,'small-farmhouse':makeSmallFarmhouseSurface,granary:makeGranarySurface,'small-granary':makeGranarySurface,barn:makeBarnSurface,'water-mill':makeWatermillSurface,windmill:makeWindmillSurface,bakery:makeBakerySurface,malthouse:makeMalthouseSurface,'brew-house':makeBrewhouseSurface,
   ...Object.fromEntries(TRADE_TYPES.map(type=>[type,makeTradeSurface]))};
 const previewSensitive=type=>type==='water-mill'||type==='windmill';
+// Open sites with no door of their own.
+const NO_PATH=new Set(['fish-pond','cow-pasture','sheep-pasture','horse-pasture']);
 // Diagonal sites sort by their front-most corner, not their bounding box.
 const depth=site=>site.poly?Math.max(...site.poly.map(([u,v])=>u+v)):site.u1+site.v1;
+// Wood smoke: a thin, soft column that leaves the chimney dark and sooty,
+// thins and greys as it rises, and leans and wavers on the breeze. Each puff
+// is a loose cluster of faint overlapping blobs rather than one solid ball.
+const SMOKE_PUFFS=10,SMOKE_LOBES=[[0,0,1],[.55,-.25,.72],[-.45,-.4,.66],[.15,.5,.58]];
+const mixColor=(a,b,t)=>{const ch=s=>Math.round(((a>>s)&255)+(((b>>s)&255)-((a>>s)&255))*t);return (ch(16)<<16)|(ch(8)<<8)|ch(0);};
+function drawSmoke(ink,[x,y],seconds,phase){
+  const breeze=.75+.25*Math.sin(seconds*.11+phase*9);
+  for(let i=SMOKE_PUFFS-1;i>=0;i--){
+    const p=(seconds*.16+phase+i/SMOKE_PUFFS)%1;
+    const rise=p*24,lean=breeze*p**1.5*13+Math.sin(seconds*.7+i*2.3+phase*5)*p*1.8;
+    const size=.45+p*3.4,fade=Math.min(1,p*7)*(1-p)**1.6;
+    const color=mixColor(0x4a4641,0xc4c2ba,Math.min(1,p*1.7));
+    const spin=i*1.9+p*1.3;
+    for(const [ox,oy,scale] of SMOKE_LOBES){
+      const c=Math.cos(spin),s=Math.sin(spin),dx=(ox*c-oy*s)*size,dy=(ox*s+oy*c)*size*.8;
+      ink.circle(x+lean+dx,y-rise+dy,size*scale).fill({color,alpha:.2*fade*scale});
+    }
+  }
+}
 export function buildingLOD(zoom,previous=2){return 2-terrainDetailTier(zoom,2-previous);}
 function drawEffects({active,wheel,light,ink,effects,phase},seconds){
   if(wheel&&effects.windSails){
@@ -45,8 +67,7 @@ function drawEffects({active,wheel,light,ink,effects,phase},seconds){
     wheel.circle(0,0,.72).fill({color:0xdbc192});
   }
   ink.clear();
-  if(effects.smoke){const [x,y]=effects.smoke;for(let i=2;i>=0;i--){const p=(seconds*.39+(phase+i)/3)%1;
-    ink.circle(x+p*p*10,y-p*15,.7+p*2.6).fill({color:0xd5d4c8,alpha:.24*(1-p)});}}
+  if(effects.smoke)drawSmoke(ink,effects.smoke,seconds,phase);
   if(light){light.alpha=.82+Math.sin(seconds*13+phase*7)*.14;const [x,y]=effects.forge,spark=(seconds*.8+phase)%1;
     ink.circle(x+spark*1.7,y-spark*3.8,.3).fill({color:0xffc46e,alpha:(1-spark)*.8});}
   active.last=seconds;
@@ -88,10 +109,12 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
     const local={type,rotation,waterEdge,u0:0,v0:0,u1:width,v1:depthSpan,appearanceSeed,stallCanopy};
     const variant=hovel?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/v3`:seed??plan?.key??'';
     const paint=hovel?makeHovelSurface:church?makeChurchSurface:painters[type]??(plan?makePastureSurface:makeBuildingSurface);
-    return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant,greenery,stallCanopy,previewSensitive(type)&&previewing,diagonal?'diagonal':''].join('/'),()=>
+    return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant,greenery,stallCanopy,previewSensitive(type)&&previewing,diagonal?'diagonal':'','path'].join('/'),()=>
       // Diagonal sites paint the same model through a 45° ground frame.
       withGroundFrame(diagonal?DIAGONAL_FRAME:null,()=>{
         const surface=paintPlacedBuilding(paint,local,frozen,lod,seed??plan?.gates,previewing);
+        // Muddy gravel from the door to the footprint edge, ready to meet a road.
+        if(!plan&&!NO_PATH.has(type))addEntrancePath(surface,local,siteSeed(site),frozen,lod);
         return greenery===null?surface:addBuildingGreenery(surface,local,greenery,frozen,lod);
       }));
   }
