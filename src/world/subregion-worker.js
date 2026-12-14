@@ -1,5 +1,5 @@
 import { closeSubregionAreas } from "./subregion-areas.js";
 
-self.onmessage = ({data: {surveys, realmRings}}) => {
-  self.postMessage(closeSubregionAreas(surveys, realmRings));
+self.onmessage = ({data: {surveys, realmAreas, realmCoast}}) => {
+  self.postMessage(closeSubregionAreas(surveys, realmAreas, realmCoast));
 };

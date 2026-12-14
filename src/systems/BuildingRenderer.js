@@ -91,8 +91,12 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
   function addEffects(group,effects,phase){
     if(!effects.smoke&&!effects.forge&&!effects.wheel)return null;
     const ink=new pixi.Graphics(),wheel=effects.wheel?new pixi.Graphics():null,light=effects.forge?new pixi.Graphics():null;
-    if(wheel){wheel.position.set(...effects.wheel);if(!effects.millWheel&&!effects.windSails){wheel.rotation=effects.wheelLean;wheel.scale.x=.74;}
-      if(effects.wheelBehind)group.addChildAt(wheel,0);else group.addChild(wheel);}
+    if(wheel){
+      wheel.position.set(...effects.wheel);
+      if(effects.millWheel)wheel.scale.set(effects.millWheel.scale);
+      else if(!effects.windSails){wheel.rotation=effects.wheelLean;wheel.scale.x=.74;}
+      if(effects.wheelBehind)group.addChildAt(wheel,0);else group.addChild(wheel);
+    }
     if(light){light.circle(...effects.forge,3.2).fill({color:0xf46931,alpha:.22});light.ellipse(...effects.forge,2.1,1.28).fill({color:0xff842c,alpha:.88});
       light.ellipse(...effects.forge,1,.64).fill({color:0xffdb8b});group.addChild(light);}
     group.addChild(ink);return {active:{last:-Infinity},wheel,light,ink,effects,phase};

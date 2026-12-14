@@ -322,7 +322,7 @@ header{
   background:linear-gradient(#f2e6c8,#d7b985);border:1px solid #987344;box-shadow:inset 0 0 0 2px #f7e8be90}
 #subregion-ribbon-name{display:block;max-width:43vw;overflow:hidden;text-overflow:ellipsis;font:700 11px/1.1 var(--serif);color:#61492e}
 #subregion-ribbon-name[hidden]{display:none}
-.map-label.subregion{padding:0;border:0;background:none;pointer-events:none;color:#4c3525;font:italic 700 15px/1 var(--serif);text-shadow:0 0 4px #e7d8b8,0 1px 2px #eeddc0}
+.map-label.subregion{padding:0;border:0;background:none;pointer-events:none;color:#4c3525;font:italic 700 var(--district-label-size,15px)/1 var(--serif);text-shadow:0 0 4px #e7d8b8,0 1px 2px #eeddc0}
 .map-label.subregion:focus-visible{outline:2px solid #806327;outline-offset:3px}
 .projection{max-width:58%;overflow:hidden;text-overflow:ellipsis}
 #realm-ribbon::before,#realm-ribbon::after{content:"";position:absolute;top:3px;bottom:-2px;width:17px;z-index:-1;

@@ -38,3 +38,10 @@ export function roughBoards(c, at, {lod, seed, lit, count}) {
     left=a;right=b;
   }
 }
+
+export function roughWall(c,p,{base=0,h,rise=0,lod,seed,lit}){
+  const height=h-base;
+  roughBoards(c,(s,t)=>p(s,base+t*height),{lod,seed,lit,count:Math.ceil(height/.55)});
+  if(rise>0)roughBoards(c,(s,t)=>p(.5+(s-.5)*(1-t),h+t*rise),
+    {lod,seed:seed+31,lit,count:Math.ceil(rise/.55)});
+}

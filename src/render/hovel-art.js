@@ -51,14 +51,14 @@ export function makeHovelSurface(building,frozen,lod=0){
   const sLen=turn&1?building.v1:building.u1,tLen=turn&1?building.u1:building.v1;
   const alongT=tLen>=sLen;
   // The smallest hovel is a narrow one-room dwelling with a gable entrance.
-  const rect=small?[.23,.10,.77,.86]:[.15,.15,.85,.85];
-  const h=small?3.65+a.variant*.08:5+a.variant*.12;
-  const rise=small?3.35+a.wall*.12:4.4+a.wall*.18;
+  const rect=small?[.165,.08,.835,.90]:[.15,.15,.85,.85];
+  const h=small?4.25+a.variant*.08:5+a.variant*.12;
+  const rise=small?3.65+a.wall*.12:4.4+a.wall*.18;
   const front=small?2:alongT?1:2,rear=(front+2)&3;
   const entry=small?(a.variant%2?.59:.41):.5;
   const surface=structureSurface(buildingBounds(building),c=>{
     castShadow(c,quad(...rect),h);
-    const doorSide=small?[.77-entry*.54,.89]:[[.5,.07],[.93,.5],[.5,.93],[.07,.5]][front];
+    const doorSide=small?[rect[2]+(rect[0]-rect[2])*entry,rect[3]+.025]:[[.5,.07],[.93,.5],[.5,.93],[.07,.5]][front];
     for(const [k,t] of [.0,.35,.7].entries())oval(c,point(...doorSide.map((v,i)=>i===(front%2?0:1)?v+(v<.5?-t*.06:t*.06):v)),1.25-k*.2,.5,'#7c5c4470');
     const items=[];
     items.push({y:point(.5,.5)[1],draw:()=>{
@@ -101,7 +101,7 @@ export function makeHovelSurface(building,frozen,lod=0){
       if(lod===0)effects.smoke=[v[0],v[1]-1.6];
     }});
     if(lod<2&&small){
-      const p=point(a.detail%2?.19:.82,.74);
+      const p=point(a.detail%2?.11:.89,.79);
       items.push({y:p[1],draw:()=>basket(c,p)});
     }else if(lod<2){
       const slots=[[.05,.24],[.76,.05],[.95,.76],[.24,.95]];

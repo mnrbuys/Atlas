@@ -1,13 +1,14 @@
 import { TERRAIN_HEIGHT as H, TERRAIN_WIDTH as W, TERRAIN_TILE_SPAN } from "../config.js";
 import { hash } from "../math.js";
-import { projectTerrain, unproject } from "./grid.js";
+import { projectTerrain, unproject, unprojectTerrain } from "./grid.js";
 import { geoToTerrain } from "./britain.js";
 import { projectFrontiers } from "./realm-frontiers.js";
+import { closeRealmAreas } from "./subregion-areas.js";
 
 // Rings share the same frontier segments. A tilde reverses a shared section.
 export const REALMS = [
   {id:"wessex", name:"Wessex", kind:"Kingdom of England", rings:[[
-    [-6.9,49.7],[-4.7,49.5],[0,50.0],[1.95,50.7],[2.0,51.55],"~thamesEast","~thamesWest","~severnGwent",[-3.8,51.46],[-6.9,51.25],
+    [-6.9,49.7],[-4.7,49.5],[0,50.0],[1.95,50.7],[2.0,51.55],"~thamesEast","~thamesWest","~severnGwent",[-3.31,51.32],[-4.2,51.39],[-6.9,51.25],
   ]]},
   {id:"east-anglia", name:"East Anglia", kind:"Kingdom of England", rings:[[
     "thamesEast",[2.3,51.94],[2.35,53.12],[.40,53.12],"~eastAnglia",
@@ -29,7 +30,7 @@ export const REALMS = [
     "dyfi","~powysSouth","deheubarthSouth",[-5.99,51.18],[-5.9,52.39],
   ]]},
   {id:"morgannwg", name:"Morgannwg", kind:"Kingdom in Wales", rings:[[
-    "~deheubarthSouth","gwentWest",
+    "~deheubarthSouth","gwentWest",[-3.31,51.32],[-4.2,51.39],
   ]]},
   {id:"gwent", name:"Gwent", kind:"Kingdom in Wales", rings:[[
     "welshMarchSouth","~severnGwent","~gwentWest","~powysGwent",
@@ -55,14 +56,56 @@ const WASH = [
   [214, 158, 176], [160, 190, 206], [206, 176, 140], [186, 204, 132],
 ];
 const GLOW = 16;          // tiles over which the edge wash fades into the interior
-const LAND = [176, 175, 172], SEA = [84, 86, 94], RIVER = [72, 74, 80], INK = [24, 22, 24];
+const LAND = [176, 175, 172], SEA = [84, 86, 94], RIVER = [72, 74, 80];
 
 let realmMap = null, edgeDist = null, coastDist = null;
 export const realmRings = [];
+export const realmAreas = [];
+export const realmCoast = [];
 export const realmBorders = [];
-const realmBoxes = [];
+const realmTests = [];
 const isLand = (terrain, i) => terrain.land[i] && !terrain.estuary[i] && !terrain.lake[i];
 const neighbours = (i, u) => [u > 0 ? i - 1 : -1, u < W - 1 ? i + 1 : -1, i - W, i + W];
+function visibleRuns(points, visible) {
+  const runs = [];
+  let run = [];
+  const finish = () => { if (run.length > 1) runs.push(run); run = []; };
+  for (let i = 0; i < points.length; i++) {
+    const [x, y] = points[i], [u, v] = points[(i + 1) % points.length];
+    const dx = u - x, dy = v - y, length = Math.hypot(dx, dy);
+    if (!length) continue;
+    const nx = -dy / length, ny = dx / length;
+    const point = t => [x + dx * t, y + dy * t];
+    const steps = Math.ceil(length / 16);
+    for (let j = 0; j < steps; j++) {
+      const a = j / steps, b = (j + 1) / steps;
+      if (![0, .25, .5, .75, 1].every(t => visible(point(a + (b - a) * t), nx, ny))) {
+        finish();
+        continue;
+      }
+      if (!run.length) run.push(point(a));
+      run.push(point(b));
+    }
+  }
+  finish();
+  return runs;
+}
+
+function drawFrontiers(shoreline) {
+  const coast = {};
+  const land = (x, y) => shoreline
+    ? shoreline.sampleWorld(x, y, coast).distance >= 0 : realmAtPosition(x, y) >= 0;
+  realmAreas.forEach((polygons, realm) => {
+    for (const rings of polygons) for (const ring of rings) realmBorders.push(...visibleRuns(ring, ([x, y], nx, ny) => {
+      const a = vectorRealmAt(x + nx * 10, y + ny * 10);
+      const b = vectorRealmAt(x - nx * 10, y - ny * 10);
+      // A coastline or a ruler line outside the resolved realm polygons
+      // isn't a frontier. Test both sides and draw each shared edge once.
+      if (!((a === realm && b > realm) || (b === realm && a > realm))) return false;
+      return land(x, y) && land(x + nx * 10, y + ny * 10) && land(x - nx * 10, y - ny * 10);
+    }));
+  });
+}
 
 function boundsFor(ring) {
   const xs = ring.map(point => point[0]), ys = ring.map(point => point[1]);
@@ -104,32 +147,18 @@ export function buildRealmMap(terrain, waterways, shoreline) {
   const canvas = document.createElement("canvas");
   canvas.width = W; canvas.height = H;
   const c = canvas.getContext("2d", {willReadFrequently: true});
-  const {frontiers, riverSpans, waterPoints} = projectFrontiers(terrain, waterways, shoreline);
-  const inWater = new Set(waterPoints);
-  for (const {points} of riverSpans) for (const point of points) inWater.add(point);
-  const coast = {};
-  for (const points of Object.values(frontiers)) {
-    let run = [];
-    for (const point of points) {
-      const i = terrain.sampleIndex(...point.map(Math.floor));
-      const world = projectTerrain(...point);
-      if (shoreline) shoreline.sampleWorld(...world, coast);
-      if (terrain.land[i] || terrain.seaDepth[i] < 24 || coast.tide > .32 || inWater.has(point)) {
-        run.push(world);
-      } else {
-        if (run.length > 1) realmBorders.push(run);
-        run = [];
-      }
-    }
-    if (run.length > 1) realmBorders.push(run);
-  }
-  REALMS.forEach((realm, index) => {
-    const vertices = realm.rings.map(ring => ring.flatMap(part => {
+  const {frontiers} = projectFrontiers(terrain, waterways, shoreline);
+  const raw = REALMS.map(realm => realm.rings.map(ring => ring.flatMap(part => {
       if (Array.isArray(part)) return [geoToTerrain(...part)];
       return part.startsWith("~") ? frontiers[part.slice(1)].slice().reverse() : frontiers[part];
-    }));
-    realmRings[index] = vertices.map(ring => ring.map(point => projectTerrain(...point)));
-    realmBoxes[index] = realmRings[index].map(boundsFor);
+    }).map(point => projectTerrain(...point))));
+  realmRings.push(...raw);
+  const {territories, coast} = closeRealmAreas(REALMS, raw, terrain.land);
+  realmAreas.push(...territories);
+  realmCoast.push(...coast);
+  realmAreas.forEach((polygons, index) => {
+    const vertices = polygons.flatMap(polygon => polygon.map(ring => ring.map(point => unprojectTerrain(...point))));
+    realmTests[index] = polygons.map(rings => rings.map(ringTest));
     const points = vertices.flat();
     const xs = points.map(([u]) => u), ys = points.map(([,v]) => v);
     const x = Math.max(0, Math.floor(Math.min(...xs)));
@@ -166,6 +195,7 @@ export function buildRealmMap(terrain, waterways, shoreline) {
     i = end - 1;
   }
   realmMap = map;
+  drawFrontiers(shoreline);
   return map;
 }
 
@@ -175,12 +205,15 @@ function buildRealmDistances(terrain, map) {
   const edges = [], coast = [];
   for (let i = 0; i < W * H; i++) {
     if (!isLand(terrain, i)) continue;
+    let atCoast = false, atFrontier = false;
     for (const j of neighbours(i, i % W)) {
       if (j < 0 || j >= W * H) continue;
       const sea = !isLand(terrain, j);
-      if (sea && !terrain.lake[j]) { edges.push(i); coast.push(i); break; }
-      if (map[j] !== map[i] && !sea) { edges.push(i); break; }
+      if (sea && !terrain.lake[j]) atCoast = true;
+      if (!sea && map[j] !== map[i]) atFrontier = true;
     }
+    if (atCoast) coast.push(i);
+    if (atFrontier) edges.push(i);
   }
   edgeDist = distanceFrom(edges, j => isLand(terrain, j));
   coastDist = distanceFrom(coast, () => true);
@@ -192,27 +225,43 @@ export function realmIndexAt(worldU, worldV) {
   return realmMap[Math.floor(v) * W + Math.floor(u)];
 }
 
-function inside(ring, x, y) {
-  let hit = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [ax, ay] = ring[j], [bx, by] = ring[i];
-    if ((ay > y) !== (by > y) && x < ax + (bx - ax) * (y - ay) / (by - ay)) hit = !hit;
+// Index vertical ranges once. The same polygons are probed during border
+// drawing, district lookup and Atlas hover.
+function ringTest(ring) {
+  const [left, top, right, bottom] = boundsFor(ring);
+  const rows = new Map(), size = 512;
+  for (let i = 0; i < ring.length; i++) {
+    const [a, b] = ring[i], [c, d] = ring[(i + 1) % ring.length];
+    if (b === d) continue;
+    const edge = [a, b, d, (c - a) / (d - b)];
+    for (let row = Math.floor(Math.min(b, d) / size); row <= Math.floor(Math.max(b, d) / size); row++) {
+      if (!rows.has(row)) rows.set(row, []);
+      rows.get(row).push(edge);
+    }
   }
-  return hit;
+  return (x, y) => {
+    if (x < left || x > right || y < top || y > bottom) return false;
+    let inside = false;
+    for (const [a, b, d, slope] of rows.get(Math.floor(y / size)) ?? []) {
+      if ((b > y) !== (d > y) && x < a + slope * (y - b)) inside = !inside;
+    }
+    return inside;
+  };
+}
+
+function vectorRealmAt(x, y) {
+  for (let i = realmTests.length - 1; i >= 0; i--) {
+    if (realmTests[i].some(([outer, ...holes]) => outer(x, y) && !holes.some(test => test(x, y)))) return i;
+  }
+  return -1;
 }
 
 export function realmAtPosition(x, y) {
-  const coordinates = unproject(x, y);
-  const index = realmIndexAt(...coordinates);
+  const index = realmIndexAt(...unproject(x, y));
   if (index < 0) return index;
-  // Prefer the vector frontier. Raster fallback cells can straddle it.
-  for (let i = realmRings.length - 1; i >= 0; i--) {
-    if (realmRings[i].some((ring, k) => {
-      const [l, t, r, b] = realmBoxes[i][k];
-      return x >= l && x <= r && y >= t && y <= b && inside(ring, x, y);
-    })) return i;
-  }
-  return index;
+  // The coast raster can extend beyond the last surveyed polygon.
+  const vector = vectorRealmAt(x, y);
+  return vector < 0 ? index : vector;
 }
 
 const smooth = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
@@ -244,7 +293,6 @@ export function makeRealmOverlay(terrain, current) {
       if (terrain.channel[i] === 2) rgb = blend(rgb, RIVER, .85);
       const tint = r === current ? CURRENT : WASH[r % WASH.length];
       rgb = blend(rgb, tint, .11 + smooth(1 - edgeDist[i] / GLOW) * (r === current ? .65 : .48));
-      if (coastDist[i] < 1) rgb = blend(rgb, INK, r === current ? .55 : .35);
     }
     px[o] = rgb[0]; px[o + 1] = rgb[1]; px[o + 2] = rgb[2]; px[o + 3] = opacity;
   }

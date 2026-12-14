@@ -49,6 +49,13 @@ function downstream(terrain, waterways, start, end) {
   return null;
 }
 
+export function traceRiverSection(terrain, waterways, upstream, downstreamEnd) {
+  if (!waterways?.reachesIn) return null;
+  const start = nearestReach(waterways, geoToTerrain(...upstream));
+  const end = nearestReach(waterways, geoToTerrain(...downstreamEnd));
+  return start && end ? downstream(terrain, waterways, start, end) : null;
+}
+
 export function connectFrontierMeanders(id, alignment, terrain, waterways) {
   return connectRiverSections(alignment, terrain, waterways, links[id] ?? []);
 }

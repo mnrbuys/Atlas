@@ -1,7 +1,7 @@
 import { mix } from "../math.js";
 import { geoToTerrain } from "./britain.js";
 import { removeSmallFrontierLoops, roundFrontier, roundWaterFrontier, sampleFrontier } from "./frontier-path.js";
-import { connectFrontierMeanders, connectRiverSections, riverAnchor } from "./frontier-river-links.js";
+import { connectFrontierMeanders, connectRiverSections, riverAnchor, traceRiverSection } from "./frontier-river-links.js";
 import { projectTerrain, unprojectTerrain } from "./grid.js";
 import { alignRiverFrontier, densify } from "./river-frontier.js";
 import { traceThamesFrontier } from "./thames-frontier.js";
@@ -11,6 +11,11 @@ const SEVERN_JUNCTION = [-2.615,51.636];
 const BRISTOL_CHANNEL_JUNCTION = [-3.08,51.38];
 const WYE_JUNCTION = [-3.13928,52.08892];
 const WYE_UPSTREAM = [-3.18742,52.05070];
+const MERSEY_APPROACH = [[-3.08,53.447],[-3.030,53.441],[-3.016,53.431]];
+const MERSEY_TIDE = [
+  [-3.016,53.431],[-2.98,53.404],[-2.944,53.370],
+  [-2.92,53.332],[-2.88,53.317],[-2.84,53.322],[-2.80,53.326],[-2.76656,53.32860],
+];
 const WELSH_FRONTIERS = new Set(["gwyneddPowys", "powysSouth", "powysGwent", "deheubarthSouth",
   "gwentWest", "welshMarchNorth", "welshMarchSouth", "dyfi"]);
 
@@ -227,7 +232,7 @@ export function makeFrontierRefiner(terrain, waterways, shoreline, {connectMeand
     });
     const fixed = [...aligned.riverSpans, waterPoints];
     const refined = followRidges(terrain, path, fixed, ridgeRadius);
-    const points = roundFrontier(refined.path, new Set(fixed.flat()), 16);
+    const points = roundFrontier(refined.path, new Set(fixed.flat()), 23);
     const ridgeSet = new Set(refined.ridges);
     const ridges = points.filter((_, i) => ridgeSet.has(refined.path[i]));
     return {points, riverSpans: aligned.riverSpans, waterPoints, ridges};
@@ -264,9 +269,23 @@ export function projectFrontiers(terrain, waterways, shoreline) {
     } else if (id === "merseyHumber" && shoreline) {
       const mouthStart = points.findIndex(([lon]) => lon === -.72);
       const mouth = tidalCentre(shoreline, points.slice(mouthStart, -1), .10, .002);
-      const inland = refine([...path.slice(0, mouthStart), mouth[0]], 3, 3, true);
-      aligned = {...inland, points: [...inland.points.slice(0, -1), ...mouth, ...densify([mouth.at(-1), path.at(-1)]).slice(1)],
-        waterPoints: [...inland.waterPoints, ...mouth]};
+      const mersey = traceRiverSection(terrain, waterways, [-2.26209,53.41792], [-2.76656,53.32860])?.reverse();
+      const ouse = traceRiverSection(terrain, waterways, [-.84895,53.67690], [-.72880,53.69318]);
+      const western = mersey && tidalCentre(shoreline, MERSEY_TIDE, .038, .002);
+      // The same channel paths define the realm polygons and the drawn border.
+      // The sea approaches close the polygons offshore and are clipped at render time.
+      const firstInland = mersey ? points.findIndex(([lon]) => lon === -2.14) : 0;
+      const lastInland = ouse ? points.findIndex(([lon]) => lon === -.89) : mouthStart;
+      const inland = refine([...(mersey ? [mersey.at(-1)] : []), ...path.slice(firstInland, lastInland),
+        ouse?.[0] ?? mouth[0]], 3, 3, true);
+      const approach = western ? densify([path[0], ...MERSEY_APPROACH.map(point => geoToTerrain(...point)), western[0]]) : [];
+      const west = mersey ? [...approach.slice(0, -1), ...western,
+        ...densify([western.at(-1), mersey[0]]).slice(1, -1), ...mersey.slice(0, -1)] : [];
+      const east = ouse ? [...ouse, ...densify([ouse.at(-1), mouth[0]]).slice(1, -1)] : [];
+      aligned = {...inland, points: [...west, ...inland.points.slice(0, -1), ...east, ...mouth,
+        ...densify([mouth.at(-1), path.at(-1)]).slice(1)],
+        riverSpans: [...inland.riverSpans, ...[mersey, ouse].filter(Boolean)],
+        waterPoints: [...inland.waterPoints, ...(western ?? []), ...mouth]};
     } else {
       if (thames && id === "eastAnglia") path[0] = thames.east[0];
       aligned = id === "merseyHumber" ? refine(path, 3, 3, true) : refine(path, follow === "river" ? 7 : 4);

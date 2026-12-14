@@ -76,17 +76,25 @@ export function makeWatermillSurface(building,frozen,lod=0,seed=0,preview=false)
   const front=(2+turn)&3,door=front===edge?(front+2)&3:front;
   const effects={},wall=21,base=7.6;
   const center=point(.5,.5);
+  const scale=.78;
+  // Shrink toward the bank-facing edge so the wheel still reaches the water.
+  const anchor=edge===null?center:at(plot[edge],plot[(edge+1)&3],.5);
   let hub, axleStart, wheel;
   if(edge!==null){
     const next=(edge+1)&3,a=corners[edge],b=corners[next],mid=at(a,b,.5);
-    const bank=at(plot[edge],plot[next],.5),dx=bank[0]-center[0],dy=bank[1]-center[1],len=Math.hypot(dx,dy)||1;
-    const outer=[bank[0]+dx/len*2.7,bank[1]+dy/len*2.7];
+    const dx=anchor[0]-center[0],dy=anchor[1]-center[1],len=Math.hypot(dx,dy)||1;
+    const outer=[anchor[0]+dx/len*2.7,anchor[1]+dy/len*2.7];
     hub=up(outer,10.6);axleStart=up(mid,10.6);
     wheel={slope:.77*(b[1]-a[1])/(b[0]-a[0]),axle:[dx/len*1.55,dy/len*1.55]};
-    if(lod===0&&!preview){effects.wheel=hub.map(n=>n*.5);effects.wheelBehind=edge===0||edge===3;effects.millWheel=wheel;}
+    if(lod===0&&!preview){
+      effects.wheel=at(anchor,hub,scale).map(n=>n*.5);
+      effects.wheelBehind=edge===0||edge===3;
+      effects.millWheel={...wheel,scale};
+    }
   }
   const surface=structureSurface(buildingBounds(building),c=>{
-    c.scale(.5,.5);
+    c.translate(anchor[0]*(1-scale)*.5,anchor[1]*(1-scale)*.5);
+    c.scale(scale*.5,scale*.5);
     shadow(c,shift(center,[8,3]),Math.abs(plot[1][0]-plot[3][0])*.57,Math.abs(plot[2][1]-plot[0][1])*.34);
     const doorMid=at(corners[door],corners[(door+1)&3],.5),doorOuter=at(plot[door],plot[(door+1)&3],.5);
     for(const t of [.22,.49,.76])oval(c,at(doorMid,doorOuter,t),3.7-t,1.45,'#76563961');

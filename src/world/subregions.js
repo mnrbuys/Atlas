@@ -1,14 +1,13 @@
-import { BRITAIN_COAST, geoToTerrain } from "./britain.js";
+import { geoToTerrain } from "./britain.js";
 import { removeSmallFrontierLoops } from "./frontier-path.js";
 import { connectRiverSections, riverAnchor } from "./frontier-river-links.js";
 import { projectTerrain, unprojectTerrain } from "./grid.js";
 import { makeFrontierRefiner } from "./realm-frontiers.js";
-import { REALMS, realmAtPosition, realmRings } from "./realms.js";
+import { REALMS, realmAtPosition, realmAreas, realmCoast } from "./realms.js";
 
 const ISLAND_REALMS = {
   Orkney: "orkney", Shetland: "orkney", "Inner Hebrides": "isles", "Outer Hebrides": "isles",
 };
-export const SUBREGION_LABEL_ZOOM = .014;
 
 // Water anchors on shared survey arcs whose mapped river takes a different
 // course. Key each correction by its survey endpoints so it survives re-imports.
@@ -148,47 +147,43 @@ function parentRealm(polygons, landAt) {
 const polygonWithBounds = rings => ({rings, box: bounds(rings[0])});
 
 function subregionIndex(regions) {
-  const bins = new Map(), size = 1536;
+  const bins = new Map(), byRealm = new Map(), size = 1536;
   const key = (x, y) => x + "," + y;
   regions.forEach((region, id) => {
     for (const polygon of region.polygons) {
+      const entry = {id, region, polygon};
+      if (!byRealm.has(region.parent)) byRealm.set(region.parent, []);
+      byRealm.get(region.parent).push(entry);
       const [left, top, right, bottom] = polygon.box.map(n => Math.floor(n / size));
       for (let v = top; v <= bottom; v++) for (let u = left; u <= right; u++) {
         const cell = key(u, v), local = bins.get(cell) ?? [];
-        local.push({id, region, polygon});
+        local.push(entry);
         bins.set(cell, local);
       }
     }
   });
-  return (x, y, parent) => bins.get(key(Math.floor(x / size), Math.floor(y / size)))
+  const at = (x, y, parent) => bins.get(key(Math.floor(x / size), Math.floor(y / size)))
     ?.find(({region, polygon}) => region.parent === parent && inPolygon(polygon, x, y));
-}
-
-function surveyLandLookup() {
-  const rows = new Map(), rowHeight = 512;
-  for (const ring of BRITAIN_COAST.map(ring => ring.map(point => projectTerrain(...point)))) {
-    for (let i = 0; i < ring.length; i++) {
-      const [a, b] = ring[i], [c, d] = ring[(i + 1) % ring.length];
-      if (b === d) continue;
-      const edge = [a, b, c, d];
-      for (let row = Math.floor(Math.min(b, d) / rowHeight); row <= Math.floor(Math.max(b, d) / rowHeight); row++) {
-        if (!rows.has(row)) rows.set(row, []);
-        rows.get(row).push(edge);
+  const nearest = (x, y, parent) => {
+    let closest, distance = Infinity;
+    for (const {region, polygon: {box: [l, t, r, b], rings}} of byRealm.get(parent) ?? []) {
+      if (Math.hypot(Math.max(l - x, x - r, 0), Math.max(t - y, y - b, 0)) >= distance) continue;
+      const outer = rings[0];
+      for (let i = 0; i < outer.length; i++) {
+        const [a, b] = outer[i], [c, d] = outer[(i + 1) % outer.length];
+        const dx = c - a, dy = d - b;
+        const f = Math.max(0, Math.min(1, ((x - a) * dx + (y - b) * dy) / (dx * dx + dy * dy || 1)));
+        const delta = Math.hypot(a + dx * f - x, b + dy * f - y);
+        if (delta < distance) { distance = delta; closest = region; }
       }
     }
-  }
-  return (x, y) => {
-    let land = false;
-    for (const [a, b, c, d] of rows.get(Math.floor(y / rowHeight)) ?? []) {
-      if ((b > y) !== (d > y) && x < a + (c - a) * (y - b) / (d - b)) land = !land;
-    }
-    return land;
+    return closest;
   };
+  return {at, nearest};
 }
 
 function inlandBorders(regions, at, shoreline) {
   const borders = [], coast = {};
-  const surveyLandAt = surveyLandLookup();
   const inRealm = ([x, y], parent) => (!shoreline || shoreline.sampleWorld(x, y, coast).distance >= 0)
     && realmAtPosition(x, y) === parent;
   regions.forEach(({polygons, parent}, id) => {
@@ -205,11 +200,10 @@ function inlandBorders(regions, at, shoreline) {
         const visible = t => {
           const [a, b] = point(t);
           const other = at(a + nx, b + ny, parent);
-          // Close the outline across unsurveyed inland territory as well.
-          // The realm frontier and coastline already close the territory.
-          const inland = other ? other.id > id
-            : surveyLandAt(a + nx, b + ny) && inRealm([a + nx, b + ny], parent);
-          return inland && at(a - nx, b - ny, parent)?.id === id && inRealm([a, b], parent);
+          if (!(other?.id > id) || at(a - nx, b - ny, parent)?.id !== id) return false;
+          return inRealm([a, b], parent)
+            && (!shoreline || (shoreline.sampleWorld(a + nx, b + ny, coast).distance >= 0
+              && shoreline.sampleWorld(a - nx, b - ny, coast).distance >= 0));
         };
         const clipEnd = (outer, inner) => {
           if (inRealm(point(outer), parent)) return outer;
@@ -220,12 +214,14 @@ function inlandBorders(regions, at, shoreline) {
           }
           return inner;
         };
-        const append = (a, b, split) => {
+        const append = (a, b) => {
           const mid = (a + b) / 2;
           if (!visible(mid)) { finish(); return; }
           const start = clipEnd(a, mid), end = clipEnd(b, mid);
-          if (split && [.25, .5, .75].some(t => !inRealm(point(start + (end - start) * t), parent))) {
-            for (let k = 0; k < 4; k++) append(a + (b - a) * k / 4, a + (b - a) * (k + 1) / 4, false);
+          if ([.25, .5, .75].some(t => !inRealm(point(start + (end - start) * t), parent))) {
+            if ((b - a) * length < .5) { finish(); return; }
+            append(a, mid);
+            append(mid, b);
             return;
           }
           if (start !== a) finish();
@@ -233,7 +229,7 @@ function inlandBorders(regions, at, shoreline) {
           run.push(point(end));
           if (end !== b) finish();
         };
-        for (let j = 0; j < steps; j++) append(j / steps, (j + 1) / steps, true);
+        for (let j = 0; j < steps; j++) append(j / steps, (j + 1) / steps);
       }
       finish();
     }
@@ -250,7 +246,7 @@ function closeSubregionAreas(surveys) {
       reject(new Error(event.message || "Historical boundary worker failed to start."));
     };
     worker.onmessageerror = () => reject(new Error("Historical boundary results could not be read."));
-    worker.postMessage({surveys, realmRings});
+    worker.postMessage({surveys, realmAreas, realmCoast});
   });
   return result.finally(() => worker.terminate());
 }
@@ -258,25 +254,25 @@ function closeSubregionAreas(surveys) {
 export async function buildSubregions(data, terrain, waterways, shoreline) {
   if (!data) return {labels: [], borders: [], find: () => null};
   const refine = makeFrontierRefiner(terrain, waterways, shoreline, {connectMeanders: true});
+  const coast = {};
   const landAt = (x, y) => {
     const [u, v] = unprojectTerrain(x, y);
     const tile = terrain.sampleIndex(Math.floor(u), Math.floor(v));
-    return terrain.land[tile] && !terrain.lake[tile];
+    return terrain.land[tile] && !terrain.lake[tile]
+      && (!shoreline || shoreline.sampleWorld(x, y, coast).distance >= 0);
   };
   const junction = riverAnchor(waterways, OUSE_JUNCTION);
-  const cantrefArcs = new Set(data.regions.filter(([,kind]) => kind === "Cantref").flatMap(([, , parts]) =>
-    parts.flat(2).map(ref => ref >= 0 ? ref : ~ref)));
-  const arcs = data.arcs.map(([shared, points], index) => {
+  const arcs = data.arcs.map(([shared, points]) => {
     const endpoints = points[0] + "/" + points.at(-1);
     const interior = SURVEY_CONTROLS[endpoints];
     const guide = interior ? [points[0], ...interior, points.at(-1)] : points;
     const control = guide.map(point => junction && point.join(",") === "0.42582,52.43974" ? junction : geoToTerrain(...point));
     const [a, b] = control[0], [c, d] = control.at(-1);
-    const inlandCantref = cantrefArcs.has(index) && Math.hypot(c - a, d - b) > 7
+    const inland = Math.hypot(c - a, d - b) > 7
       && control.every(point => (shoreline?.sampleWorld(...projectTerrain(...point), {}).distance ?? Infinity) > 4);
     // The county and cantref surveys already define narrow geographic corridors.
     const river = SURVEY_RIVERS[endpoints];
-    const alignment = shared || inlandCantref || INLAND_SURVEY_ARCS.has(endpoints) ? refine(control, 3.5, 3) : null;
+    const alignment = shared || inland || INLAND_SURVEY_ARCS.has(endpoints) ? refine(control, 3.5, 3) : null;
     const boundary = alignment
       ? removeSmallFrontierLoops(connectRiverSections(alignment, terrain, waterways, river ?? []).points) : control;
     return boundary.map(point => projectTerrain(...point));
@@ -297,7 +293,7 @@ export async function buildSubregions(data, terrain, waterways, shoreline) {
   const regions = clipped.map(region => ({
     ...region, polygons: region.polygons.map(polygonWithBounds),
   }));
-  const at = subregionIndex(regions);
+  const {at, nearest} = subregionIndex(regions);
   const borders = inlandBorders(regions, at, shoreline);
 
   const labels = regions.flatMap(region => {
@@ -311,8 +307,11 @@ export async function buildSubregions(data, terrain, waterways, shoreline) {
     find(x, y) {
       if (!landAt(x, y)) return null;
       const parent = realmAtPosition(x, y);
-      const region = parent >= 0 ? at(x, y, parent)?.region : null;
-      return region ?? null;
+      if (parent < 0) return null;
+      // Terrain rounds the coast and restores narrow estuaries after the
+      // historical survey. The remaining playable shore takes the closest
+      // territory in its own realm.
+      return at(x, y, parent)?.region ?? nearest(x, y, parent) ?? null;
     },
   };
 }

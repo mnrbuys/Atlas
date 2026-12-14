@@ -170,12 +170,42 @@ function paintRamp(context, ramp, rise, half, deckNormal, surface, tier, stone) 
     return [x+n[0]*across, y+n[1]*across-(ground ? 0 : height)];
   }
 
-  const {fill, edge, light, dark} = SURFACES[surface];
+  const {edge, dark} = SURFACES[surface];
+  const steps = Math.max(1, Math.ceil(run / .75));
+  const profile = [...new Set([...samples.map(sample => sample.run),
+    ...Array.from({length:steps}, (_,i) => run*i/steps)])].sort((a,b) => a-b);
+  const seed = Math.round(samples[0].point[0] + samples[0].point[1]);
   for (const side of [-half, half]) {
-    const upper = samples.map(({run}) => at(run,side));
-    const base = samples.map(({run}) => at(run,side,true)).reverse();
+    const upper = profile.map(d => at(d,side));
+    const base = profile.map(d => at(d,side,true)).reverse();
     polygon(context, [...upper,...base], side < 0 ? edge : stone ? "#70736a" : "#61523e");
-    if (tier > 0) {
+    if (tier === 2 && stone) {
+      const rows = Math.max(1, Math.ceil(rise / .92));
+      const blocks = side < 0 ? ["#585b51","#646659","#6c6e60"] : ["#727368","#808071","#8c8b7a"];
+      const face = (d, t) => {
+        const [x,y] = at(d,side);
+        return [x,mix(y,at(d,side,true)[1],t)];
+      };
+      for (let row = 0; row < rows; row++) {
+        const t = row / rows, bottom = (row + .89) / rows;
+        for (let d = -(row % 2) * .82; d < run; d += 1.9) {
+          const a = Math.max(0,d), b = Math.min(run,d+1.76);
+          const tint = hash(seed,row,Math.round(d*31));
+          polygon(context, [face(a,t),face(b,t),face(b,bottom),face(a,bottom)],blocks[Math.floor(tint*3)]);
+        }
+      }
+    } else if (tier === 2) {
+      const beam = d => {
+        const [x,y] = at(d,side);
+        const foot = at(d,side,true)[1];
+        return [x,Math.min(foot,y+.59)];
+      };
+      polygon(context, [...upper,...profile.map(beam).reverse()], side < 0 ? "#553e2e" : "#745336");
+      for (let d = 1; d < run*.79; d += 2.9) {
+        stroke(context, [at(d,side),at(d,side,true)], .48, "#513b2b");
+        stroke(context, [beam(d+.28),at(d+.28,side,true)], .20, "#ae8659");
+      }
+    } else if (tier > 0) {
       for (let d = 1.1; d < run * .87; d += stone ? 1.85 : 2.8) {
         const top = at(d,side), foot = at(d,side,true);
         stroke(context, [top,foot], .29, dark);
@@ -183,23 +213,135 @@ function paintRamp(context, ramp, rise, half, deckNormal, surface, tier, stone) 
     }
   }
   polygon(context, [
-    ...samples.map(({run}) => at(run,-half)),
-    ...samples.slice().reverse().map(({run}) => at(run,half)),
-  ], stone ? "#a6a593" : fill);
-  if (tier > 0 && stone) {
-    paving(context, at, 0, run, half*.81, Math.round(samples[0].point[0]), tier);
+    ...profile.map(d => at(d,-half)), ...profile.slice().reverse().map(d => at(d,half)),
+  ], stone ? "#929486" : tier === 2 ? "#6d5139" : "#a28459");
+  context.save();
+  context.clip();
+  if (tier === 2 && stone) {
+    paving(context, at, 0, run, half*.84, seed, tier);
+    for (const side of [-1,1]) {
+      for (let d = 0; d < run; d += 1.9) {
+        const b = Math.min(run,d+1.77);
+        polygon(context, [at(d,side*half),at(b,side*half),at(b,side*half*.85),at(d,side*half*.85)],
+          side < 0 ? "#929182" : "#b0aa94");
+      }
+    }
+  } else if (tier === 2) {
+    timberPlanks(context,at,run,half,seed);
+    for (const side of [-half,half]) {
+      const inner = side*.90;
+      polygon(context, [...profile.map(d => at(d,side)),...profile.slice().reverse().map(d => at(d,inner))],
+        side < 0 ? "#7b5d40" : "#92714e");
+      stroke(context, profile.map(d => at(d,inner)), .22, "#bc976a");
+    }
   } else if (tier > 0) {
-    for (let d = .7; d < run; d += .83) {
-      const seed = Math.floor(samples[0].point[0] + d*31);
-      const offset = (hash(seed,0,11)-.5)*half*1.55;
-      const [x,y] = at(d,offset);
-      context.fillStyle = hash(seed,0,12) > .5 ? light : dark;
-      context.fillRect(x,y,.48,.31);
+    const step = stone ? 1.65 : 1.48;
+    for (let d = step; d < run; d += step) {
+      stroke(context, [at(d,-half*.96),at(d,half*.96)], stone ? .24 : .44, stone ? "#555b53" : "#634d36");
+      if (stone) stroke(context, [at(d-step*.5,0),at(d+step*.5,0)], .20, "#c4c0ad");
     }
   }
+  context.restore();
   for (const side of [-half, half]) {
-    stroke(context, samples.map(({run}) => at(run,side)), .38, edge + "b8");
+    stroke(context, profile.map(d => at(d,side)), .42, stone ? "#66685c" : "#654931");
   }
+}
+
+function dressStoneArch(context, at, from, span, half, depth) {
+  // Follow the same cubic as the opening so the fitted stones sit on its rim.
+  const arch = (t, offset) => {
+    const u = 1 - t;
+    const d = span * (.15*u**3 + .66*u*u*t + 2.34*u*t*t + .85*t**3);
+    const y = depth - 3*u*t*(depth + 1.05);
+    const dx = 3*span*(.07*u*u + 1.12*u*t + .07*t*t), dy = 3*(depth + 1.05)*(2*t - 1);
+    const length = Math.hypot(dx,dy);
+    return at(from+d+offset*dy/length,half,y-offset*dx/length);
+  };
+  const count = Math.max(7, Math.round(span * .48));
+  for (let i = 0; i < count; i++) {
+    const a = i / count, b = (i + .9) / count;
+    const outer = i === (count >> 1) ? 1.43 : 1.02;
+    polygon(context, [arch(a,.04),arch(b,.04),arch(b,outer),arch(a,outer)],
+      i % 3 === 0 ? "#b0ad98" : i % 3 === 1 ? "#8a8c7c" : "#999987");
+    stroke(context, [arch(a,outer),arch(b,outer)], .22, "#d0c8ad84");
+    stroke(context, [arch(a,.04),arch(b,.04)], .29, "#414a43");
+  }
+}
+
+function paintParapets(context, at, length, half) {
+  for (const side of [-half,half]) {
+    const face = side < 0 ? "#62665b" : "#747569";
+    const cap = side < 0 ? "#a6a68f" : "#bdb8a0";
+    for (let d = 0; d < length; d += 2.85) {
+      const end = Math.min(d+2.71,length);
+      polygon(context, [at(d,side,-1.22), at(end,side,-1.22), at(end,side,.65), at(d,side,.65)], face);
+      polygon(context, [at(d,side-.64,-1.22), at(end,side-.64,-1.22),
+        at(end,side+.56,-1.22), at(d,side+.56,-1.22)], cap);
+      stroke(context, [at(d,side+.56,-1.22), at(end,side+.56,-1.22)], .26, "#665f4caf");
+    }
+  }
+}
+
+function timberSupports(context, at, length, half, rise) {
+  const bays = Math.max(1, Math.ceil(length / 8));
+  const span = length / bays;
+  for (let bay = 0; bay < bays; bay++) {
+    const d = (bay + .5) * span;
+    const foot = at(d,half,rise+4.75);
+    stroke(context, [at(d,-half,rise+3.2),at(d,-half,.6)], 1.2, "#564638");
+    stroke(context, [foot,at(d,half,.35)], 1.55, "#4b392c");
+    stroke(context, [at(d+.37,half,rise+4.5),at(d+.37,half,1.1)], .37, "#9c7953");
+    stroke(context, [at(d,-half-.3,1.32),at(d,half+.55,1.32)], 1.15, "#6b4e35");
+    if (bay + 1 < bays) {
+      const top = at(d+span,half,1.02);
+      stroke(context, [foot,top], .95, "#674d35");
+      stroke(context, [at(d,half,rise+4.12),at(d+span,half,.62)], .28, "#99744e");
+    }
+  }
+  polygon(context, [at(0,half),at(length,half),at(length,half,1.45),at(0,half,1.45)], "#62462e");
+  stroke(context, [at(0,half,.48),at(length,half,.48)], .32, "#bd986a");
+}
+
+function timberPlanks(context, at, length, half, seed) {
+  const count = Math.max(1,Math.round(length/1.46));
+  const colors = ["#a3835b","#b49366","#98764f","#ad9066","#927452"];
+  for (let i = 0; i < count; i++) {
+    const a = length * i / count;
+    const b = length * (i+1) / count;
+    const back = mix(a,b,.15), front = mix(a,b,.94);
+    const tone = colors[Math.floor(hash(seed,i,153)*colors.length)];
+    polygon(context, [at(back,-half),at(front,-half),at(front,half),at(back,half)], tone);
+    stroke(context, [at(back,-half),at(back,half)], .2, "#d0ae7f");
+    for (let knot = 0; knot < 2; knot++) {
+      const s = mix(-half*.73,half*.48,hash(seed,i*2+knot,154));
+      const d = mix(back,front,.35+knot*.3);
+      stroke(context, [at(d,s),at(d+.08,Math.min(half-.34,s+half*.38))], .19,
+        knot === 0 ? "#654832c7" : "#d0ae7fba");
+    }
+    for (const side of [-half+.64,half-.64]) {
+      const [x,y] = at(mix(back,front,.54),side);
+      context.fillStyle = "#49433a";
+      context.fillRect(x-.18,y-.18,.36,.36);
+      context.fillStyle = "#b8ae94";
+      context.fillRect(x-.13,y-.18,.15,.15);
+    }
+  }
+}
+
+function paintBridgeShadow(context, start, end, length, half) {
+  const [x,y] = start.map((value,i) => mix(value,end[i],.5));
+  context.save();
+  context.translate(x,y+2.2);
+  context.rotate(Math.atan2(end[1]-start[1],end[0]-start[0]));
+  context.scale(length*.58,half+2.7);
+  const shade = context.createRadialGradient(0,0,0,0,0,1);
+  shade.addColorStop(0,"#233d4044");
+  shade.addColorStop(.55,"#233d4030");
+  shade.addColorStop(.84,"#233d4013");
+  shade.addColorStop(1,"#233d4000");
+  context.fillStyle = shade;
+  context.fillRect(-1,-1,2,2);
+  context.restore();
 }
 
 function paintBridge(context, bridge, tier) {
@@ -219,7 +361,7 @@ function paintBridge(context, bridge, tier) {
     polygon(context, [at(from,left), at(to,left), at(to,right), at(from,right)], color);
 
   context.lineCap = "butt";
-  rail(1.5, rise + 3.2, half * 2 + 2.8, "#233d4066");
+  paintBridgeShadow(context,start,end,length,half);
   for (const ramp of ramps) paintRamp(context, ramp, rise, half, [nx,ny], surface, tier, stone);
   if (stone) {
     const spans = Math.max(1, Math.round(length / 27));
@@ -253,22 +395,15 @@ function paintBridge(context, bridge, tier) {
           stroke(context, [at(a,half,y), at(b,half,y+.08)], .18, "#a09d878f");
         }
       }
-      for (let spanIndex = 0; spanIndex < spans; spanIndex++) {
-        const center = (spanIndex + .5) * span;
-        const radius = span * .35;
-        for (let block = 0; block < 11; block++) {
-          const a = (block + .07) * Math.PI / 11;
-          const b = (block + .93) * Math.PI / 11;
-          const arch = (angle, ring) => at(center + Math.cos(angle) * (radius + ring),
-            half, depth - Math.sin(angle) * (depth * .85 + ring));
-          polygon(context, [arch(a,0), arch(b,0), arch(b,.83), arch(a,.83)],
-            block % 3 === 0 ? "#a5a491" : "#858978");
-        }
-      }
+      for (let i = 0; i < spans; i++) dressStoneArch(context,at,i*span,span,half,depth);
       context.restore();
     }
     slab(0, length, -half, half, "#a6a593");
     if (tier > 0) paving(context, at, 0, length, half * .86, Math.round(start[0] + start[1]), tier);
+    if (tier === 2) {
+      paintParapets(context,at,length,half);
+      return;
+    }
     rail(-half, 0, 1.65, "#66685c");
     rail(half, 0, 1.85, "#7b7d70");
     rail(half, -.65, .62, "#b7b6a2");
@@ -281,33 +416,32 @@ function paintBridge(context, bridge, tier) {
     return;
   }
 
-  for (let d = 2; d <= length - 1; d += 8) {
+  if (tier === 2) timberSupports(context,at,length,half,rise);
+  else for (let d = 2; d <= length - 1; d += 8) {
     if (tier > 0 && d + 4.1 < length) {
       stroke(context, [at(d,half,rise + 4.8), at(d+4.1,half,.4)], .86, "#594735");
     }
     stroke(context, [at(d,half, -.75), at(d,half, rise + 5.1)], 1.55, "#524339");
     stroke(context, [at(d,-half,-.8), at(d,-half, rise + 3.8)], 1.3, "#504037");
   }
-  slab(0, length, -half, half, "#a28459");
-  if (tier > 0) {
+  slab(0, length, -half, half, tier === 2 ? "#6d5139" : "#a28459");
+  if (tier === 2) timberPlanks(context,at,length,half,Math.round(start[0]+start[1]));
+  else if (tier > 0) {
     for (let d = 1.05; d < length; d += 1.48) {
       stroke(context, [at(d,-half), at(d,half)], .44, "#634d36");
-      if (tier === 2) {
-        const wobble = (hash(Math.floor(d*17), Math.floor(start[0]), 55) - .5) * .7;
-        stroke(context, [at(d+.42,-half+.45), at(d+.45+wobble,half-.55)], .31, "#c6a77a");
-        stroke(context, [at(d+.25,-half*.35), at(d+.55,half*.14)], .21, "#755837a9");
-        for (const side of [-half + .82, half - .82]) {
-          const [x,y] = at(d+.63, side);
-          context.fillStyle = "#534737";
-          context.fillRect(x, y, .32, .32);
-        }
-      }
     }
   }
   for (const side of [-half, half]) {
+    if (tier === 2) {
+      rail(side, -.48, .37, "#593f2d");
+      for (let d = .56; d < length; d += 5.7) {
+        stroke(context, [at(d,side,-2.35),at(d,side,.73)], .95, "#5c422e");
+        stroke(context, [at(d+.24,side,-2.29),at(d+.24,side,.42)], .28, "#a88458");
+      }
+    }
     rail(side, -1.35, 1.05, "#654931");
     rail(side, -1.65, .43, "#c5a075");
-    for (let d = 1; d < length; d += 5.7) {
+    if (tier < 2) for (let d = 1; d < length; d += 5.7) {
       stroke(context, [at(d,side,-2.1), at(d,side,.55)], .78, "#6c4e35");
     }
   }

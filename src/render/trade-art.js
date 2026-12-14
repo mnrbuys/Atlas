@@ -5,6 +5,7 @@ import { roadSurfacePattern } from './road-material.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { castShadow } from './building-shadow.js';
 import { mix, up, poly, line, oval, shadow, layout, box, roofFace, walls, door, windowOpening, leanTo, sackPile, barrel, basket } from './brewing-art.js';
+import { roughWall } from './rough-timber.js';
 
 // Trades, industry, storage and the tavern. Every building shares the same
 // kit as the farm buildings: timber, plaster or rubble walls from `walls`,
@@ -25,7 +26,7 @@ function hall(k,o){
   const ridge=alongT?[up(mix(e[0],e[1],.5),rise),up(mix(e[3],e[2],.5),rise)]:[up(mix(e[0],e[3],.5),rise),up(mix(e[1],e[2],.5),rise)];
   const gables=alongT?[0,2]:[1,3];
   const ridgeFor=i=>alongT?ridge[i===0?0:1]:ridge[i===1?1:0];
-  walls(k.c,{h,rise,plinth:o.plinth||0,upper:o.upper||'plaster',openings:o.openings,g,e,gables,ridgeFor,turn:k.turn,lod:k.lod,seed:k.seed+(o.salt||0)});
+  walls(k.c,{h,rise,plinth:o.plinth||0,upper:o.upper||'plaster',paintUpper:o.paintUpper,openings:o.openings,g,e,gables,ridgeFor,turn:k.turn,lod:k.lod,seed:k.seed+(o.salt||0)});
   if(o.noRoof)return {g,e,ridge};
   const faces=alongT?[[e[0],e[3],ridge[1],ridge[0]],[e[1],e[2],ridge[1],ridge[0]]]:[[e[0],e[1],ridge[1],ridge[0]],[e[3],e[2],ridge[1],ridge[0]]];
   faces.sort((a,b)=>(a[0][1]+a[1][1])-(b[0][1]+b[1][1]));
@@ -178,6 +179,56 @@ function trough(c,[x,y],frozen){
   poly(c,[[x-1.5,y-.6],[x+1.1,y-1.9],[x+1.1,y-1.1],[x-1.5,y+.2]],'#6d5038');
   poly(c,[[x-1.5,y-.6],[x+1.1,y-1.9],[x+1.5,y-1.7],[x-1.1,y-.4]],frozen?'#d6e0e2':'#4f6b6d');
 }
+
+function tanningVat(k,l,t,liquor,salt){
+  const {c,quad,turn,frozen,lod,seed}=k;
+  const r=l+.173,b=t+.143,rim=.52,level=.12;
+  const g=quad(l,t,r,b),inner=quad(l+.017,t+.014,r-.017,b-.014);
+  const top=box(c,g,0,rim,turn,['#5b4433','#755d45','#967754']);
+  const lip=inner.map(p=>up(p,rim)),water=inner.map(p=>up(p,level));
+  poly(c,lip,'#49382c');
+  c.save();
+  c.clip();
+  poly(c,water,frozen?'#bccacc':liquor);
+  if(lod===0){
+    for(let i=0;i<4;i++){
+      const s=.21+hash(seed+i,salt,811)*.50,t=.25+hash(seed+i,salt,812)*.50;
+      const a=mix(mix(water[0],water[1],s),mix(water[3],water[2],s),t);
+      const b=mix(mix(water[0],water[1],s+.10),mix(water[3],water[2],s+.10),t);
+      line(c,a,b,frozen?'#dce4e1':'#d2bb886d',.14);
+    }
+  }
+  c.restore();
+  for(let i=0;i<4;i++){
+    const j=(i+1)&3;
+    poly(c,[top[i],top[j],lip[j],lip[i]],(i+turn)%4<2?'#a18764':'#8a6c4c');
+    if(lod<2){
+      line(c,top[i],lip[i],'#554235',.13);
+      line(c,lip[i],lip[j],'#3e3027',.13);
+      if(visible(i,turn))line(c,up(g[i],.13),up(g[j],.13),'#3c2e25',.12);
+    }
+  }
+}
+
+function tanningRack(k,[x,y],width,height){
+  const {c,lod}=k;
+  const a=[x-width,y],b=[x+width,y-width*.55];
+  shadow(c,[x,y],width,.4);
+  const at=(s,z)=>up(mix(a,b,s),z);
+  for(const p of [a,b])line(c,p,up(p,height+.17),'#534032',.3);
+  for(const z of [.65,height])line(c,at(0,z),at(1,z),'#806548',.24);
+  for(const [i,s] of [.27,.73].entries()){
+    const p=(u,z)=>at(s+u,z);
+    poly(c,[p(-.18,height-.25),p(-.11,height-.42),p(.11,height-.42),p(.18,height-.24),
+      p(.15,height-1.07),p(.18,.77),p(.07,.91),p(0,.72),p(-.08,.91),p(-.17,.76),p(-.13,height-1.11)],
+    i?'#ae8259':'#c4a177');
+    if(lod<2)for(const u of [-.13,.13]){
+      line(c,p(u,height),p(u,height-.4),'#ccb88a',.1);
+      line(c,p(u,.65),p(u,.89),'#b79e73',.1);
+    }
+    if(lod===0)line(c,p(.03,height-.6),p(.01,1.02),'#785a416d',.15);
+  }
+}
 function bench(c,[x,y]){
   shadow(c,[x,y],1.6,.45);
   for(const dx of [-1.2,.9])line(c,[x+dx,y-(dx+1.2)*.45],[x+dx,y-.8-(dx+1.2)*.45],TIMBER,.3);
@@ -320,18 +371,36 @@ const SPECS={
   // Tannery: a low workshop by a grid of tanning pits, hides stretched on
   // frames, an oak-bark heap and lime barrels.
   tannery:{
+    resolution:[5,3,2],
     build(k,add){
-      const R=[.06,.06,.5,.42];castShadow(k.c,k.quad(...R),5.4);doorMud(k,.3,.48);
+      const {c,point,quad,lod,frozen}=k;
+      const R=[.06,.06,.5,.42];castShadow(c,quad(...R),5.4);doorMud(k,.3,.48);
+      // Walk boards keep the work lane clear of the wet pits.
+      for(const [s,t,r,b] of [[.085,.48,.77,.54],[.085,.708,.77,.752]]){
+        poly(c,quad(s,t,r,b),frozen?'#a09c8a':'#8d7557');
+        if(lod<2)for(let x=s+.035;x<r;x+=.046)line(c,point(x,t),point(x,b),'#584634',.16);
+      }
       add(.28,.24,()=>hall(k,{rect:R,h:4.8,rise:4,alongT:true,plinth:.6,upper:'studs',openings:(i,p,lit)=>{if(i===2)doorAt(k,p,.5);else win(k,p,.5,2.2,lit,'louvre');}}));
-      add(.78,.22,()=>shed(k,[.6,.06,.95,.4],4.4,3.2,{under:()=>{for(const s of [.68,.78,.88]){const p=k.point(s,.24);line(k.c,up(p,3),up(p,.6),'#3e2f22',.1);poly(k.c,[up(p,3),[p[0]+.6,p[1]-2.8],[p[0]+.5,p[1]-.9],[p[0]-.1,p[1]-.7]],'#b8916a');}}}));
+      add(.78,.22,()=>shed(k,[.6,.06,.95,.4],4.4,3.2,{under:()=>{
+        tanningRack(k,point(.77,.22),1.55,2.65);
+        if(lod<2)bucket(c,point(.69,.34),'#77614c');
+      }}));
       for(let r=0;r<2;r++)for(let q=0;q<3;q++){
         const l=.1+q*.22,t=.55+r*.2,liquor=(q+r)%3===0?'#8a7a52':(q+r)%3===1?'#5e4a32':'#cfc6ad';
-        add(l+.08,t+.06,()=>pit(k,[l,t,l+.17,t+.15],k.frozen?'#d6dfe0':liquor));
+        add(l+.086,t+.071,()=>tanningVat(k,l,t,liquor,r*3+q));
       }
+      add(.81,.57,()=>tanningRack(k,point(.82,.57),1.35,2.4));
+      add(.87,.8,()=>{
+        const a=point(.83,.71),b=point(.91,.87),high=up(a,1.62),low=up(b,.68);
+        shadow(c,b,1.15,.4);
+        line(c,a,high,'#59412f',.43);line(c,b,low,'#59412f',.42);
+        line(c,high,low,'#866544',.87);
+        line(c,up(mix(a,b,.28),1.54),up(mix(a,b,.76),1.01),'#c6a176',.76);
+        if(lod<2)bucket(c,point(.79,.87),'#675741');
+      });
     },
-    slots:[[.85,.58],[.88,.85],[.6,.48]],
+    slots:[[.53,.36],[.93,.94]],
     props:[
-      (k,p)=>frame(k.c,p,1.3,2.6,'#c79f72',k.lod),
       (k,p)=>mound(k.c,p,1.7,1.3,'#8b5e3c','#6e4a2e',k.seed+7,k.lod,'#a6774e'),
       (k,p)=>{barrel(k.c,p,1.4,.6);barrel(k.c,[p[0]+1.3,p[1]+.35],1.3,.55);oval(k.c,[p[0],p[1]-1.42],.45,.18,'#e8e6dc');},
     ],
@@ -413,11 +482,11 @@ const SPECS={
     build(k,add){
       const R=[.12,.1,.7,.62];castShadow(k.c,k.quad(...R),5.8);doorMud(k,.41,.68);
       const alongT=false,rise=4.2;
-      add(.41,.36,()=>{const {ridge}=hall(k,{rect:R,h:4.8,rise,alongT,upper:'studs',openings:(i,p,lit,H)=>{
-        const gable=alongT?(i===0||i===2):(i===1||i===3);
-        poly(k.c,[p(0,0),p(1,0),p(1,H),...(gable?[p(.5,H+rise)]:[]),p(0,H)],lit?'#7d5a3b':'#5c422c');
-        if(k.lod<2)for(let z=.45;z<H+(gable?rise:0);z+=.62){const w=gable&&z>H?(z-H)/rise*.5:0;line(k.c,p(w,z),p(1-w,z),lit?'#4f3826':'#3e2c1e',.3);if(k.lod===0)line(k.c,p(w+.01,z+.18),p(1-w-.01,z+.18),lit?'#a27b52':'#7a5c3e',.14);}
-        for(const s of [0,1]){const q=p(s,0);for(let z=.3;z<H;z+=.62)oval(k.c,up(q,z),.28,.25,'#b38c5f');}
+      add(.41,.36,()=>{const {ridge}=hall(k,{rect:R,h:4.8,rise,alongT,paintUpper:roughWall,openings:(i,p,lit,H)=>{
+        for(const s of [0,1]){
+          line(k.c,p(s,0),p(s,H),'#514133',.40);
+          if(k.lod<2)for(let z=.3;z<H;z+=.55)oval(k.c,p(s,z),.22,.18,lit?'#9a805f':'#7a604a');
+        }
         if(i===2){doorAt(k,p,.5,1.05,3.3);const a=p(.5,3.9);if(k.lod<2){line(k.c,a,[a[0]-.9,a[1]-.9],'#e3d6b8',.18);line(k.c,a,[a[0]+.9,a[1]-.9],'#e3d6b8',.18);line(k.c,[a[0]-.5,a[1]-.5],[a[0]-.8,a[1]-.25],'#e3d6b8',.12);line(k.c,[a[0]+.5,a[1]-.5],[a[0]+.8,a[1]-.25],'#e3d6b8',.12);}}
         else win(k,p,.5,2.2,lit,'shutter',.55,1.1);
       }});k.effects.smoke=up(mix(ridge[0],ridge[1],.4),.5);});
@@ -481,9 +550,7 @@ const SPECS={
   smokehouse:{
     build(k,add){
       const R=[.16,.12,.76,.6];castShadow(k.c,k.quad(...R),6.6);doorMud(k,.46,.66);
-      add(.46,.36,()=>{const {ridge}=hall(k,{rect:R,h:6.2,rise:4.4,alongT:true,plinth:.8,upper:'studs',openings:(i,p,lit,H)=>{
-        poly(k.c,[p(0,.8),p(1,.8),p(1,H),p(0,H)],lit?'#6a4d33':'#4d3726');
-        if(k.lod<2)for(let n=1;n<9;n++){const s=n/9;line(k.c,p(s,.8),p(s,H),'#3a2a1d',.14);}
+      add(.46,.36,()=>{const {ridge}=hall(k,{rect:R,h:6.2,rise:4.4,alongT:true,plinth:.8,paintUpper:roughWall,openings:(i,p,lit,H)=>{
         if(i===2){doorAt(k,p,.5,1,3.4);slitV(k,p,.5,H+.6,.9);}
         else if(i===0)slitV(k,p,.5,H+.6,.9);
       }});k.effects.smoke=up(mix(ridge[0],ridge[1],.5),.4);});
@@ -764,6 +831,6 @@ export function makeTradeSurface(building,frozen,lod=0,seed=0){
       });
     }
     items.sort((a,b)=>a.y-b.y).forEach(item=>item.draw());
-  },[4,2,1][lod]??1);
+  },(spec.resolution??[4,2,1])[lod]??1);
   return {...surface,effects};
 }

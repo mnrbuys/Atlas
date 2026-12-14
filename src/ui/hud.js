@@ -1,11 +1,10 @@
 import { buildingLOD } from "../systems/BuildingRenderer.js";
-import { clamp, fade } from "../math.js";
+import { clamp, fade, mix } from "../math.js";
 import { COUNTRYSIDE_ZOOM, DETAIL_THRESHOLD, MAP_HEIGHT, MAP_SCALE, MAP_WIDTH, MAX_ZOOM, MIN_ZOOM, TERRAIN_FADE_END } from "../config.js";
 import { project, unproject } from "../world/grid.js";
 import { ROAD_SURFACES } from "../world/roads.js";
 import { features, places } from "../world/geography.js";
 import { RIVER_LABEL_FULL_ZOOM, RIVER_LABEL_ZOOM, visibleRiverPoints } from "../world/river-names.js";
-import { SUBREGION_LABEL_ZOOM } from "../world/subregions.js";
 import { drawIcon, icon } from "./decoration.js";
 
 const el = id => document.getElementById(id);
@@ -266,11 +265,13 @@ export function createHud(camera, roads, riverNames) {
       label.style.setProperty("--river-leader-bottom", dy > 0 ? "100%" : "auto");
       label.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`;
     }
+    const districtSize = mix(camera.narrow ? 10 : 11, 15, clamp((camera.zoom - .005) / .012, 0, 1));
+    labels.style.setProperty("--district-label-size", districtSize + "px");
     for (const {label, name, point} of subregionLabels) {
       label.hidden = true;
-      if (!showSubregions || camera.zoom < SUBREGION_LABEL_ZOOM || mode !== "regional") continue;
+      if (!showSubregions || mode !== "regional") continue;
       const [x, y] = camera.screenAt(...point);
-      const width = name.length * 3.7 + 7;
+      const width = name.length * districtSize * .25 + 6;
       if (x < Math.max(38, width) || x > camera.width - Math.max(38, width)
         || y < 77 || y > camera.height - 49
         || occupied.some(([px, py, w, h]) => Math.abs(x - px) < w + width && Math.abs(y - py) < h + 10)) continue;

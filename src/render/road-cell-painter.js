@@ -14,80 +14,13 @@ const colors = {
   [Road.GRAVEL]: ['#786047','#987657','#5b4938'],
   [Road.MUD]: ['#786047','#987657','#5b4938'],
 };
-const lerp=(a,b,t)=>a+(b-a)*t;
-
-// Ramp samples are ordered from bridge deck to road. Both materials extend
-// exactly to the last sample, where the regular ground road begins.
-function paintDeckRamp(ctx, ramp, bridge, tier) {
-  const {samples,run}=ramp;
-  if(!run || samples.length<2)return;
-  const stone=ROAD_SURFACES[bridge.surface].bridge==='stone';
-  const halfDeck=ROAD_SURFACES[bridge.surface].deckCells*roadWidth(bridge.surface)/2;
-  const halfRoad=roadWidth(bridge.surface)/2;
-  const [sx,sy]=bridge.start,[ex,ey]=bridge.end;
-  const bridgeLength=Math.hypot(ex-sx,ey-sy)||1;
-  const face=ex>=sx?1:-1;
-  const normal=[-(ey-sy)/bridgeLength*face,(ex-sx)/bridgeLength*face];
-  const frames=samples.map(({point,run:d},i)=>{
-    const prev=samples[Math.max(0,i-1)].point;
-    const next=samples[Math.min(samples.length-1,i+1)].point;
-    const dx=next[0]-prev[0],dy=next[1]-prev[1];
-    const length=Math.hypot(dx,dy)||1;
-    const sign=(-dy*normal[0]+dx*normal[1])>=0?1:-1;
-    const n=[-dy/length*sign,dx/length*sign];
-    const t=d/run;
-    const half=lerp(halfDeck,halfRoad,t);
-    const elevation=bridge.rise*(1-t*t*(3-2*t));
-    return {point,n,half,elevation,run:d};
-  });
-  frames[0].n=normal;
-  function at(distance,side) {
-    const d=Math.max(0,Math.min(run,distance));
-    let i=1;
-    while(i<frames.length-1 && frames[i].run<d)i++;
-    const a=frames[i-1],b=frames[i];
-    const t=(d-a.run)/Math.max(1e-8,b.run-a.run);
-    const p=[lerp(a.point[0],b.point[0],t),lerp(a.point[1],b.point[1],t)];
-    const nx=lerp(a.n[0],b.n[0],t),ny=lerp(a.n[1],b.n[1],t);
-    const half=lerp(a.half,b.half,t);
-    return [p[0]+nx*half*side,p[1]+ny*half*side-lerp(a.elevation,b.elevation,t)];
-  }
-  ctx.save();ctx.lineJoin='round';ctx.lineCap='butt';
-  ctx.beginPath();
-  for(const frame of frames){const p=at(frame.run,-1);if(frame===frames[0])ctx.moveTo(...p);else ctx.lineTo(...p);}
-  for(const frame of [...frames].reverse())ctx.lineTo(...at(frame.run,1));
-  ctx.closePath();ctx.fillStyle=stone?'#929486':'#a28459';ctx.fill();
-  // Decking follows the full curved ramp, including its tapered landward end.
-  if(tier>0){
-    const step=stone?1.65:1.48;
-    for(let d=step;d<run;d+=step){
-      ctx.beginPath();ctx.moveTo(...at(d,-.96));ctx.lineTo(...at(d,.96));
-      ctx.lineWidth=stone?.24:.44;
-      ctx.strokeStyle=stone?'#555b53':'#634d36';ctx.stroke();
-      if(stone){
-        ctx.beginPath();ctx.moveTo(...at(d-step*.5,0));ctx.lineTo(...at(d+step*.5,0));
-        ctx.lineWidth=.2;ctx.strokeStyle='#c4c0ad';ctx.stroke();
-      }else if(tier===2){
-        ctx.beginPath();ctx.moveTo(...at(d+.4,-.84));ctx.lineTo(...at(d+.4,.84));
-        ctx.lineWidth=.28;ctx.strokeStyle='#c6a77a';ctx.stroke();
-      }
-    }
-  }
-  for(const side of [-1,1]){
-    ctx.beginPath();for(const frame of frames){const p=at(frame.run,side);if(frame===frames[0])ctx.moveTo(...p);else ctx.lineTo(...p);}
-    ctx.lineWidth=.48;ctx.strokeStyle=stone?'#66685c':'#654931';ctx.stroke();
-  }
-  ctx.restore();
-}
-
 export function makeCellRoadPainter(roads, waterways, landAt) {
   const base=makeRoadPainter(roads,waterways,landAt);
   setPastureRoadProbe((u,v)=>base.occupies(roadPlacementCell(u,v,PLACEMENT_CELL_SIZE)));
-  const ground=new Set(), bridges=new Set(), buckets=new Map();
+  const ground=new Set(), buckets=new Map();
   let dirty=true;
   function change(prepared,add){
     for(const segment of prepared.segments){if(add)ground.add(segment);else ground.delete(segment);}
-    for(const bridge of prepared.bridges??[]){if(add)bridges.add(bridge);else bridges.delete(bridge);}
     dirty=true;
   }
   for(const {prepared} of base.existing)change(prepared,true);
@@ -149,13 +82,6 @@ export function makeCellRoadPainter(roads, waterways, landAt) {
     paint(ctx,bounds,crossings,tier){
       if(!crossings){paintCorridors(ctx,nearby(bounds),tier);return;}
       base.paint(ctx,bounds,true,tier);
-      const [left,top,right,bottom]=bounds;
-      for(const bridge of bridges){
-        const points=[bridge.start,bridge.end,...bridge.ramps.flatMap(r=>r.samples.map(s=>s.point))];
-        if(!points.length || Math.max(...points.map(p=>p[0]))<left-28 || Math.min(...points.map(p=>p[0]))>right+28 ||
-          Math.max(...points.map(p=>p[1]))<top-28 || Math.min(...points.map(p=>p[1]))>bottom+28)continue;
-        for(const ramp of bridge.ramps)paintDeckRamp(ctx,ramp,bridge,tier);
-      }
     },
     add(prepared){base.add(prepared);change(prepared,true);pastureRoadsChanged();},
     remove(section){base.remove(section);change(section,false);pastureRoadsChanged();},

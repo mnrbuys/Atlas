@@ -19,7 +19,7 @@ import { createFieldInspector } from "./ui/FieldInspector.js";
 import { Calendar } from "./systems/Calendar.js";
 import { Weather, makeWeatherEffects } from "./systems/Weather.js";
 import { seasonalLayers } from "./render/seasonal.js";
-import { loadSubregions, SUBREGION_LABEL_ZOOM } from "./world/subregions.js";
+import { loadSubregions } from "./world/subregions.js";
 import { loadHabitat } from "./world/habitat.js";
 import { loadElevation } from "./world/elevation.js";
 import { unproject } from "./world/grid.js";
@@ -63,12 +63,12 @@ async function start() {
   const calendarHUD = createCalendarHUD(document.getElementById("calendar-hud"), calendar);
   const subregionToggle = document.getElementById("subregions-toggle");
   subregionToggle.disabled = true;
-  const subregionLabel = subregionToggle.closest("label");
-  subregionLabel.title = "Loading historic districts…";
+  const subregionStatus = document.getElementById("subregions-status");
+  subregionStatus.textContent = " (loading…)";
   subregionToggle.addEventListener("change", () => { needsRender = true; });
   const hud = createHud(camera, renderer.roads, renderer.riverNames);
   const canVisitSubregions = () => !subregionToggle.disabled && subregionToggle.checked
-    && camera.zoom >= SUBREGION_LABEL_ZOOM && camera.zoom < TERRAIN_FADE_END
+    && camera.zoom < TERRAIN_FADE_END
     && !map.classList.contains("demolishing-road");
   let pointer = null;
   let pointerChanged = false;
@@ -268,7 +268,7 @@ async function start() {
     } catch (error) {
       console.warn("Historic districts could not be prepared.", error);
     }
-    subregionLabel.title = subregionToggle.disabled ? "Historic districts are unavailable." : "";
+    subregionStatus.textContent = subregionToggle.disabled ? " (unavailable)" : "";
   }, 0));
 }
 

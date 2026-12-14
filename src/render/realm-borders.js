@@ -72,11 +72,11 @@ export function makeRealmBorders(map, borders) {
         }
       }
     }
-    if (showSubregions && camera.zoom > .009) {
+    if (showSubregions && subregionPaths.length) {
       trace(subregionPaths);
-      ink.lineWidth = thickness * .54;
+      ink.lineWidth = Math.max(.72, thickness * .54);
       ink.strokeStyle = "#594a39";
-      ink.globalAlpha = clamp((camera.zoom - .009) / .016, 0, .9);
+      ink.globalAlpha = clamp(.55 + camera.zoom * 18, .55, .9);
       ink.stroke();
       ink.globalAlpha = 1;
     }

@@ -1,6 +1,7 @@
 import { hash } from '../math.js';
 import { project } from '../world/grid.js';
 import { buildingBounds, structureSurface } from './building-art.js';
+import { roughWall } from './rough-timber.js';
 
 const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
 const lift=([x,y],z)=>[x,y-z];
@@ -132,6 +133,7 @@ export function makeChurchSurface(building,frozen,lod=0,seed=0){
         const light=face===2?1.08:.79,p=(t,z)=>lift(mix(g[i],g[j],t),z);
         const panel=(l,r,b,t,color)=>polygon(c,[p(l,b),p(r,b),p(r,t),p(l,t)],color);
         const gable=!tower&&(i===0||i===2);
+        const ivySeed=seed+({tower:101,nave:211,chancel:307}[kind])+i*17;
         panel(0,1,0,h,shade(stone?'#a39782':'#9b7955',light));
         if(gable)polygon(c,[e[i],e[j],ridge[i===0?0:1]],shade(stone?'#a39782':'#9b7955',light));
         panel(0,1,0,.65,shade(stone?'#817663':'#71634f',light));
@@ -149,7 +151,7 @@ export function makeChurchSurface(building,frozen,lod=0,seed=0){
           }
           for(const t of [.045,.955])line(c,p(t,.64),p(t,h),shade('#c3b59b',light),.48);
         }else{
-          for(let z=1.1;z<h;z+=lod===2?1.35:.72){line(c,p(0,z),p(1,z),'#503923a0',.22);if(lod===0)line(c,p(.04,z+.19),p(.96,z+.19),'#c5a07966',.15);}
+          roughWall(c,p,{base:.65,h,rise:gable?rise:0,lod,seed:ivySeed,lit:face===2});
           for(const t of [.045,.955])line(c,p(t,.65),p(t,h+(gable?rise*.09:0)),shade('#5e442f',light),.54);
           if(gable)line(c,p(.5,h),p(.5,h+rise),shade('#634731',light),.40);
         }
@@ -161,7 +163,6 @@ export function makeChurchSurface(building,frozen,lod=0,seed=0){
         }else if(i===1||i===3){
           for(const t of kind==='nave'?[.29,.71]:[.5])openings.push([t,kind==='nave'?.09:.14,2.4,3.2,'window']);
         }else if(kind==='chancel'&&i===2)openings.push([.5,.15,2.15,3.45,'window']);
-        const ivySeed=seed+({tower:101,nave:211,chancel:307}[kind])+i*17;
         if(hash(ivySeed,0,90)<.57)wallIvy(c,p,h,openings,ivySeed,frozen,light,lod);
         for(const [t,w,z,height,style] of openings)opening(c,p,t,w,z,height,style,stone,light,lod);
         if(tower&&i===0)line(c,p(.24,.07),p(.76,.07),'#a7977c',.35);

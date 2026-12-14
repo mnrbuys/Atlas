@@ -62,14 +62,16 @@ function pyramid(c,e,peak,frozen,lod,seed,kind){
   const order=[0,1,2,3].sort((a,b)=>mix(e[a],e[(a+1)&3],.5)[1]-mix(e[b],e[(b+1)&3],.5)[1]);
   for(const i of order){const a=e[i],b=e[(i+1)&3];roofFace(c,[a,b,peak,peak],mix(a,b,.5)[0]<peak[0],frozen,lod,seed+i,kind);}
 }
-function walls(c,{g,e,h,turn,gables=[],ridgeFor,rise=0,plinth=0,upper='plaster',lod,seed,openings}){
+function walls(c,{g,e,h,turn,gables=[],ridgeFor,rise=0,plinth=0,upper='plaster',paintUpper,lod,seed,openings}){
   for(let i=0;i<4;i++){
     if(!visible(i,turn))continue;
     const j=(i+1)&3,lit=((i+turn)&3)===2,k=lit?1.08:.8,p=(s,z)=>up(mix(g[i],g[j],s),z);
     const gable=gables.includes(i),top=s=>h+(gable?2*rise*Math.min(s,1-s):0);
     const wallColor=upper==='rubble'?'#786e5c':upper==='stone'?'#a89d88':'#cbb995';
     poly(c,[g[i],g[j],e[j],...(gable?[ridgeFor(i)]:[]),e[i]],shade(wallColor,k));
-    if(upper==='rubble'){
+    if(paintUpper){
+      paintUpper(c,p,{base:plinth,h,rise:gable?rise:0,lod,seed:seed+i,lit});
+    }else if(upper==='rubble'){
       paintFieldstone(c,p,h,gable?rise:0,seed+i,k,lod);
     }else if(upper==='stone'){
       masonry(c,p,0,h,lod,seed+i,k);
