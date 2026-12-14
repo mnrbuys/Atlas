@@ -31,7 +31,7 @@ const catalog = [
   ["granary","Granary","food",4,4,"barn","Storage"],
   ["water-mill","Water Mill","food",4,4,"mill","Mid Production","water",{"Wheat Grain":2},{Flour:2}],
   ["windmill","Windmill","food",4,4,"mill","Mid Production",null,{"Wheat Grain":2},{Flour:2}],
-  ["bakery","Bakery","food",5,5,"workshop","Food Production",null,{Flour:2,Firewood:1},{Bread:3}],
+  ["bakery","Bakery","food",4,4,"workshop","Food Production",null,{Flour:2,Firewood:1},{Bread:3}],
   ["malthouse","Malthouse","food",4,6,"workshop","Mid Production",null,{Barley:2},{Malt:2}],
   ["brew-house","Brew House","food",5,6,"workshop","Food Production",null,{Malt:2},{Ale:2}],
   ["barn","Barn","livestock",4,6,"barn","Storage"],
