@@ -59,7 +59,7 @@ function leaded(c,p,s,w,z,h,lit,lod){
 }
 // An old clay-tile roof face: uneven courses with a sag, varied tile colour,
 // slipped and missing tiles, lichen and moss near the eaves.
-function tileFace(k,[a,b,d,f],lit,seed){
+export function tileFace(k,[a,b,d,f],lit,seed){
   const c=k.c,ext=(p,q,t)=>[p[0]+(p[0]-q[0])*t,p[1]+(p[1]-q[1])*t];
   // Eaves and verge overhang.
   const a1=ext(a,f,.07),b1=ext(b,d,.07);
@@ -98,7 +98,7 @@ function tileFace(k,[a,b,d,f],lit,seed){
   line(c,at(0,0),at(1,0),'#3a2a22',.35);
   return at;
 }
-function ridgeTiles(k,at0,at1){
+export function ridgeTiles(k,at0,at1){
   const c=k.c,n=12,col=k.frozen?'#e8eded':'#6e3b2a';
   const pts=[];for(let i=0;i<=n;i++){const p0=at0(i/n,1),p1=at1(i/n,1);pts.push(mix(p0,p1,.5));}
   for(let i=0;i<n;i++)line(c,up(pts[i],.15),up(pts[i+1],.15),col,.75);

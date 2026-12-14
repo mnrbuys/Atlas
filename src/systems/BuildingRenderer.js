@@ -21,6 +21,7 @@ import { makeBloomerySurface, makePottersSurface } from "../render/kiln-works-ar
 import { makeBlacksmithSurface } from "../render/smithy-art.js";
 import { makeTavernSurface } from "../render/tavern-art.js";
 import { makeMarketHallSurface } from "../render/market-hall-art.js";
+import { makeHuntersLodgeSurface } from "../render/hunters-lodge-art.js";
 import { addBuildingGreenery } from "../render/building-greenery.js";
 import { isPasture, makePastureSurface, pastureGates, pastureRoadRevision } from "../render/pasture-art.js";
 import { addEntrancePath } from "../render/entrance-path.js";
@@ -35,7 +36,7 @@ const painters={farmhouse:makeFarmhouseSurface,'small-farmhouse':makeSmallFarmho
   ...Object.fromEntries(TRADE_TYPES.map(type=>[type,makeTradeSurface])),'salt-house':makeSaltHouseSurface,
   storehouse:makeStorehouseSurface,'small-storehouse':makeSmallStorehouseSurface,mason:makeMasonSurface,
   bloomery:makeBloomerySurface,'potters-workshop':makePottersSurface,blacksmith:makeBlacksmithSurface,tavern:makeTavernSurface,
-  'trade-house':makeMarketHallSurface};
+  'trade-house':makeMarketHallSurface,'hunters-lodge':makeHuntersLodgeSurface};
 const previewSensitive=type=>type==='water-mill'||type==='windmill';
 // Open sites with no door of their own.
 const NO_PATH=new Set(['fish-pond','cow-pasture','sheep-pasture','horse-pasture']);
