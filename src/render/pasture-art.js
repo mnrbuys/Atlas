@@ -56,24 +56,65 @@ function gate(c,a,b,lod) {
   stroke(c,up(a,.85),up(b,2.7),'#6b4d33',.53);
   if(lod===0)oval(c,up(mix(a,b,.86),2.65),.28,.22,'#39362e');
 }
-function hedge(c,a,b,frozen,lod,seed) {
-  const length=Math.hypot(b[0]-a[0],b[1]-a[1]);
-  if(length<.01)return;
-  c.lineCap='butt';
+// Far views: a dark band with a row of rounded clumps.
+function simpleHedge(c,a,b,frozen,lod,seed,length) {
   stroke(c,up(a,1.05),up(b,1.05),frozen?'#56604d':'#3e5132',2.55);
-  const n=Math.max(1,Math.ceil(length/(lod===0?.85:2.4)));
+  const n=Math.max(1,Math.ceil(length/2.4));
   const clumps=Array.from({length:n},(_,i)=>({i,p:mix(a,b,(i+.5)/n)})).sort((a,b)=>a.p[1]-b.p[1]);
   for(const {i,p} of clumps) {
     const r=hash(seed,i,431),s=hash(seed,i,432);
     oval(c,up(p,1.25+r*.9),.67+r*.45,.73+s*.47,frozen?'#788171':r>.48?'#64764a':'#536840');
-    if(lod!==0)continue;
-    stroke(c,up(p,.2),[p[0]+(s-.5)*.8,p[1]-1.4],'#494331',.19);
-    for(let j=0;j<7;j++) {
-      const x=hash(seed,i*7+j,433),y=hash(seed,i*7+j,434);
-      const q=[p[0]+(x-.5)*1.25,p[1]-.85-r*.7-y*1.35];
-      oval(c,q,.19+x*.24,.13+y*.19,frozen?(y>.55?'#b0b8aa':'#899481'):(y>.65?'#95a366':y>.28?'#75884f':'#465d37'));
+  }
+}
+// Close view: a laid hedge on a low earth bank. Each clump is built from a
+// shaded underside, a sunlit upper lobe and a highlight, then speckled with
+// leaves that lighten towards the top; stems show at the base, twigs poke
+// out of the crown, and the odd clump carries hawthorn blossom or haws. In
+// winter the leaves go grey-green and snow sits on the crowns.
+const LEAF=['#2f4327','#3d5530','#4d673a','#5f7a45','#73904f','#8da45e'];
+const LEAF_FROST=['#4c5746','#5a6655','#687463','#778272','#879180','#98a191'];
+function detailedHedge(c,a,b,frozen,seed,length) {
+  const leaf=frozen?LEAF_FROST:LEAF;
+  // Ground shadow and the earth bank the hedge is planted on.
+  stroke(c,[a[0]+.55,a[1]+.32],[b[0]+.55,b[1]+.32],'#1c271c3a',2.4);
+  stroke(c,up(a,.18),up(b,.18),frozen?'#8d8f86':'#5b4b34',1.05);
+  stroke(c,up(a,.42),up(b,.42),frozen?'#a9ada4':'#6e5b3f',.5);
+  // Dense dark core so no gaps show between clumps.
+  stroke(c,up(a,1.2),up(b,1.2),frozen?'#4d5749':'#2e4026',2.35);
+  const n=Math.max(2,Math.ceil(length/.55));
+  const clumps=Array.from({length:n},(_,i)=>({i,p:mix(a,b,(i+.5)/n)})).sort((x,y)=>x.p[1]-y.p[1]);
+  for(const {i,p} of clumps) {
+    const r=hash(seed,i,431),s=hash(seed,i,432),h=1.05+r*.85;
+    // Stems between the bank and the foliage.
+    for(const dx of [-.28,.22])stroke(c,up([p[0]+dx,p[1]],.35),up([p[0]+dx*.6+(s-.5)*.3,p[1]],h-.2),'#3e3424',.14);
+    // Shaded underside, sunlit upper lobe, highlight.
+    oval(c,up(p,h),.72+r*.32,.72+s*.32,leaf[1]);
+    oval(c,[p[0]-.16,p[1]-h-.2],.58+r*.26,.58+s*.24,leaf[2]);
+    oval(c,[p[0]-.3,p[1]-h-.42],.32+r*.14,.28+s*.12,leaf[3]);
+    // Leaf speckle, lighter towards the crown.
+    for(let j=0;j<14;j++) {
+      const x=hash(seed,i*14+j,433),y=hash(seed,i*14+j,434);
+      const q=[p[0]+(x-.5)*1.5,p[1]-h+.55-y*1.45];
+      const tone=Math.min(5,Math.floor(y*4.2+hash(seed,i*14+j,435)*1.6));
+      oval(c,q,.1+x*.11,.08+y*.08,leaf[tone]);
+    }
+    // Twigs breaking the crown line.
+    if(hash(seed,i,436)>.45){const t=up(p,h+.55);stroke(c,t,[t[0]+(s-.5)*.7,t[1]-.55-r*.3],'#4b4433',.08);}
+    if(frozen) {
+      oval(c,[p[0]-.12,p[1]-h-.62],.52+r*.2,.2,'#eef2f3');
+    } else if(hash(seed,i,437)>.82) {
+      // Hawthorn blossom or haws on the odd clump.
+      const col=hash(seed,i,438)>.5?'#efe9d8':'#8f2b22';
+      for(let j=0;j<4;j++)oval(c,[p[0]+(hash(seed,i*4+j,439)-.5)*1.1,p[1]-h-.1-hash(seed,i*4+j,440)*.7],.09,.08,col);
     }
   }
+}
+function hedge(c,a,b,frozen,lod,seed) {
+  const length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+  if(length<.01)return;
+  c.lineCap='butt';
+  if(lod===0)detailedHedge(c,a,b,frozen,seed,length);
+  else simpleHedge(c,a,b,frozen,lod,seed,length);
 }
 // `building` is in local coordinates (bounding box starting at 0,0); a shaped
 // pasture also carries its local `poly`.

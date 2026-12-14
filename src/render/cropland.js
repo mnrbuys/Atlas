@@ -1,9 +1,8 @@
-import { castShadow, shrubSpecies } from "./vegetation.js";
 import { paintRemnantField } from "./land-use.js";
 import { roadPlacementCell } from "./roads.js";
 import { clamp, hash, mix, perlin } from "../math.js";
 import { fieldCorners } from "../systems/FieldManager.js";
-import { edgeDistance, fieldContains, fieldPoly, polyEdges } from "../systems/field-shape.js";
+import { edgeDistance, fieldContains, fieldPoly } from "../systems/field-shape.js";
 import { PLACEMENT_CELL_SIZE, TILE_HEIGHT, project, unproject } from "../world/grid.js";
 import { path, polygon } from "./chunk-surface.js";
 const CROP_COLORS = {
@@ -16,37 +15,6 @@ function line(context, a, b, width, color) {
   context.lineWidth=width;
   context.strokeStyle=color;
   context.stroke();
-}
-
-// Low, intermittent scrub leaves the shape of the plot visible.
-function paintHedgerowShadows(context, field, terrain, waterways, season) {
-  const plants = [];
-  const shortSide = Math.min(field.u1-field.u0,field.v1-field.v0);
-  const scale = clamp(shortSide+.15,.4,1);
-  for (const [edge,{a:ua,b:ub,out}] of polyEdges(fieldPoly(field)).entries()) {
-    const a=project(...ua), b=project(...ub);
-    const [dx,dy]=project(-out[0],-out[1]);
-    const count=Math.max(1,Math.round(Math.hypot(b[0]-a[0],b[1]-a[1])/12));
-    const seed=field.id*13+edge;
-    for (let i=0;i<count;i++) {
-      const variety=hash(i,seed,421);
-      if (variety<.22 && count>1) continue;
-      const t=(i+.24+hash(i,seed,422)*.52)/count;
-      const inset=Math.min(shortSide*.26,.07+hash(i,seed,423)*.06);
-      const x=mix(a[0],b[0],t)+dx*inset, y=mix(a[1],b[1],t)+dy*inset;
-      const cell=unproject(x,y).map(Math.floor);
-      const index=terrain.index(...cell);
-      const biome=terrain.biomeAt(...cell);
-      const banks=waterways.distance(x,y);
-      const species=shrubSpecies(biome,banks,variety);
-      const size=scale*(2.7+variety*2);
-      const variant=Math.floor(clamp(.28+hash(i,seed,425)*.48+terrain.hillshade[index],0,.99)*17);
-      plants.push({x,y,species,size,variant,shrub:true,season});
-    }
-  }
-  plants.sort((a,b)=>a.y-b.y || a.x-b.x);
-  for (const plant of plants) castShadow(context,plant,true);
-  return plants;
 }
 
 // Soft, ragged soil margin measured from the nearest side of the plot.
@@ -225,8 +193,9 @@ export function makeFieldSurface(field, frozen, soil, terrain, waterways, season
   const crops = cropRows(context,field,frozen,growth,wind);
   context.restore();
   featherSoil(context,field,left,top,width,height);
-  const plants = paintHedgerowShadows(context,field,terrain,waterways,season);
-  return {canvas,left,top,width,height,plants,crops};
+  // The hedge around the field is drawn by the field renderer; no separate
+  // shrubs (or their shadows) are placed along the edges.
+  return {canvas,left,top,width,height,plants:[],crops};
 }
 
 function footprint(points) {
