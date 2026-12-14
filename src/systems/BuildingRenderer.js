@@ -4,7 +4,7 @@ import { buildingModelSize, buildingOrigin, entranceSegment } from "./BuildingMa
 import { makeBuildingSurface, makeScenerySurface, sceneryBounds } from "../render/building-art.js";
 import { isChurch, paintPlacedBuilding, placedArtBounds } from "../render/building-scale.js";
 import { makeHovelSurface, hovelAppearance } from "../render/hovel-art.js";
-import { makeChurchSurface } from "../render/church-art.js";
+import { makeChurchSurface } from "../render/parish-church-art.js";
 import { makeFarmhouseSurface } from "../render/farmhouse-art.js";
 import { makeSmallFarmhouseSurface } from "../render/small-farmhouse-art.js";
 import { makeGranarySurface } from "../render/granary-art.js";
