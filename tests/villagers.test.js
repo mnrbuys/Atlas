@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { BuildingManager, BUILDINGS, buildingCells, buildingFootprint, entranceSegment, productionStatus } from "../src/systems/BuildingManager.js";
 import { Villagers, generations, isChild, occupation, skill } from "../src/systems/Villagers.js";
-import { project } from "../src/world/grid.js";
+import { project, unproject } from "../src/world/grid.js";
 import { hasInterior, makeFootpaths, route } from "../src/systems/Footpaths.js";
 
 function settlement() {
@@ -210,4 +210,32 @@ test("brew house uses 4 by 5 cells and rotates with its entrance",()=>{
     assert.deepEqual([rect.u1*8,rect.v1*8],rotation%2 ? [5,4] : [4,5]);
     assert.equal(entranceSegment({...rect,type:"brew-house",rotation}).edge,(rotation+2)%4);
   }
+});
+
+test("construction preserves progress and only replaces the blocked part of a walk",()=>{
+  const {land} = settlement();
+  const house = land.create("hovel-2x3",1,2);
+  const church = land.create("timber-church",6,2);
+  const roads = new EventTarget();
+  const paths = makeFootpaths(land,roads,{distance:()=>9},{distance:()=>10},
+    ()=>true,{contains:()=>false});
+  const original = paths(house,church);
+  const distance = 3.6;
+  const revision = paths.revision;
+  assert.ok(land.create("bakery",8,2));
+  assert.ok(paths.revision>revision);
+  assert.equal(paths.repair(original,distance,house,church),original);
+  const [u,v] = unproject(...original[Math.floor(original.length/2)]);
+  const block = land.create("small-granary",Math.floor(u*8)/8,Math.floor(v*8)/8);
+  assert.ok(block);
+  const detour = paths.repair(original,distance,house,church);
+  assert.notDeepEqual(detour,original);
+  assert.deepEqual(detour.slice(0,5),original.slice(0,5));
+  assert.deepEqual(detour.at(-1),original.at(-1));
+  for (const point of detour.slice(1,-1)) assert.notEqual(land.buildingAt(...unproject(...point)),block);
+  assert.equal(paths.repair(original,original.length-.5,house,church),original);
+  land.demolish(block);
+  assert.equal(paths.repair(detour,distance,house,church),detour);
+  roads.dispatchEvent(new Event("roadplaced"));
+  assert.equal(paths.repair(detour,distance,house,church),detour);
 });

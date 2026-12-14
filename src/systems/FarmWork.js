@@ -141,7 +141,7 @@ function claim(worker, fields, from, path) {
     if (!approach.length || (bin && !delivery.length)) continue;
     if (row) row.busy = true;
     const task = {
-      worker,field,row,bin,delivery,from,path:approach,travel:0,position:approach[0],
+      worker,field,row,bin,from,target,path:approach,travel:0,position:approach[0],revision:path.revision,
       cancel() {
         if (row) row.busy = false;
         field.tasks.delete(task);
@@ -171,13 +171,28 @@ export function workFields(worker, fields, crops, path, start, end) {
     const task = worker.farmTask ?? claim(worker,fields,worker.farmPosition ?? worker.work,path);
     if (!task) { worker.farmPosition = null; break; }
     const {field,row,bin} = task;
+    if (task.revision !== path.revision && task.travel < task.path.length-1) {
+      const detour = path.repair(task.path,task.travel,task.from,task.target);
+      task.revision = path.revision;
+      task.blocked = !detour;
+      if (detour) task.path = detour;
+    }
+    if (task.blocked) break;
     tick += travel(task,end-tick);
     if (task.travel < task.path.length-1-EPS) break;
     if (bin) {
       if (!task.action) {
+        // The way to the granary may have changed during the walk to the pile.
+        const delivery = path(field.pile,bin);
+        if (!delivery.length) {
+          worker.farmPosition = field.pile;
+          task.cancel();
+          break;
+        }
         task.action = "Carrying";
         task.from = field.pile;
-        task.path = task.delivery;
+        task.target = bin;
+        task.path = delivery;
         task.travel = 0;
         continue;
       }

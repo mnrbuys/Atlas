@@ -1,5 +1,5 @@
 import { entranceSegment } from "./BuildingManager.js";
-import { PLACEMENT_CELLS_PER_TILE as GRID, project } from "../world/grid.js";
+import { PLACEMENT_CELLS_PER_TILE as GRID, project, unproject } from "../world/grid.js";
 
 const outdoor = new Set(["market-stall","cow-pasture","horse-pasture","sheep-pasture","fish-pond","surface-mine"]);
 export const hasInterior = site => !!site?.type && !outdoor.has(site.type);
@@ -47,7 +47,10 @@ export function route(start, end, cost) {
 export function makeFootpaths(buildings, roadManager, roads, water, landAt, scenery) {
   const costs = new Map(), routes = new Map(), doors = new Map();
   const fieldRoutes = new Map();
-  function clear() { costs.clear(); routes.clear(); doors.clear(); fieldRoutes.clear(); }
+  function clear() {
+    costs.clear(); routes.clear(); doors.clear(); fieldRoutes.clear();
+    findPath.revision++;
+  }
   buildings.addEventListener("footprintchange", clear);
   roadManager.addEventListener("roadplaced", clear);
   roadManager.addEventListener("roaddemolished", clear);
@@ -83,7 +86,7 @@ export function makeFootpaths(buildings, roadManager, roads, water, landAt, scen
   // Field endpoints are world grid positions, not building IDs. Reuse the
   // same costs and door locations without retaining every individual row.
   const endpoint = site => Array.isArray(site) ? site.map(x=>Math.floor(x*GRID)) : door(site);
-  return (from,to) => {
+  function findPath(from,to) {
     if (Array.isArray(from) || Array.isArray(to)) {
       const a = endpoint(from), b = endpoint(to);
       if (!a || !b) return [];
@@ -103,5 +106,35 @@ export function makeFootpaths(buildings, roadManager, roads, water, landAt, scen
       routes.set(to.id + "/" + from.id,[...path].reverse());
     }
     return routes.get(key);
+  }
+
+  // Active trips outlive the route cache. Keep the current fractional step
+  // and every unobstructed trip, including the time spent inside a building.
+  findPath.revision = 0;
+  findPath.repair = (path,distance,from,to) => {
+    const last = path.length-1-Number(hasInterior(to));
+    const start = Math.max(Math.ceil(distance),Number(hasInterior(from)));
+    if (start > last) return path;
+    const cell = i => endpoint(unproject(...path[i]));
+    const origin = cell(start);
+    let [x,y] = origin;
+    for (let i=start;i<=last;i++) {
+      const [a,b] = cell(i);
+      if (!cost(a,b) || (x!==a && y!==b && (!cost(x,b) || !cost(a,y)))) {
+        const end = endpoint(to);
+        if (!end) return null;
+        // Construction can cover the walker. Let them walk out of that
+        // footprint without opening it to other pedestrians.
+        const cover = buildings.buildingAt(...unproject(...path[start]));
+        const weight = cover ? (u,v)=>buildings.buildingAt((u+.5)/GRID,(v+.5)/GRID)===cover ? 3 : cost(u,v) : cost;
+        const detour = route(origin,end,weight);
+        if (!detour.length) return null;
+        if (hasInterior(to)) detour.push(path.at(-1));
+        return path.slice(0,start).concat(detour);
+      }
+      x=a; y=b;
+    }
+    return path;
   };
+  return findPath;
 }

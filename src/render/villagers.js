@@ -40,7 +40,7 @@ function crossApron(sprite,site,fraction) {
 
 export function createVillagerRenderer(pixi, layer, findPath) {
   const figures = new Map(), textures = new Map();
-  let lastTick = null;
+  let lastTick = null, revision = findPath.revision;
   function texture(p, frame, lod, action) {
     const female = p.gender === "Female", colour = p.key % 6;
     const key = [female,colour,frame,lod,action].join("/");
@@ -50,7 +50,9 @@ export function createVillagerRenderer(pixi, layer, findPath) {
 
   function nextLeg(state,p,village) {
     const stops = itinerary(p,village);
-    if (!village.sites.includes(state.at)) state.at = stops[0];
+    // A demolished destination leaves the pedestrian at its former entrance.
+    if (state.at && !Array.isArray(state.at) && !village.sites.includes(state.at))
+      state.at = unproject(...entranceSegment(state.at).mid);
     state.path = [];
     if (!state.at) return;
     for (let i = 0; i < stops.length; i++) {
@@ -82,6 +84,7 @@ export function createVillagerRenderer(pixi, layer, findPath) {
       state.left = task.left;
       state.onFarm = true;
       state.path = null;
+      state.blocked = false;
       state.stride = tick*5+p.id;
     } else walk(state,p,village,days);
     if (!sprite.visible) return;
@@ -122,7 +125,12 @@ export function createVillagerRenderer(pixi, layer, findPath) {
       state.distance = hash(p.key,6)*Math.max(0,state.path.length-1);
     }
     const {sprite} = state;
-    const travel = days*(4+hash(p.key,7)*1.5);
+    if (revision !== findPath.revision && state.path.length) {
+      const path = findPath.repair(state.path,state.distance,state.at,state.to);
+      state.blocked = !path;
+      if (path) state.path = path;
+    }
+    const travel = state.blocked ? 0 : days*(4+hash(p.key,7)*1.5);
     state.distance += travel;
     state.stride += travel;
     // The final step of each visit is spent inside, or beside an open stall.
@@ -153,7 +161,7 @@ export function createVillagerRenderer(pixi, layer, findPath) {
       clear();
       return true;
     }
-    if (!moved && tick === lastTick) return false;
+    if (!moved && tick === lastTick && revision === findPath.revision) return false;
     const days = lastTick === null ? 0 : Math.min(1,tick-lastTick);
     lastTick = tick;
     const [u,v] = unproject(camera.x,camera.y);
@@ -165,6 +173,7 @@ export function createVillagerRenderer(pixi, layer, findPath) {
         move(p,village,days,camera.zoom,camera.reducedMotion,tick);
       }
     }
+    revision = findPath.revision;
     let changed = !!visible.size;
     for (const [p,{sprite}] of figures) if (!visible.has(p)) {
       sprite.destroy();

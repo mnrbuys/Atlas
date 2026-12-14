@@ -5,7 +5,8 @@ import { FieldManager } from "../src/systems/FieldManager.js";
 import { Villagers } from "../src/systems/Villagers.js";
 import { farmRows } from "../src/systems/FarmWork.js";
 import { fieldCells } from "../src/systems/field-shape.js";
-import { project } from "../src/world/grid.js";
+import { project, unproject } from "../src/world/grid.js";
+import { makeFootpaths } from "../src/systems/Footpaths.js";
 import { harvestCount } from "../src/render/harvest-art.js";
 
 function setup() {
@@ -298,4 +299,30 @@ test("harvest stacks simplify at each zoom level and disappear when collected",(
   assert.deepEqual(counts(6),[3,2,1]);
   assert.deepEqual(counts(1),[1,1,1]);
   assert.deepEqual(counts(0),[0,0,0]);
+});
+
+test("a farmer carrying grain detours around new construction without restarting the delivery",()=>{
+  const {sim,land,fields,field,worker} = setup();
+  fields.changeCrop(field,"barley");
+  sim.advance(245);
+  const harvest = field.produce;
+  fields.path = makeFootpaths(land,new EventTarget(),{distance:()=>9},{distance:()=>10},
+    ()=>true,{contains:()=>false});
+  const bin = land.create("granary",12,1);
+  sim.advance(247);
+  const task = worker.farmTask;
+  assert.equal(task.action,"Carrying");
+  const {position,path,travel} = task;
+  const [u,v] = unproject(...path[Math.floor(path.length/2)]);
+  const obstruction = land.create("bakery",Math.floor(u*8)/8,Math.floor(v*8)/8);
+  assert.ok(obstruction);
+  sim.advance(247.001);
+  assert.equal(worker.farmTask,task);
+  assert.ok(task.travel > travel && task.travel < travel+.01);
+  assert.ok(Math.hypot(task.position[0]-position[0],task.position[1]-position[1]) < .1);
+  assert.notDeepEqual(task.path,path);
+  for (const point of task.path) assert.notEqual(land.buildingAt(...unproject(...point)),obstruction);
+  sim.advance(280);
+  assert.equal(bin.inventory.output.Barley,harvest);
+  assert.equal(field.produce,0);
 });
