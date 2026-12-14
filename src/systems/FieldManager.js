@@ -1,7 +1,7 @@
 import { clamp } from "../math.js";
 import { WOODLAND_BIOMES, MAP_HEIGHT, MAP_WIDTH } from "../config.js";
 import { DAYS_PER_MONTH, MONTHS_PER_YEAR } from "./Calendar.js";
-import { nearestFarmhouse } from "./BuildingManager.js";
+import { buildings, nearestFarmhouse } from "./BuildingManager.js";
 import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE, project, unproject } from "../world/grid.js";
 import { constrain, fieldArea, fieldCells, fieldContains, fieldOverlapsRect, fieldsOverlap,
   isSimple, joinPath, projectedPoly, shapeFromPoly, sideAllowed } from "./field-shape.js";
@@ -10,6 +10,7 @@ const YEAR_DAYS = DAYS_PER_MONTH * MONTHS_PER_YEAR;
 const MIN_CELLS = 4;
 const MAX_SIDE = 10;
 const FARMHOUSE_REQUIRED = "Build a Small Farmhouse or Farmhouse under Construct → Farming & Food before assigning a field.";
+const BARN_REQUIRED = "Build a Barn under Construct → Livestock before designating a pasture.";
 export const PASTURE_TYPES = Object.freeze({pasture:"Unassigned", "cow-pasture":"Cattle", "horse-pasture":"Horses", "sheep-pasture":"Sheep"});
 // Prototype balance: one animal per map tile (64 placement cells), minimum one.
 export function pastureCapacity(field) {
@@ -81,6 +82,8 @@ export class FieldManager extends EventTarget {
   validate(shape, pastureType = null) {
     const {u0, v0, u1, v1} = shape;
     if (!pastureType && !nearestFarmhouse(shape)) return FARMHOUSE_REQUIRED;
+    // Livestock need a barn for shelter and fodder before any pasture is laid out.
+    if (pastureType && !buildings.some(building => building.type === "barn")) return BARN_REQUIRED;
     if (u0 < 0 || v0 < 0 || u1 > MAP_WIDTH || v1 > MAP_HEIGHT) return "The plot must stay inside the map.";
     if (shape.poly) {
       const {poly} = shape;
@@ -300,10 +303,12 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
     map.classList.toggle("placing-field",active);
     map.classList.toggle("field-corner-set",false);
     status.textContent = message || (active ? IDLE : "");
+    // Say up front when a pasture cannot be laid out yet.
+    if (active && !message && pastureType && !buildings.some(building => building.type === "barn")) status.textContent = BARN_REQUIRED;
   }
   function fail(reason) {
     flashUntil = performance.now()+620;
-    status.textContent = reason === FARMHOUSE_REQUIRED ? reason : reason + " Adjust the corners and try again.";
+    status.textContent = reason === FARMHOUSE_REQUIRED || reason === BARN_REQUIRED ? reason : reason + " Adjust the corners and try again.";
     dirty = true;
   }
   function commit(shape) {

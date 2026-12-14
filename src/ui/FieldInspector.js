@@ -1,6 +1,6 @@
 import { CROPS, PASTURE_TYPES, fieldGrowthPercent, pastureCapacity } from "../systems/FieldManager.js";
 import { fieldArea, fieldCells } from "../systems/field-shape.js";
-import { project } from "../world/grid.js";
+import { project, unproject } from "../world/grid.js";
 
 const pastureName = field => field.pastureType === "pasture" ? "Pasture" : PASTURE_TYPES[field.pastureType] ? PASTURE_TYPES[field.pastureType] + " pasture" : null;
 
@@ -13,6 +13,18 @@ function signAnchor(field) {
   const best = cells.reduce((a,c)=>(c[0]-cu)**2+(c[1]-cv)**2 < (a[0]-cu)**2+(a[1]-cv)**2 ? c : a);
   const half = (field.u1-field.u0) > 0 ? .0625 : 0;
   return [best[0]+half,best[1]+half];
+}
+
+// Field and pasture signs are shown for every plot while farming is being
+// planned (the Pastures/Fields tool is open or placing, or the Construct
+// drawer is on Farming & Food or Livestock), and otherwise only for the plot
+// under the pointer in settlement view.
+function farmingOpen() {
+  if (document.querySelector(".placing-field")) return true;
+  if (document.getElementById("assign-field")?.open) return true;
+  const drawer = document.getElementById("build-drawer");
+  return Boolean(drawer && !drawer.hidden
+    && document.querySelector('#build-tab-food[aria-selected="true"], #build-tab-livestock[aria-selected="true"]'));
 }
 
 export function createFieldInspector(panel, manager, signs) {
@@ -35,6 +47,14 @@ export function createFieldInspector(panel, manager, signs) {
   const anchors = new WeakMap();
   let current;
   let previous = "";
+  // Pointer over the map (canvas or a sign); null over panels or off-window.
+  let pointer = null;
+  window.addEventListener("pointermove", event => {
+    const target = event.target;
+    pointer = target instanceof HTMLCanvasElement || target?.classList?.contains("field-sign") ? [event.clientX,event.clientY] : null;
+  }, {passive:true});
+  document.documentElement.addEventListener("pointerleave", () => { pointer = null; });
+  window.addEventListener("blur", () => { pointer = null; });
 
   function collapseDemolition() {
     confirmation.hidden = true;
@@ -124,13 +144,20 @@ export function createFieldInspector(panel, manager, signs) {
         marker.remove();
         markers.delete(field);
       }
+      const farming = farmingOpen();
+      let hovered = null;
+      if (!farming && pointer && document.body.dataset.view === "settlement") {
+        const [u,v] = unproject(...camera.worldAt(...pointer));
+        hovered = manager.fieldAt(u,v);
+      }
       for (const field of manager.fields) {
+        let marker=markers.get(field);
+        if (!farming && field !== hovered) { if(marker)marker.hidden=true; continue; }
         let anchor = anchors.get(field);
         if (!anchor) { anchor = field.poly ? signAnchor(field) : [(field.u0+field.u1)*.5,(field.v0+field.v1)*.5]; anchors.set(field,anchor); }
         const center=project(...anchor);
         const [x,y]=camera.screenAt(...center);
         const visible = lod !== 2 && x>28 && y>72 && x<camera.width-28 && y<camera.height-65;
-        let marker=markers.get(field);
         if(!visible){ if(marker)marker.hidden=true; continue; }
         if(!marker){
           marker=document.createElement("span");

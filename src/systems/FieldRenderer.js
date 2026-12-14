@@ -18,39 +18,56 @@ function blend(from, to, alpha) {
   return color;
 }
 
-function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, growth, wind, makeHedge, gates) {
-  let surface;
-  let x=0,y=0;
-  if (gates) {
-    const {u0,v0,u1,v1,pastureType:type,poly}=field;
-    const local={u0:0,v0:0,u1:u1-u0,v1:v1-v0,type,...(poly ? {poly:poly.map(([u,v])=>[u-u0,v-v0])} : {})};
-    surface=makePastureSurface(local,frost,lod,gates);
-    [x,y]=project(u0,v0);
+// Hedged boundary with gates, the same one the pastures use, positioned at
+// the plot's corner. `field` is in map coordinates.
+function hedgeSurface(field, frost, lod, gates) {
+  const {u0,v0,u1,v1,pastureType:type,poly}=field;
+  const local={u0:0,v0:0,u1:u1-u0,v1:v1-v0,type,...(poly ? {poly:poly.map(([u,v])=>[u-u0,v-v0])} : {})};
+  const surface=makePastureSurface(local,frost,lod,gates);
+  const [x,y]=project(u0,v0);
+  return {surface,x,y};
+}
+function spriteOf(pixi, surface, x=0, y=0) {
+  const sprite = new pixi.Sprite(pixi.Texture.from(surface.canvas,true));
+  sprite.position.set(surface.left+x,surface.top+y);
+  sprite.width = surface.width;
+  sprite.height = surface.height;
+  return sprite;
+}
+
+function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, growth, wind, makeHedge, gates, pasture) {
+  let sprite;
+  if (pasture) {
+    const {surface,x,y}=hedgeSurface(field,frost,lod,gates);
+    sprite = spriteOf(pixi,surface,x,y);
+    sprite.hedgerow = [];
   } else {
     let base = (lod === 0 ? CLOSE_SOIL : SOIL_COLORS)[field.stage] ?? SOIL_COLORS.Plowed;
     if (autumn && field.stage !== "Growing" && field.stage !== "Sown") base = blend(base,0xb19b72,.24);
     if (frost && lod === 0) base = blend(base,0xe5edf1,.18);
     const highlight = field.stage === "Ripe" && field.crop === "flax" ? 0x969ec1 : blend(base,0xd7ba7a,.64);
     const soil = [base,highlight,blend(base,0x2e271b,.50)].map(color => "#"+color.toString(16).padStart(6,"0"));
-    surface = makeFieldSurface(field,frost,soil,terrain,waterways,season,lod,growth,wind);
+    const surface = makeFieldSurface(field,frost,soil,terrain,waterways,season,lod,growth,wind);
+    sprite = spriteOf(pixi,surface);
+    sprite.hedgerow = (surface.plants??[]).map(plant => ({plant,sprite:makeHedge(plant)}));
+    sprite.crops = surface.crops;
+    // Crop fields get the pastures' hedge and gates around their edge.
+    const hedge=hedgeSurface(field,frost,lod,gates);
+    sprite.border = spriteOf(pixi,hedge.surface,hedge.x,hedge.y);
   }
-  const sprite = new pixi.Sprite(pixi.Texture.from(surface.canvas,true));
-  sprite.position.set(surface.left+x,surface.top+y);
-  sprite.width = surface.width;
-  sprite.height = surface.height;
-  sprite.hedgerow = (surface.plants??[]).map(plant => ({plant,sprite:makeHedge(plant)}));
-  sprite.crops = surface.crops;
   sprite.cropBounds = fieldCorners(field);
   return sprite;
 }
 
 function detach(view) {
   view.parent?.removeChild(view);
+  view.border?.parent?.removeChild(view.border);
   for (const {sprite} of view.hedgerow) sprite.parent?.removeChild(sprite);
 }
 function release(view) {
   detach(view);
   for (const {sprite} of view.hedgerow) sprite.destroy();
+  view.border?.destroy({texture:true,textureSource:true});
   view.destroy({texture:true,textureSource:true});
 }
 
@@ -114,10 +131,10 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
         const [,south] = project(field.u1,field.v1);
         if (east+19<left || west-14>right || south+7<top || north-25>bottom) continue;
         wanted.add(field.id);
-        const plan=isPasture(field.pastureType)?gatePlan(field):null;
-        const growth = !plan && lod === 0 ? Math.floor(fieldGrowthPercent(field,manager.tick)/10)/10 : 0;
-        const wind = !plan && lod === 0 && camera.zoom >= 3 && !camera.reducedMotion;
-        const key = (plan ? [field.pastureType,frost,plan.key] : [field.crop,field.stage,frost,autumn,lod === 0 ? season : null,growth,wind]).join("/");
+        const pasture=isPasture(field.pastureType), plan=gatePlan(field);
+        const growth = !pasture && lod === 0 ? Math.floor(fieldGrowthPercent(field,manager.tick)/10)/10 : 0;
+        const wind = !pasture && lod === 0 && camera.zoom >= 3 && !camera.reducedMotion;
+        const key = (pasture ? [field.pastureType,frost,plan.key] : [field.crop,field.stage,frost,autumn,lod === 0 ? season : null,growth,wind,plan.key]).join("/");
         const entry = plots.get(field.id) ?? {views:new Map(), shown:null};
         plots.delete(field.id);
         plots.set(field.id,entry);
@@ -127,12 +144,13 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
             if (entry.shown === cached.view) entry.shown = null;
             release(cached.view);
           }
-          cached = {key,view:buildView(pixi,field,lod,frost,autumn,season,terrain,waterways,growth,wind,makeHedge,plan?.gates)};
+          cached = {key,view:buildView(pixi,field,lod,frost,autumn,season,terrain,waterways,growth,wind,makeHedge,plan.gates,pasture)};
           entry.views.set(lod,cached);
         }
         if (entry.shown !== cached.view) {
           if (entry.shown) detach(entry.shown);
           layer.addChild(cached.view);
+          if (cached.view.border) layer.addChild(cached.view.border);
           entry.shown = cached.view;
           changed = true;
         }
