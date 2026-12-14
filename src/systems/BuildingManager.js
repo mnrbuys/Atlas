@@ -124,6 +124,40 @@ export function footprintOverlapsRect(building,rect){
   return building.poly?fieldOverlapsRect(building,rect):true;
 }
 
+// Entrances. Painters draw in a local frame whose sides are numbered
+// 0: t = 0, 1: s = 1, 2: t = 1 (the usual street front), 3: s = 0, and that
+// frame turns clockwise with `rotation`. These are the sides each painter
+// puts its main door on; everything else uses side 2.
+const ENTRANCE_SIDE={farmhouse:1,"small-farmhouse":1,barn:1,windmill:0,"timber-church":0,"stone-church":0};
+// Footprint edge (0: v = 0, 1: u = max, 2: v = max, 3: u = 0 in model space)
+// that carries the building's main door.
+export function entranceEdge(building){
+  const def=BUILDINGS[building.type];
+  if(!def)return null;
+  const turn=(building.rotation??0)&3,edge=building.waterEdge;
+  const water=Number.isInteger(edge)&&edge>=0&&edge<4;
+  // The water mill keeps its door off the wheel wall; the fishery fronts the water.
+  if(building.type==="water-mill"){const front=(2+turn)&3;return water&&front===edge?(front+2)&3:front;}
+  if(building.type==="fishery"&&water)return edge;
+  let side=ENTRANCE_SIDE[building.type]??2;
+  if(def.architecture==="hovel"&&!building.type.startsWith("hovel-2x2")){
+    // Larger hovels put the door in the long wall, as the painter does.
+    const [u,v]=buildingModelSize(building),along=turn&1?v:u,across=turn&1?u:v;
+    side=across>=along?1:2;
+  }
+  return (side+turn)&3;
+}
+// The entrance wall in map coordinates, with its outward direction.
+export function entranceSegment(building){
+  const edge=entranceEdge(building);
+  if(edge===null)return null;
+  const {u0,v0,u1,v1}=building,corners=building.poly??[[u0,v0],[u1,v0],[u1,v1],[u0,v1]];
+  const a=corners[edge],b=corners[(edge+1)&3];
+  const centre=[corners.reduce((n,p)=>n+p[0],0)/4,corners.reduce((n,p)=>n+p[1],0)/4];
+  const mid=[(a[0]+b[0])/2,(a[1]+b[1])/2],dx=mid[0]-centre[0],dy=mid[1]-centre[1],length=Math.hypot(dx,dy)||1;
+  return {edge,a,b,mid,out:[dx/length,dy/length]};
+}
+
 // The wheel is centered on its wall. Probe wall centers first so a shared
 // corner cannot make an adjoining wall win a tie. Fall back to the interior
 // quarter points for angled banks, then to the original footprint check.

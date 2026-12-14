@@ -1,14 +1,24 @@
 import { buildingLOD } from "../systems/BuildingRenderer.js";
-import { BUILD_CATEGORIES, BUILDINGS, placementHint } from "../systems/BuildingManager.js";
-import { PLACEMENT_CELLS_PER_TILE, snapPlacementCell, unproject } from "../world/grid.js";
+import { BUILD_CATEGORIES, BUILDINGS, buildingFootprint, entranceSegment, placementHint } from "../systems/BuildingManager.js";
+import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE, project, snapPlacementCell, unproject } from "../world/grid.js";
 import { randomStallAppearance } from "../world/market-stall.js";
 
 const HOVEL_OCCUPANCY = new Map([["hovel-2x2", 2], ["hovel-2x3", 3], ["hovel-3x3", 4]]);
-// Q steps through eight headings, 45° apart: each square orientation is
-// followed by the same orientation turned onto the diagonal.
+// Q turns the building clockwise on screen in 45° steps. A diagonal placement
+// reads 45° anticlockwise of the square one with the same rotation, so each
+// square orientation is followed by the next rotation turned onto the diagonal.
 const HEADINGS = 8;
-const headingRotation = heading => heading >> 1;
+const headingRotation = heading => heading & 1 ? ((heading + 1) >> 1) & 3 : heading >> 1;
 const headingDiagonal = heading => (heading & 1) === 1;
+const COMPASS = ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"];
+
+// Screen compass direction the entrance faces (north is up the screen).
+function entranceFacing(placement) {
+  const entrance = placement?.rect && entranceSegment({...placement.rect, ...placement});
+  if (!entrance) return "";
+  const [x, y] = project(...entrance.out);
+  return COMPASS[((Math.round(Math.atan2(y, x) / (Math.PI / 4)) % 8) + 8) % 8];
+}
 
 export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
   const button = root.querySelector("#build-toggle");
@@ -145,7 +155,7 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
     placement = null;
     map.classList.add("placing-building");
     actions.hidden = false;
-    message(entry.name + " · " + PLACEMENT_CELLS_PER_TILE + " × " + PLACEMENT_CELLS_PER_TILE + " grid per tile. Q rotates in 45° steps. " + placementHint(entry.id));
+    message(entry.name + " · " + PLACEMENT_CELLS_PER_TILE + " × " + PLACEMENT_CELLS_PER_TILE + " grid per tile. Q rotates clockwise in 45° steps; the arrow marks the entrance. " + placementHint(entry.id));
     rotate.focus();
   }
   function update(force = false) {
@@ -156,18 +166,24 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
       return;
     }
     const rotation = headingRotation(heading), diagonal = headingDiagonal(heading);
-    const [u, v] = unproject(...camera.worldAt(...cursor)).map(snapPlacementCell);
+    // Centre the footprint on the cursor so the building turns in place.
+    const size = buildingFootprint(blueprint.id, 0, 0, rotation, diagonal);
+    const [cu, cv] = unproject(...camera.worldAt(...cursor));
+    const u = snapPlacementCell(cu - size.u1 / 2 + PLACEMENT_CELL_SIZE / 2);
+    const v = snapPlacementCell(cv - size.v1 / 2 + PLACEMENT_CELL_SIZE / 2);
     if (!force && placement?.rect?.u0 === u && placement.rect.v0 === v
       && placement.rotation === rotation && placement.diagonal === diagonal) return;
     const result = manager.validate(blueprint.id, u, v, rotation, diagonal);
     placement = {type: blueprint.id, rotation, diagonal, ...result, ...appearance};
-    message(blueprint.name + " · " + (result.reason || "Ready to build"), Boolean(result.reason));
+    const facing = entranceFacing(placement);
+    message(blueprint.name + " · " + (result.reason || "Ready to build") + (facing ? " · Entrance faces " + facing : ""),
+      Boolean(result.reason));
   }
   function rotatePlan() {
     if (!blueprint) return;
     heading = (heading + 1) % HEADINGS;
     update(true);
-    if (!cursor) message(blueprint.name + " · Rotated " + heading * 45 + "°");
+    if (!cursor) message(blueprint.name + " · Rotated " + heading * 45 + "° clockwise");
   }
   button.addEventListener("click", () => {
     finish();

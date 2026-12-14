@@ -1,6 +1,6 @@
 import { DIAGONAL_FRAME, PLACEMENT_CELL_SIZE, project, terrainDetailTier, withGroundFrame } from "../world/grid.js";
 import { fieldCorners } from "./FieldManager.js";
-import { buildingModelSize, buildingOrigin } from "./BuildingManager.js";
+import { buildingModelSize, buildingOrigin, entranceSegment } from "./BuildingManager.js";
 import { makeBuildingSurface, makeScenerySurface, sceneryBounds } from "../render/building-art.js";
 import { isChurch, paintPlacedBuilding, placedArtBounds } from "../render/building-scale.js";
 import { makeHovelSurface, hovelAppearance } from "../render/hovel-art.js";
@@ -52,8 +52,8 @@ function drawEffects({active,wheel,light,ink,effects,phase},seconds){
   active.last=seconds;
 }
 export function createBuildingRenderer(pixi,world,manager,settlements){
-  const selection=new pixi.Graphics(),layer=new pixi.Container({sortableChildren:true}),preview=new pixi.Container(),outline=new pixi.Graphics();
-  preview.addChild(outline);world.addChild(selection,layer,preview);
+  const selection=new pixi.Graphics(),layer=new pixi.Container({sortableChildren:true}),preview=new pixi.Container(),outline=new pixi.Graphics(),entranceMarker=new pixi.Graphics();
+  preview.addChild(outline,entranceMarker);world.addChild(selection,layer,preview);
   const entries=new Map(),textures=new Map(),sites=settlements.sites.map((site,i)=>({site,key:i,bounds:sceneryBounds(site)}));
   const pasturePlans=new WeakMap();
   let ghost=null,ghostKey="",previousPlacement=null,dirty=true,currentLOD=2,roadRevision=pastureRoadRevision;
@@ -139,6 +139,22 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
       for(let v=rect.v0+PLACEMENT_CELL_SIZE;v<rect.v1;v+=PLACEMENT_CELL_SIZE)outline.moveTo(...project(rect.u0,v)).lineTo(...project(rect.u1,v));
     }
     outline.stroke({color,width:1/zoom,alpha:.35});}
+  // Entrance marker: the door wall picked out in a bright band, with an arrow
+  // on the ground outside it pointing in. Drawn above the ghost so walls and
+  // roofs never hide it, and sized in map cells so it scales with the site.
+  function drawEntrance(placement,zoom){
+    entranceMarker.clear();
+    const rect=placement?.rect,entrance=rect&&entranceSegment({...rect,...placement});
+    if(!entrance)return;
+    const {a,b,mid,out}=entrance,length=Math.hypot(b[0]-a[0],b[1]-a[1])||1;
+    const along=[(b[0]-a[0])/length,(b[1]-a[1])/length],cell=PLACEMENT_CELL_SIZE;
+    const at=(o,s)=>project(mid[0]+out[0]*o*cell+along[0]*s*cell,mid[1]+out[1]*o*cell+along[1]*s*cell);
+    const ink=placement.reason?0xffd0c8:0xfff1a8,edge=placement.reason?0xb4382d:0x2f2a1d;
+    entranceMarker.moveTo(...project(...a)).lineTo(...project(...b)).stroke({color:edge,width:6/zoom,alpha:.85});
+    entranceMarker.moveTo(...project(...a)).lineTo(...project(...b)).stroke({color:ink,width:3.2/zoom,alpha:1});
+    const arrow=[at(.35,0),at(1.55,-1.05),at(1.55,-.42),at(3.1,-.42),at(3.1,.42),at(1.55,.42),at(1.55,1.05)];
+    entranceMarker.poly(arrow.flat()).fill({color:ink,alpha:.95}).stroke({color:edge,width:1.6/zoom,alpha:.9});
+  }
   return {
     changed(placement){const changed=dirty||previousPlacement!==placement||roadRevision!==pastureRoadRevision;dirty=false;previousPlacement=placement;roadRevision=pastureRoadRevision;return changed;},
     draw(camera,snow,placement){
@@ -152,12 +168,14 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
       const plan=rect&&isPasture(placement.type)?gatePlan(rect):undefined;
       const key=rect?[placement.type,placement.rotation,Boolean(rect.poly),placement.waterEdge,lod,frozen,plan?.key,siteSeed(rect),isPasture(placement.type)?null:plantingSeed(rect),placement.stallCanopy,placement.stallSeed].join('/'):'';
       if(ghostKey!==key){if(ghost)discard(ghost.sprite,ghost.asset);ghostKey=key;ghost=null;
-        if(rect){const asset=buildingAsset({...rect,...placement},lod,frozen,plan,true);ghost={asset,sprite:add(asset,preview)};}}
+        if(rect){const asset=buildingAsset({...rect,...placement},lod,frozen,plan,true);ghost={asset,sprite:add(asset,preview)};
+          preview.setChildIndex(entranceMarker,preview.children.length-1);}}
       if(ghost){const [x,y]=project(...buildingOrigin(rect)),{left,top}=ghost.asset.surface;
         ghost.sprite.position.set(x+left,y+top);ghost.sprite.alpha=.66;ghost.sprite.tint=placement.reason?0xff9e92:0xb3f0b3;}
       for(const [key,asset] of textures){if(textures.size<=192)break;if(asset.users>0)continue;textures.delete(key);asset.texture.destroy(true);}
       const color=placement?.reason?0xff7669:0xace182;
-      drawFootprint(outline,rect,color,.32,2/camera.zoom);drawPreviewGrid(rect,color,camera.zoom);return lod;
+      drawFootprint(outline,rect,color,.32,2/camera.zoom);drawPreviewGrid(rect,color,camera.zoom);
+      drawEntrance(placement,camera.zoom);return lod;
     },
     animate(now){if(!entries.size)return false;const seconds=now/1000;let updated=0;
       for(const {effect} of entries.values()){if(!effect||seconds-effect.active.last<1/30)continue;drawEffects(effect,seconds);if(++updated>=72)break;}
