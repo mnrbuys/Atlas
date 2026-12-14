@@ -40,11 +40,64 @@ function yard(k,slots,items){
   });
 }
 
+// Tudor box framing: limewashed wattle-and-daub panels between dark oak
+// posts, rails and curved down-braces. Panels vary a little in tone and show
+// patches of exposed daub; the timbers carry grain and weathering so the
+// wall reads as aged rather than freshly painted.
+const PLASTER_SUN=['#d8cdb3','#d1c5aa','#ddd3bb','#cfc2a5'],PLASTER_SHADE=['#a99f88','#a3987f','#aea48d','#9f947b'];
+const OAK_SUN='#4a3626',OAK_SHADE='#382a1f';
+function tudorWall(c,p,{base,h,rise=0,lod,seed,lit,len}){
+  const plaster=lit?PLASTER_SUN:PLASTER_SHADE,oak=lit?OAK_SUN:OAK_SHADE;
+  const bays=Math.max(2,Math.round(len/3.2)),mid=base+(h-base)*.5;
+  const quad=(s0,s1,z0,z1,col)=>poly(c,[p(s0,z0),p(s1,z0),p(s1,z1),p(s0,z1)],col);
+  // Infill panels, one per bay per storey band.
+  for(let b=0;b<bays;b++)for(const [z0,z1,k] of [[base,mid,0],[mid,h,1]]){
+    const s0=b/bays,s1=(b+1)/bays;
+    quad(s0,s1,z0,z1,plaster[Math.floor(hash(seed,b*2+k,41)*plaster.length)]);
+    if(lod===0&&hash(seed,b*2+k,42)>.55){
+      // A patch where the limewash has flaked off the daub.
+      const cs=s0+(s1-s0)*(.25+hash(seed,b,43)*.5),cz=z0+(z1-z0)*(.3+hash(seed,b,44)*.4),w=(s1-s0)*.18;
+      poly(c,[p(cs-w,cz-.3),p(cs+w*.6,cz-.45),p(cs+w,cz+.2),p(cs-w*.3,cz+.4)],lit?'#b8a587':'#8c7d66');
+    }
+  }
+  // Gable infill above the eaves, with a king post and two struts.
+  if(rise>0){
+    poly(c,[p(0,h),p(1,h),p(.5,h+rise)],plaster[1]);
+    line(c,p(.5,h),p(.5,h+rise-.3),oak,.55);
+    if(lod<2){line(c,p(.5,h+rise*.25),p(.22,h+rise*.42),oak,.42);line(c,p(.5,h+rise*.25),p(.78,h+rise*.42),oak,.42);}
+    line(c,p(.02,h+.05),p(.5,h+rise),oak,.5);line(c,p(.98,h+.05),p(.5,h+rise),oak,.5);
+  }
+  // Posts.
+  for(let b=0;b<=bays;b++){const s=Math.min(.985,Math.max(.015,b/bays));line(c,p(s,base),p(s,h),oak,b===0||b===bays?.75:.55);}
+  // Studs halfway across each lower bay at the near LOD.
+  if(lod===0)for(let b=0;b<bays;b++){const s=(b+.5)/bays;line(c,p(s,base),p(s,mid),oak,.36);}
+  // Curved down-braces from each post into the mid rail.
+  if(lod<2)for(let b=0;b<bays;b++){
+    const s0=b/bays,s1=(b+1)/bays,dir=b%2?-1:1,from=dir>0?s0:s1,to=dir>0?s0+(s1-s0)*.55:s1-(s1-s0)*.55;
+    const pts=[];for(let i=0;i<=6;i++){const t=i/6,s=from+(to-from)*t,z=h-.15-(h-.15-mid)*Math.sin(t*Math.PI/2);pts.push(p(s,z));}
+    for(let i=0;i<6;i++)line(c,pts[i],pts[i+1],oak,.42);
+  }
+  // Rails: sole plate on the stone, mid rail, and a heavier wall plate.
+  line(c,p(0,base),p(1,base),oak,.75);
+  line(c,p(0,mid),p(1,mid),oak,.5);
+  line(c,p(0,h-.1),p(1,h-.1),oak,.7);
+  // Timber grain and weathering on the near LOD.
+  if(lod===0){
+    for(let i=0;i<bays*3;i++){
+      const s=hash(seed,i,45),z=base+hash(seed,i,46)*(h-base);
+      line(c,p(s,z),p(Math.min(1,s+.03),z+.08),'#2a1f1766',.1);
+    }
+    // Damp staining rising from the plinth.
+    for(let b=0;b<bays;b++)if(hash(seed,b,47)>.5){const s=(b+.3+hash(seed,b,48)*.4)/bays;
+      line(c,p(s,base+.1),p(s+.01,base+.9),'#6e624d55',.5);}
+  }
+}
+
 // Large storehouse (4 x 5): a two-storey store with a rubble-stone ground
-// floor and a weatherboarded loft under a steep thatched roof. Wide double
-// cart doors on the front, a loft taking-in door with a hoist beam above,
-// and ventilation slits along the sides. Crates, sacks, barrels and a
-// handcart are stacked in the yard.
+// floor and a Tudor timber-framed upper storey (dark oak over limewashed
+// daub) under a steep thatched roof. Wide double cart doors on the front, a
+// loft taking-in door with a hoist beam above, and ventilation slits along
+// the sides. Crates, sacks, barrels and a handcart are stacked in the yard.
 export function makeStorehouseSurface(building,frozen,lod=0,seed=0){
   const L=layout(building);
   const surface=structureSurface(buildingBounds(building),c=>{
@@ -56,11 +109,7 @@ export function makeStorehouseSurface(building,frozen,lod=0,seed=0){
       paintUpper:(c,p,{rise,lod,seed,lit})=>{
         poly(c,[p(0,0),p(1,0),p(1,stone),p(0,stone)],lit?'#857b6b':'#625a4e');
         paintFieldstone(c,p,stone,0,seed,lit?1.08:.8,lod);
-        roughWall(c,p,{base:stone,h,rise,lod,seed:seed+60,lit});
-        line(c,p(0,stone),p(1,stone),BEAM,.65);
-        for(const s of [.02,.5,.98])line(c,p(s,stone),p(s,h),BEAM,.5);
-        line(c,p(0,h-.1),p(1,h-.1),BEAM,.5);
-        if(lod===0)for(const [a,b] of [[.04,.46],[.54,.96]])line(c,p(a,stone+.3),p(b,h-.4),'#5b4331',.32);
+        tudorWall(c,p,{base:stone,h,rise,lod,seed:seed+60,lit,len:wallLen(p)});
       },
       openings:(i,p,lit)=>{
         const len=wallLen(p);
