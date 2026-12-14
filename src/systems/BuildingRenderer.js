@@ -152,8 +152,9 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
     const ink=placement.reason?0xffd0c8:0xfff1a8,edge=placement.reason?0xb4382d:0x2f2a1d;
     entranceMarker.moveTo(...project(...a)).lineTo(...project(...b)).stroke({color:edge,width:6/zoom,alpha:.85});
     entranceMarker.moveTo(...project(...a)).lineTo(...project(...b)).stroke({color:ink,width:3.2/zoom,alpha:1});
-    const arrow=[at(.35,0),at(1.55,-1.05),at(1.55,-.42),at(3.1,-.42),at(3.1,.42),at(1.55,.42),at(1.55,1.05)];
-    entranceMarker.poly(arrow.flat()).fill({color:ink,alpha:.95}).stroke({color:edge,width:1.6/zoom,alpha:.9});
+    // About half the original size: roughly 1.6 cells long and 1.1 cells across.
+    const arrow=[at(.25,0),at(.9,-.55),at(.9,-.2),at(1.65,-.2),at(1.65,.2),at(.9,.2),at(.9,.55)];
+    entranceMarker.poly(arrow.flat()).fill({color:ink,alpha:.95}).stroke({color:edge,width:1.1/zoom,alpha:.9});
   }
   return {
     changed(placement){const changed=dirty||previousPlacement!==placement||roadRevision!==pastureRoadRevision;dirty=false;previousPlacement=placement;roadRevision=pastureRoadRevision;return changed;},
