@@ -65,6 +65,16 @@ const cellKey = ([u, v]) => Math.round(u * PER_TILE) + "," + Math.round(v * PER_
 
 export function cellSet(field) { return new Set(fieldCells(field).map(cellKey)); }
 
+// The placement overlay queries many adjacent cells. Use the same coverage
+// (including the diagonal tie-break) as fieldCells and rebuild after edits.
+export function fieldHasCell(field,u,v) {
+  if (u < field.u0 || u >= field.u1 || v < field.v0 || v >= field.v1) return false;
+  const cells = fieldCells(field);
+  const cached = cellCache.get(field);
+  cached.keys ??= new Set(cells.map(cellKey));
+  return cached.keys.has(cellKey([u,v]));
+}
+
 export function coversField(field,shape) {
   const keys = cellSet(field);
   return fieldCells(shape).every(cell => keys.has(cellKey(cell)));

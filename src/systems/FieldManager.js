@@ -3,7 +3,7 @@ import { WOODLAND_BIOMES, MAP_HEIGHT, MAP_WIDTH } from "../config.js";
 import { initFarm, resetRows, isResting, RECOVERY_TARGET, prepareField, workFields, cancelFieldWork } from "./FarmWork.js";
 import { buildings, nearestFarmhouse } from "./BuildingManager.js";
 import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE, project, unproject } from "../world/grid.js";
-import { coversField, fieldPoly, constrain, fieldArea, fieldCells, fieldContains, fieldOverlapsRect, fieldsOverlap,
+import { coversField, fieldPoly, constrain, fieldArea, fieldCells, fieldContains, fieldOverlapsRect, fieldHasCell,
   isSimple, joinPath, projectedPoly, shapeFromPoly, sideAllowed } from "./field-shape.js";
 
 const MIN_CELLS = 4;
@@ -113,22 +113,33 @@ export class FieldManager extends EventTarget {
     const cells = fieldCells(shape);
     if (cells.length < MIN_CELLS || u1-u0 < 2*PLACEMENT_CELL_SIZE || v1-v0 < 2*PLACEMENT_CELL_SIZE)
       return "Use at least 2 × 2 cells.";
-    if (this.fields.some(field => field !== editing && fieldsOverlap(shape, field))) return "That area overlaps a designated field or pasture.";
-    for (const [u, v] of cells) {
-      if (this.#buildingOverlap({u0:u, v0:v, u1:u+PLACEMENT_CELL_SIZE, v1:v+PLACEMENT_CELL_SIZE})) return "That area overlaps a building.";
-      const index = this.terrain.index(Math.floor(u),Math.floor(v));
-      if (!this.terrain.land[index] || this.terrain.estuary[index] || this.terrain.lake?.[index]
-        || (!this.#occupiedCell && this.terrain.channel[index])) {
-        return "Fields and pastures need dry land.";
-      }
-      if (WOODLAND_BIOMES.has(this.terrain.biomeAt(Math.floor(u), Math.floor(v)))) return "Choose open ground outside dense woodland.";
-      if (!this.#occupiedCell) continue;
-      const key = Math.round(v * PLACEMENT_CELLS_PER_TILE) * MAP_WIDTH * PLACEMENT_CELLS_PER_TILE + Math.round(u * PLACEMENT_CELLS_PER_TILE);
-      if (!this.#staticReasons.has(key)) this.#staticReasons.set(key, this.#occupiedCell(u,v,index));
-      const reason = this.#staticReasons.get(key);
+    for (const [u,v] of cells) {
+      const reason = this.cellReason(u,v,editing);
       if (reason) return reason;
     }
     return "";
+  }
+
+  // A blocked cell is independent of plot size and village prerequisites.
+  // Use this for both the red overlay and the final placement decision.
+  cellReason(u,v,editing = null) {
+    if (u < 0 || v < 0 || u >= MAP_WIDTH || v >= MAP_HEIGHT) return "The plot must stay inside the map.";
+    if (this.fields.some(field => field !== editing && fieldHasCell(field,u,v)))
+      return "That area overlaps a designated field or pasture.";
+    if (this.#buildingOverlap({u0:u, v0:v, u1:u+PLACEMENT_CELL_SIZE, v1:v+PLACEMENT_CELL_SIZE}))
+      return "That area overlaps a building.";
+    const x = Math.floor(u), y = Math.floor(v);
+    const index = this.terrain.index(x,y);
+    if (!this.terrain.land[index] || this.terrain.estuary[index] || this.terrain.lake?.[index]
+      || (!this.#occupiedCell && this.terrain.channel[index])) return "Fields and pastures need dry land.";
+    if (WOODLAND_BIOMES.has(this.terrain.biomeAt(x,y))) return "Choose open ground outside dense woodland.";
+    if (!this.#occupiedCell) return "";
+    const key = (v * MAP_WIDTH * PLACEMENT_CELLS_PER_TILE + u) * PLACEMENT_CELLS_PER_TILE;
+    if (!this.#staticReasons.has(key)) {
+      if (this.#staticReasons.size >= 32768) this.#staticReasons.clear();
+      this.#staticReasons.set(key, this.#occupiedCell(u,v,index));
+    }
+    return this.#staticReasons.get(key);
   }
 
   create(shape, pastureType = null) {
@@ -273,12 +284,12 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
     const option = document.createElement("button");
     option.type = "button";
     option.textContent = text;
-    option.addEventListener("click", () => {
+    option.addEventListener("click", event => {
       chooser.close();
       pastureType = type;
       manager.select(null);
       focus();
-      setMode(true);
+      setMode(true, "", event.detail ? [event.clientX,event.clientY] : null);
     });
     choices.append(option);
   }
@@ -344,7 +355,8 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
       const ring = closedPoly(points);
       if (ring && ring.length >= 3) shape = shapeFromPoly(ring);
     }
-    const key = shape ? shape.poly.map(p=>p.join(",")).join(";") : "";
+    // The live marker and first edge move before a polygon exists.
+    const key = shape ? shape.poly.map(p=>p.join(",")).join(";") : nextCorner()?.join(",") ?? "";
     if (key === previewKey) return;
     previewKey = key;
     preview = shape;
@@ -359,7 +371,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
     }
     dirty = true;
   }
-  function setMode(active, message = "") {
+  function setMode(active, message = "", start = null) {
     placing = active;
     if (!active && editing) {
       manager.select(editing);
@@ -367,7 +379,9 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
     }
     save.hidden = redraw.hidden = !editing;
     if (!active && pointer && map.hasPointerCapture(pointer.id)) map.releasePointerCapture(pointer.id);
-    pointer = null; hover = null; lastPosition = null;
+    pointer = null;
+    lastPosition = active ? start ?? [camera.width/2,camera.height/2] : null;
+    hover = lastPosition && gridPointAt(...lastPosition);
     vertices = []; dragStart = null; dragging = false;
     preview = null; previewKey = ""; flashUntil = 0; invalid = "";
     dirty = true;
@@ -493,7 +507,9 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
     if (!placing || !event.isPrimary) return;
     if (pointer) event.stopPropagation();
     lastPosition = [event.clientX,event.clientY];
-    hover = gridPointAt(...lastPosition);
+    const point = gridPointAt(...lastPosition);
+    if (!near(point,hover)) dirty = true;
+    hover = point;
     if (pointer && dragStart && !vertices.length && Math.hypot(event.clientX-pointer.x,event.clientY-pointer.y) > 6) {
       dragging = true;
       map.classList.add("field-corner-set");
@@ -552,13 +568,43 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
     });
     context.closePath();
   }
-  function drawCells(shape, color) {
+  function drawGrid(target) {
+    const step = PLACEMENT_CELL_SIZE;
+    const radius = clamp(Math.ceil(32/camera.zoom),10,16)*step;
+    const [u,v] = target;
+    let left=u-radius, top=v-radius, right=u+radius, bottom=v+radius;
+    // Keep the whole draft on the grid, even when the cursor moves away
+    // from the starting corner. Never scan an unbounded invalid draft.
+    const points = preview?.poly ?? vertices;
+    for (const [x,y] of points) {
+      if (Math.abs(x-u)>MAX_SIDE || Math.abs(y-v)>MAX_SIDE) continue;
+      left=Math.min(left,x-2*step); right=Math.max(right,x+2*step);
+      top=Math.min(top,y-2*step); bottom=Math.max(bottom,y+2*step);
+    }
+
     context.beginPath();
-    for (const [u,v] of fieldCells(shape)) trace([[u,v],[u+PLACEMENT_CELL_SIZE,v],[u+PLACEMENT_CELL_SIZE,v+PLACEMENT_CELL_SIZE],[u,v+PLACEMENT_CELL_SIZE]]);
-    context.strokeStyle = color;
-    context.lineWidth = .7;
-    context.stroke();
+    for (let x=left;x<=right;x+=step) trace([[x,top],[x,bottom]],false);
+    for (let y=top;y<=bottom;y+=step) trace([[left,y],[right,y]],false);
+    context.strokeStyle="#27221360"; context.lineWidth=1.8; context.stroke();
+    context.strokeStyle="#fff2bd99"; context.lineWidth=.85; context.stroke();
+
+    context.beginPath();
+    for (let x=left;x<right;x+=step) for (let y=top;y<bottom;y+=step) {
+      if (manager.cellReason(x,y,editing))
+        trace([[x,y],[x+step,y],[x+step,y+step],[x,y+step]]);
+    }
+    context.fillStyle="#bc28257d"; context.fill();
+    context.strokeStyle="#ff7569da"; context.lineWidth=1; context.stroke();
   }
+
+  function boundary(points,closed=false) {
+    context.beginPath();
+    trace(points,closed);
+    context.strokeStyle="#35220ced"; context.lineWidth=4.5; context.stroke();
+    context.strokeStyle=flashUntil ? "#ff9677" : "#ffdf4b";
+    context.lineWidth=2.5; context.stroke();
+  }
+
   // PI node: dark halo, bold ground-plane diamond, ink outline and a centre
   // pip marking the exact grid intersection. `ring` adds a snap highlight.
   function marker([u,v], fill, size = 5, ring = null) {
@@ -630,6 +676,15 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
         context.strokeStyle = "#362917"; context.lineWidth = 4; context.stroke();
         context.strokeStyle = "#ffd76b"; context.lineWidth = 2; context.stroke();
       }
+      if (!placing) return;
+      const next = nextCorner();
+      if (preview) {
+        context.beginPath();
+        trace(preview.poly);
+        context.fillStyle = flashUntil ? "#f1685170" : invalid ? "#d0a34e48" : "#cbd65d55";
+        context.fill();
+      }
+      drawGrid(next);
       if (editing) {
         context.beginPath();
         outline(editing);
@@ -637,46 +692,30 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
         context.strokeStyle = "#ffdc83"; context.lineWidth = 2; context.stroke();
         context.setLineDash([]);
       }
-      if (!placing || (!hover && !draft)) return;
-      if (preview) {
-        context.beginPath();
-        trace(preview.poly);
-        context.fillStyle = flashUntil ? "#f16851a0" : invalid ? "#d0a34e58" : "#cbd65d65";
-        context.fill();
-        if (preview.u1-preview.u0 <= MAX_SIDE && preview.v1-preview.v0 <= MAX_SIDE) drawCells(preview,"#f6e4a85e");
-        context.beginPath();
-        trace(preview.poly);
-        context.strokeStyle = flashUntil ? "#ff9677" : "#f7dfa1";
-        context.lineWidth = 1.6;
-        context.stroke();
+      if (draft || dragging) {
+        boundary(preview.poly,true);
+        for (const point of preview.poly) marker(point,invalid ? "#ff9677" : "#ffdf4b",5);
+        if (dragging || pointer) marker(hover,"#fff9d7",5,"#ffdf4b");
+        return;
       }
-      if (draft) {
-        for (const point of preview.poly) marker(point,invalid ? "#ff9677" : "#f7dfa1",5.5);
-      } else if (vertices.length) {
-        // Placed sides solid, the live side and the closing side dashed.
-        const next = nextCorner();
-        context.beginPath(); trace(vertices,false);
-        context.strokeStyle = "#362917"; context.lineWidth = 3.2; context.stroke();
-        context.strokeStyle = "#ffe08a"; context.lineWidth = 1.6; context.stroke();
-        if (next) {
-          context.setLineDash([5,4]);
-          context.beginPath(); trace([vertices.at(-1), next],false);
-          context.strokeStyle = "#ffe08a"; context.lineWidth = 1.4; context.stroke();
-          if (vertices.length >= 2 && next !== vertices[0]) {
-            context.beginPath(); trace([next, ...joinPath(next, vertices[0]), vertices[0]],false);
-            context.strokeStyle = "#f7dfa18a"; context.lineWidth = 1; context.stroke();
-          }
-          context.setLineDash([]);
-        }
-        // Later corners first so the start corner always sits on top.
-        for (let i = 1; i < vertices.length; i++) marker(vertices[i], "#f7dfa1", 4.6);
-        const closable = vertices.length >= 3;
-        marker(vertices[0], closable ? "#9fe07a" : "#ffe08a", 6,
-          closable && next === vertices[0] ? "#9fe07a" : null);
-        if (next && next !== vertices[0]) marker(next, "#ffffffd9", 4);
-      } else if (!dragging) {
-        marker(hover, "#ffffffd9", 4.2);
+
+      const first = vertices[0], last = vertices.at(-1);
+      const closing = vertices.length >= 3 && next === first;
+      const live = last && !near(last,next);
+      // Solid yellow follows the actual snapped PI. Only the suggested
+      // return to the start is dashed.
+      if (preview && !closing) {
+        context.beginPath();
+        trace([next,...joinPath(next,first),first],false);
+        context.setLineDash([5,4]);
+        context.strokeStyle="#382913ad"; context.lineWidth=3; context.stroke();
+        context.strokeStyle="#ffe590"; context.lineWidth=1.5; context.stroke();
+        context.setLineDash([]);
       }
+      if (last) boundary(live ? [...vertices,next] : vertices);
+      for (let i=1;i<vertices.length;i++) marker(vertices[i],"#ffdf4b",4.6);
+      if (first) marker(first,vertices.length>=3 ? "#9fe07a" : "#ffdf4b",5.5,closing ? "#9fe07a" : null);
+      if (!closing && (!last || live)) marker(next,"#fff9d7",5,"#ffdf4b");
     },
   };
 }

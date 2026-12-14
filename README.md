@@ -86,6 +86,8 @@ Run the simulation and routing checks with `node --test` on Node.js 22 or later.
 
 Build a **Small Farmhouse** or **Farmhouse** under **Construct → Farming & Food**. Assign adults there, then open **Pastures/Fields → Field**. Drag a rectangle or mark corners on open ground in the same village. The nearest local farmhouse takes responsibility for the plot. The field inspector shows its number, workforce and progress.
 
+When placing a field or pasture, the ringed diamond marks the next snapped corner. Red cells show blocked ground. The solid yellow line follows the next corner from the first click, and the dashed line previews how the boundary will close. Click the green starting corner, double-click or press **Enter** to finish. Right-click or press **Backspace** to undo one corner.
+
 New fields start **unplowed** and fallow. Select a crop to queue plowing, or use **Plow field** to prepare bare soil before deciding what to grow. Farmers work separate rows along the longer axis, turning at the ends. They sow barley and flax in March–April and wheat and rye in October–November. Growth continues without labour after sowing. Crops ripen in August and remain standing until harvested. Without workers, unfinished rows wait for someone to resume them.
 
 Select a field and choose **Edit layout** to drag its corners or **Redraw** to replace the boundary. The dashed line shows the old boundary. Time pauses until **Save layout** or **Cancel**. The field keeps its name, chosen crop, fertility, recovery setting and harvested goods. Shrinking a planted field keeps the crop on the remaining cells. Adding new ground requires replanting. Changing the boundary during an unfinished pass resets row work.
