@@ -750,6 +750,21 @@ export function makeRoadPainter(roads, waterways, landAt = () => true) {
       segmentOccupies(cell,{p,q,surface,clearance}));
   }
 
+  // Sample the road footprint, excluding the decorative verge. At a
+  // junction the faster surface wins, regardless of placement order.
+  function walkingSpeed(x,y) {
+    const [u,v]=unproject(x,y);
+    const sample={u,v,size:0};
+    let speed=1;
+    for(const {p,q,surface,clearance} of near(x-6,y-6,x+6,y+6)) {
+      const {villagerSpeed,widthCells}=ROAD_SURFACES[surface];
+      if(villagerSpeed<=speed) continue;
+      if(clearance===undefined ? roadCoversCellCenter(sample,p,q,widthCells)
+        : pointDistanceSquared(x,y,p,q)<=clearance**2) speed=villagerSpeed;
+    }
+    return speed;
+  }
+
   function bridgeAt(x, y) {
     for (const {start: [a,b], end: [c,d], rise, surface} of bridges) {
       if (x < Math.min(a,c)-7 || x > Math.max(a,c)+7
@@ -761,5 +776,5 @@ export function makeRoadPainter(roads, waterways, landAt = () => true) {
     return false;
   }
 
-  return {paint, distance, bridgeAt, occupies, prepare, add, remove, pick, existing};
+  return {paint, distance, walkingSpeed, bridgeAt, occupies, prepare, add, remove, pick, existing};
 }

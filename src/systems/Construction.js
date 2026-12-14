@@ -130,7 +130,7 @@ export function advanceConstruction(population,days) {
       if (!task) continue;
       let time = days;
       if (!task.action) {
-        time -= travel(task,days);
+        time -= travel(task,days,path.speedAt);
         if (task.travel < task.path.length-1) continue;
         // Take one last step from the street to the work face.
         const used = Math.min(time,(1-task.approach)/WALK_SPEED);

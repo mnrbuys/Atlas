@@ -168,7 +168,7 @@ export function workFields(worker, fields, crops, path, start, end) {
       if (detour) task.path = detour;
     }
     if (task.blocked) break;
-    tick += travel(task,end-tick);
+    tick += travel(task,end-tick,path.speedAt);
     if (task.travel < task.path.length-1-EPS) break;
     if (bin) {
       if (!task.action) {

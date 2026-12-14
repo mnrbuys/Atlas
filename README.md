@@ -112,4 +112,6 @@ Building detail follows the zoom. Above 1.1×, structures show timber bracing, r
 
 ### Building roads
 
+Villagers walk at normal speed on open ground and farm tracks, 1.2× on gravel and 1.5× on stone. The bonuses apply to errands, trips to work and deliveries.
+
 Choose **Road**, select a surface, and click or tap to add points of intersection (PIs) to the draft. Grid mode snaps PIs to cell centres on the 8 × 8 grid and allows straight runs along either axis or at 45°. Freeform places each PI at the cursor and offers straight or curved corners. Right-click removes the latest PI. Double-click near the last PI or choose **Build Road** to construct the draft. Escape closes the tool. **Demolish** removes the road segment you click between PIs. Bridge decks and ramps are treated as one crossing.

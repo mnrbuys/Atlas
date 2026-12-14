@@ -1,7 +1,7 @@
 import { DETAIL_THRESHOLD } from "../config.js";
 import { hash, mix } from "../math.js";
 import { BUILDINGS, entranceSegment } from "../systems/BuildingManager.js";
-import { hasInterior } from "../systems/Footpaths.js";
+import { hasInterior, walkPath } from "../systems/Footpaths.js";
 import { isChild } from "../systems/Villagers.js";
 import { project, unproject } from "../world/grid.js";
 import { foliageDepth } from "./depth-foliage.js";
@@ -136,8 +136,9 @@ export function createVillagerRenderer(pixi, layer, findPath) {
       if (path) state.path = path;
     }
     const travel = state.blocked ? 0 : days*(4+hash(p.key,7)*1.5);
-    state.distance += travel;
-    state.stride += travel;
+    const step = walkPath(state.path,state.distance,travel,findPath.speedAt);
+    state.stride += step.distance-state.distance;
+    state.distance = step.distance+step.remaining;
     // The final step of each visit is spent inside, or beside an open stall.
     if (!state.path.length || state.distance >= state.path.length) {
       state.distance = 0;

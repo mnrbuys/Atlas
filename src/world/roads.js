@@ -4,13 +4,13 @@ import {PLACEMENT_CELL_SIZE, project, snapPlacementCenter, unproject, unprojectT
 
 export const Road = Object.freeze({ STONE: 1, GRAVEL: 2, MUD: 3 });
 export const ROAD_SURFACES = {
-  [Road.STONE]: { label: "Stone", speed: 5, bridge: "stone", widthCells: 1, deckCells: 1.625 },
-  [Road.GRAVEL]: { label: "Gravel", speed: 4, bridge: "wood", widthCells: 1, deckCells: 1.625 },
+  [Road.STONE]: { label: "Stone", villagerSpeed: 1.5, speed: 5, bridge: "stone", widthCells: 1, deckCells: 1.625 },
+  [Road.GRAVEL]: { label: "Gravel", villagerSpeed: 1.2, speed: 4, bridge: "wood", widthCells: 1, deckCells: 1.625 },
 };
 // Generated farm tracks still use MUD. Keep it out of the road tool's Object.entries list.
 Object.defineProperty(ROAD_SURFACES, Road.MUD, {
   enumerable: false,
-  value: { label: "Farm track", speed: 3, bridge: "wood", widthCells: 1, deckCells: 1.625 },
+  value: { label: "Farm track", villagerSpeed: 1, speed: 3, bridge: "wood", widthCells: 1, deckCells: 1.625 },
 });
 
 const KM_PER_TILE = 111.2 / (83.9569 * MAP_SCALE);

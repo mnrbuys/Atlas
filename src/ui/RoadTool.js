@@ -49,7 +49,7 @@ export function bindRoadTool(map, camera, roads, {focus,onStart}) {
     radio.type="radio";radio.name="road-surface";radio.value=value;radio.checked=value==="1";
     const sample=document.createElement("canvas");sample.setAttribute("aria-hidden","true");
     paintRoadSample(sample,Number(value));
-    const name=document.createElement("span");name.textContent=entry.label;
+    const name=document.createElement("span");name.textContent=entry.label+" · "+entry.villagerSpeed+"×";
     label.append(radio,sample,name);surface.append(label);
   }
   for (const tool of [button,demolish]) drawIcon(tool.querySelector("canvas"));

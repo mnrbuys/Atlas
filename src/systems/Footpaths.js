@@ -3,15 +3,31 @@ import { entranceSegment } from "./BuildingManager.js";
 import { PLACEMENT_CELLS_PER_TILE as GRID, project, unproject } from "../world/grid.js";
 
 export const WALK_SPEED = 8; // placement cells per day
-export function travel(task, days) {
-  const distance = task.path.length-1;
-  const used = Math.min(days,(distance-task.travel)/WALK_SPEED);
-  task.travel = Math.min(distance,task.travel+used*WALK_SPEED);
+// Each cell owns half of the step on either side of its centre. Spend
+// the time budget up to each boundary before changing speed. Extra time
+// at the destination is for visiting or working, at the normal rate.
+export function walkPath(path, distance, budget, speedAt) {
+  const end = path.length-1;
+  while (budget>0 && distance<end) {
+    const cell = Math.round(distance);
+    const next = Math.min(end,cell+.5);
+    const speed = speedAt?.(path[cell]) ?? 1;
+    const cost = (next-distance)/speed;
+    if (budget<cost) return {distance:distance+budget*speed,remaining:0};
+    budget -= cost;
+    distance = next;
+  }
+  return {distance,remaining:budget};
+}
+
+export function travel(task, days, speedAt) {
+  const {distance,remaining} = walkPath(task.path,task.travel,days*WALK_SPEED,speedAt);
+  task.travel = distance;
   const i = Math.floor(task.travel);
   const a = task.path[i], b = task.path[i+1] ?? a;
   task.position = a.map((x,j)=>mix(x,b[j],task.travel-i));
   task.left = b[0]<a[0];
-  return used;
+  return days-remaining/WALK_SPEED;
 }
 
 const outdoor = new Set(["market-stall","cow-pasture","horse-pasture","sheep-pasture","fish-pond","surface-mine"]);
@@ -59,22 +75,28 @@ export function route(start, end, cost) {
 
 export function makeFootpaths(buildings, roadManager, roads, water, landAt, scenery) {
   const costs = new Map(), routes = new Map(), doors = new Map();
-  const fieldRoutes = new Map();
+  const fieldRoutes = new Map(), speeds = new Map();
   function clear() {
-    costs.clear(); routes.clear(); doors.clear(); fieldRoutes.clear();
+    speeds.clear(); costs.clear(); routes.clear(); doors.clear(); fieldRoutes.clear();
     findPath.revision++;
   }
   buildings.addEventListener("footprintchange", clear);
   roadManager.addEventListener("roadplaced", clear);
   roadManager.addEventListener("roaddemolished", clear);
 
+  function speed(a,b) {
+    const key = id(a,b);
+    if (!speeds.has(key)) speeds.set(key,roads.walkingSpeed?.(...world(a,b)) ?? 1);
+    return speeds.get(key);
+  }
   function cost(a,b) {
     const key = id(a,b);
     if (!costs.has(key)) {
       const [x,y] = world(a,b);
       const blocked = buildings.buildingAt((a+.5)/GRID,(b+.5)/GRID) || scenery.contains(x,y)
         || ((!landAt(x,y) || water.distance(x,y) < .4) && !roads.bridgeAt(x,y));
-      costs.set(key, blocked ? 0 : roads.distance(x,y,5) < 4 ? 1 : 1.25);
+      // Scale travel time so even stone costs at least one A* unit.
+      costs.set(key, blocked ? 0 : 1.5/speed(a,b));
     }
     return costs.get(key);
   }
@@ -123,6 +145,7 @@ export function makeFootpaths(buildings, roadManager, roads, water, landAt, scen
 
   // Active trips outlive the route cache. Keep the current fractional step
   // and every unobstructed trip, including the time spent inside a building.
+  findPath.speedAt = point => speed(...endpoint(unproject(...point)));
   findPath.revision = 0;
   findPath.repair = (path,distance,from,to) => {
     const last = path.length-1-Number(hasInterior(to));
