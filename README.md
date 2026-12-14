@@ -67,6 +67,21 @@ The simulation begins on 1 January 1066. Each month has 30 days. The parchment b
 For a paused seasonal view, open the atlas with a place, month, day, and speed in the URL. For example, `?place=winchester&zoom=2&month=1&day=14&speed=0` opens a winter scene. April (4) brings peak flowers, July (7) summer greens and dry chalk, October (10) peak autumn colour, and November (11) the leafless transition.
 
 
+## Peasant households
+
+Open **Settlement** and choose **Villagers** above Places for the local register, food supplies and recent events. Hover over a walker for their name and tier, or select them to view their needs, change their workplace, jump to a building or explore their family tree. The register and profiles pause the calendar. Closing the dialog resumes the previous speed. Residents are visible only in Settlement view. Their needs and production continue while you visit other parts of Britain. Reloading starts a fresh session.
+
+Each named town starts with nine peasants. The smaller, selectable buildings among the original town scenery are functional. New buildings join the nearest village within 16 tiles of its centre. Farther away, build a hovel to settle a new hamlet with starter bread. Each hovel has two, three or four beds and houses one family or a group of single lodgers.
+
+- **Work**. New workplaces recruit available adults. Choose a villager's workplace in their profile or assign a free worker from the building. Recipes require staff. A worker contributes 1×, 1.25× or 1.5× speed at unskilled, skilled and highly skilled levels. Trade experience carries between sites in the same profession. Time spent waiting for materials or storage space earns no practice.
+- **School**. Build under **Construct → Civic → School**. Enrol children in their profile or at the school. Each school has eight seats and one teaching post. Study counts towards every profession, with half a point per day without a teacher or the teacher’s work rate when staffed. Skill thresholds are 60 and 180 points. Children enter the workforce at 16.
+- **Needs**. Housing, a daily portion of food and a local church contribute 30, 50 and 20 morale points. One unit of bread, fish, smoked fish, game, cheese, meat or raw milk supplies 24 portions from local output inventories. Missing meals costs 10 points per day up to 50. After 21 consecutive days without food, a peasant dies. Natural lifespans range from 65 to 85 years.
+- **Families**. Every 30 days, morale of at least 85% attracts newcomers if housing permits. Below 75%, a household leaves. Unrelated adults can marry and have children if there is room. Family records retain deceased and departed relatives. Select a relative to follow their branch through four generations.
+
+Walking routes favour roads, avoid buildings and use bridges at waterways. Journeys illustrate village life. Production, education and meals use the calendar independently of a figure’s position.
+
+Run the simulation and routing checks with `node --test` on Node.js 22 or later.
+
 ## Cropland
 
 Choose **Designate Field** and click opposite grid corners or drag over the map. Each map tile has an 8 × 8 placement grid shared with construction. Use at least 2 × 2 small cells and up to 10 map tiles per side and avoid water, dense woodland, buildings, existing plots, and roads. Press Escape or Cancel to leave the tool.
@@ -77,7 +92,7 @@ Select a designated field on the map to rename it, choose a crop, re-plow, or co
 
 ## Construction
 
-Open **Construct** to browse 30 structures across six categories. Choose a blueprint and place it with a click or tap. Each world tile has an 8 × 8 construction grid. Buildings range from 4 × 4 cells for a bakery to 12 × 8 for a barn. Green previews indicate a clear site and red previews give the blocking reason. Use **Rotate** or **Q** to turn the blueprint, and **Escape**, right-click, or **Cancel** to leave placement.
+Open **Construct** to browse 42 structures across eight categories. Choose a blueprint and place it with a click or tap. Each world tile has an 8 × 8 construction grid. Footprint sizes are shown in the menu. Green previews indicate a clear site and red previews give the blocking reason. Use **Rotate** or **Q** to turn the blueprint, and **Escape**, right-click, or **Cancel** to leave placement.
 
 Water mills and fisheries need a footprint edge at the waterline. Mines need mountain, crag, or limestone throughout their footprint. Logging camps need ancient woodland on or adjacent to the site. Roads, rivers, settlement buildings, farm plots, and designated fields are excluded.
 

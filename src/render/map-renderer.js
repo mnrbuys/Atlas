@@ -168,9 +168,10 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
       app.renderer.resize(width, height);
       motion.resize(width, height);
     },
-    animate(camera, now, active) {
+    villagers: chunks.villagers,
+    animate(camera, now, active, villagersChanged) {
       motion.draw(camera, now, active);
-      if (animateBuildings(camera, now)) app.render();
+      if (animateBuildings(camera, now) || villagersChanged) app.render();
     },
     draw(camera, detailOpacity, animate, recipe, placement, now, showSubregions) {
       const [a, b, c, d] = camera.projection;

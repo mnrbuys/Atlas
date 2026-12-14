@@ -136,3 +136,63 @@ body:has(#build-actions:not([hidden])) .legend{bottom:calc(var(--footer) + 124px
 #road-toggle,#road-demolish{display:grid;place-items:center;min-width:32px}
 
 #road-corner-options{margin-top:7px}
+
+/* Parish register */
+#village-roster{display:block;padding:7px 0;width:100%;font:600 10px var(--sans);color:#f2ddb4;
+  background:none;border:0;border-bottom:1px solid var(--line);text-align:left}
+#village-roster:hover{color:#fff3c9}
+#map.over-villager:not(.grabbing){cursor:pointer}
+#villager-tip{position:fixed;z-index:5;pointer-events:none;padding:6px 10px;border:1px solid #b7995d;
+  color:#fff1cd;background:#22291ef5;border-radius:3px;font:600 12px var(--sans);box-shadow:0 3px 10px #151e1a80}
+#villager-dialog{width:min(420px,calc(100vw - 22px));max-height:calc(100dvh - 28px);overflow:auto;
+  margin:auto;padding:0;font:500 12px/1.45 var(--sans);border:2px solid #bc9b5e;border-radius:7px}
+#villager-dialog::backdrop{background:#0b151186}
+#villager-dialog button,#building-people select,#villager-dialog select{
+  background:#f4e5bf;color:#433322;border:1px solid #ac8c56;border-radius:4px;min-height:34px;
+  font:600 12px var(--sans);padding:6px 10px}
+#villager-dialog button:hover:enabled,#building-people button:hover{background:#fff2cb}
+#villager-dialog :focus-visible,#building-people select:focus-visible{outline:2px solid #996c26;outline-offset:1px}
+#villager-dialog .register-head{background:linear-gradient(115deg,#344737,#1f2c24);color:#fff1cf;
+  padding:15px 19px;border-bottom:2px solid #b5955c;display:flex;align-items:center;justify-content:space-between}
+#villager-dialog .register-close{font:400 24px/1 var(--sans);color:#f7e5bc;background:transparent;border-color:#bd9d6566;padding:1px 9px}
+#villager-dialog .register-close:hover:enabled{background:#ffffff21}
+#villager-dialog h2{font:700 31px/1.1 var(--serif);margin:2px 0 0}
+#villager-dialog small{font:700 9px/1.4 var(--sans);letter-spacing:.1em;text-transform:uppercase}
+#villager-dialog .register-head small{color:#e2be79}
+.register-body{padding:16px 20px}
+.register-body p{margin:8px 0;font-size:11px}
+.register-body h3{font:700 21px/1.1 var(--serif);margin:12px 0 6px}
+.register-foot,.need-line,.person-summary,.register-actions,.register-stats{display:flex;align-items:center;justify-content:space-between;gap:9px}
+.register-foot{padding:10px 20px;border-top:1px solid #87633357;font:600 10px var(--sans);color:#705530}
+.register-foot span{margin-left:auto}
+.register-stats strong{display:block;font:700 23px var(--serif)}
+.person-summary{padding-bottom:10px;border-bottom:1px solid #98734561}
+.person-summary canvas{width:44px;height:66px;flex:none}
+.person-summary div{flex:1}
+.person-summary h3,.need-line h3{margin:0}
+.need-line{padding:5px 0}
+.person-summary+.need-line{padding-top:12px}
+#villager-dialog meter{width:100%;display:block;height:13px;margin:0 0 7px;accent-color:#4b6936}
+#villager-dialog .shortage{color:#8b2f20}
+.register-actions{margin:10px 0 16px}
+.register-actions button{flex:1}
+.register-body label{font-weight:700}
+#villager-dialog select,#building-people select{width:100%;margin:4px 0}
+#building-people select{font-size:11px}
+#building-people button{max-width:100%;margin:2px 4px 2px 0;padding:5px 6px}
+.kin-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.kin-branch{text-align:center;font-size:10px;padding:3px 0 7px;color:#654f30}
+#villager-dialog .kin-root{background:#364b36;color:#fff4d5}
+#villager-dialog .kin-root:hover:enabled{background:#475e40}
+#villager-dialog .relative small{display:block;margin-top:3px;font-size:8px;color:#705530}
+.register-labels,#villager-dialog .resident-list button{display:grid;align-items:center;gap:6px;
+  grid-template-columns:1.5fr .44fr 1fr .7fr;text-align:left;width:100%;padding:6px 4px}
+#villager-dialog .resident-list button{border:0;border-radius:0;border-top:1px solid #97744050;background:#fff6d72e;font-size:11px}
+.register-labels :last-child,.resident-list span:last-child{text-align:right}
+.village-event{font-size:11px;margin:3px 0}
+@media(max-width:410px){
+  .register-body{padding:12px}
+  #villager-dialog .register-labels small{font-size:8px;letter-spacing:0}
+  #villager-dialog .resident-list button{font-size:10px}
+  #village-roster{font-size:9px}
+}

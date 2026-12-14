@@ -12,8 +12,11 @@ import { createCalendarHUD } from "./ui/CalendarHUD.js";
 import { FieldManager, bindFieldTool } from "./systems/FieldManager.js";
 import { RoadManager } from "./systems/RoadManager.js";
 import { bindRoadTool } from "./ui/RoadTool.js";
+import { Villagers, centre } from "./systems/Villagers.js";
+import { foundTowns } from "./systems/village-sites.js";
 import { BuildingManager } from "./systems/BuildingManager.js";
 import { createBuildMenu } from "./ui/BuildMenu.js";
+import { createVillagerInspector } from "./ui/VillagerInspector.js";
 import { createBuildingInspector } from "./ui/BuildingInspector.js";
 import { createFieldInspector } from "./ui/FieldInspector.js";
 import { Calendar } from "./systems/Calendar.js";
@@ -51,6 +54,8 @@ async function start() {
   const roadManager = new RoadManager();
   await loading("Preparing the atlas view…");
   const renderer = await createMapRenderer(map, terrain, fields, buildings, roadManager);
+  const towns = foundTowns(buildings);
+  const population = new Villagers(buildings, towns);
   const contourToggle = document.getElementById("contours-toggle");
   contourToggle.checked = false;
   const contours = makeContours(map, terrain, contourToggle, document.getElementById("contour-spacing"));
@@ -66,7 +71,7 @@ async function start() {
   const subregionStatus = document.getElementById("subregions-status");
   subregionStatus.textContent = " (loading…)";
   subregionToggle.addEventListener("change", () => { needsRender = true; });
-  const hud = createHud(camera, renderer.roads, renderer.riverNames);
+  const hud = createHud(camera, renderer.roads, renderer.riverNames, towns.map(t => [t.name, centre(t.sites[0])]));
   const canVisitSubregions = () => !subregionToggle.disabled && subregionToggle.checked
     && camera.zoom < TERRAIN_FADE_END
     && !map.classList.contains("demolishing-road");
@@ -140,6 +145,13 @@ async function start() {
     fieldTool.cancel();
     roadTool.cancel();
   });
+  const villagers = createVillagerInspector(map, camera, population, renderer.villagers, site => {
+    roadTool.cancel();
+    fieldTool.cancel();
+    buildMenu.cancel();
+    fields.select(null);
+    buildings.select(site);
+  });
   const controls = bindCameraControls(camera, map, hud, (x, y) => {
     // Demolish is a shared tool: remove buildings and fields before checking roads.
     if (map.classList.contains("demolishing-road")) {
@@ -158,6 +170,7 @@ async function start() {
       }
     }
     if (roadTool.placeAt(x, y) || buildMenu.placeAt(x, y)) return;
+    if (villagers.click(x,y)) return;
     const world = camera.worldAt(x, y);
     const subregion = canVisitSubregions() ? renderer.subregionAt(...world) : null;
     if (subregion?.point) {
@@ -206,10 +219,10 @@ async function start() {
     const dt = clamp(elapsed, .001, .25);
     lastFrame = now;
 
-    if (!document.hidden) calendar.advance(elapsed);
+    if (!document.hidden && !villagers.paused) calendar.advance(elapsed);
     weather.update(calendar.tick, calendar.month);
     fields.advance(calendar.tick);
-    buildings.advance(calendar.tick);
+    population.advance(calendar.tick);
     const recipe = seasonalLayers(calendar);
     const seasonKey = recipe.map(({style, alpha}) => style + "/" + alpha).join(",");
     const moved = controls.step(dt);
@@ -222,6 +235,7 @@ async function start() {
     const animate = camera.zoom >= 3 && !camera.reducedMotion && !document.hidden;
     const redraw = needsRender || moved || fieldsChanged || buildingOverlayChanged || seasonKey !== previousSeason
       || nextOpacity !== detailOpacity || (animate && !wasAnimating);
+    const villagersChanged = renderer.villagers.update(population, camera, calendar.tick, moved || needsRender);
     if (redraw) {
       detailOpacity = nextOpacity;
       const { count, pending, tier } = renderer.draw(camera, detailOpacity, animate, recipe, buildMenu.placement, now, subregionToggle.checked);
@@ -242,13 +256,14 @@ async function start() {
     const local = weather.sample(...unproject(camera.x, camera.y));
     calendarHUD.update(local);
     weatherEffects.draw(local, now, dt, calendar.speed > 0 && !camera.reducedMotion && !document.hidden);
-    renderer.animate(camera, now, animate);
+    renderer.animate(camera, now, animate, villagersChanged && !redraw);
     clouds.draw(camera, now, moved);
     contours.draw(camera, now, moved);
     fieldTool.draw(now, moved, renderer.fieldLod);
     roadTool.draw(moved);
     inspector.update(camera, renderer.fieldLod);
     buildingInspector.update();
+    villagers.update();
     wasAnimating = animate;
     previousSeason = seasonKey;
     requestAnimationFrame(frame);

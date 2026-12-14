@@ -1,0 +1,128 @@
+import { DETAIL_THRESHOLD } from "../config.js";
+import { hash, mix } from "../math.js";
+import { BUILDINGS } from "../systems/BuildingManager.js";
+import { isChild } from "../systems/Villagers.js";
+import { unproject } from "../world/grid.js";
+import { foliageDepth } from "./depth-foliage.js";
+import { paintPeasant } from "./peasant-art.js";
+
+function itinerary(p, village) {
+  const visit = roles => village.sites.filter(b => roles.includes(BUILDINGS[b.type].role));
+  const pick = choices => choices[p.id % choices.length];
+  const market = pick(visit(["Trade","Logistics"]));
+  const stores = pick(visit(["Storage"]));
+  const church = pick(visit(["Worship"]));
+  const work = p.work ?? p.school;
+  const stops = [p.home,work,stores,market,p.home,work,church].filter(Boolean);
+  return stops.length ? stops : village.sites;
+}
+
+export function createVillagerRenderer(pixi, layer, findPath) {
+  const figures = new Map(), textures = new Map();
+  let lastTick = null;
+  function texture(p, frame) {
+    const female = p.gender === "Female", colour = p.key % 6;
+    const key = [female,colour,frame].join("/");
+    if (!textures.has(key)) textures.set(key,pixi.Texture.from(paintPeasant(female,colour,frame),true));
+    return textures.get(key);
+  }
+
+  function nextLeg(state,p,village) {
+    const stops = itinerary(p,village);
+    if (!village.sites.includes(state.at)) state.at = stops[0];
+    state.path = [];
+    if (!state.at) return;
+    for (let i = 0; i < stops.length; i++) {
+      const to = stops[++state.index % stops.length];
+      if (to === state.at) continue;
+      const path = findPath(state.at,to);
+      if (path.length < 2) continue;
+      state.path = path;
+      state.to = to;
+      return;
+    }
+    state.to = state.at;
+    state.path = findPath(state.at,state.at);
+  }
+
+  function walk(p,village,days,zoom,reduced) {
+    let state = figures.get(p);
+    if (!state) {
+      const sprite = layer.addChild(new pixi.Sprite(texture(p,0)));
+      sprite.anchor.set(.5, .92);
+      const stops = itinerary(p,village);
+      const index = Math.floor(hash(p.key,5)*stops.length);
+      state = {sprite,index,at:stops[index],distance:0,stride:0};
+      figures.set(p,state);
+      nextLeg(state,p,village);
+      state.distance = hash(p.key,6)*Math.max(0,state.path.length-1);
+    }
+    const {sprite} = state;
+    const travel = days*(4+hash(p.key,7)*1.5);
+    state.distance += travel;
+    state.stride += travel;
+    // A short pause at the entrance separates successive errands.
+    if (!state.path.length || state.distance >= state.path.length) {
+      state.distance = 0;
+      state.at = state.to;
+      nextLeg(state,p,village);
+    }
+    const path = state.path;
+    sprite.visible = !!path.length;
+    if (!sprite.visible) return;
+    const i = Math.floor(state.distance);
+    const [x,y] = path[i], [tx,ty] = path[i+1] ?? path[i];
+    const t = state.distance-i;
+    sprite.position.set(mix(x,tx,t),mix(y,ty,t));
+    sprite.zIndex = foliageDepth(sprite.x,sprite.y,village.sites);
+    const frame = reduced || !path[i+1] ? 0 : Math.floor(state.stride*4) % 8;
+    sprite.texture = texture(p,frame);
+    const height = Math.max(8.8,14/zoom)*(isChild(p) ? .74 : 1);
+    if (tx !== x) state.left = tx < x;
+    sprite.scale.set((state.left ? -1 : 1)*height/96,height/96);
+  }
+
+  function clear() {
+    for (const {sprite} of figures.values()) sprite.destroy();
+    figures.clear();
+    lastTick = null;
+  }
+  function update(population, camera, tick, moved) {
+    if (camera.zoom <= DETAIL_THRESHOLD) {
+      if (!figures.size) return false;
+      clear();
+      return true;
+    }
+    if (!moved && tick === lastTick) return false;
+    const days = lastTick === null ? 0 : Math.min(1,tick-lastTick);
+    lastTick = tick;
+    const [u,v] = unproject(camera.x,camera.y);
+    const visible = new Set();
+    for (const village of population.villages) {
+      if (Math.hypot(u-village.u,v-village.v) > 18 + (camera.width+camera.height)/camera.zoom/32) continue;
+      for (const p of village.residents) {
+        visible.add(p);
+        walk(p,village,days,camera.zoom,camera.reducedMotion);
+      }
+    }
+    let changed = !!visible.size;
+    for (const [p,{sprite}] of figures) if (!visible.has(p)) {
+      sprite.destroy();
+      figures.delete(p);
+      changed = true;
+    }
+    return changed;
+  }
+  function pick(camera,x,y) {
+    let closest = null, best = 1;
+    for (const [p,{sprite}] of figures) {
+      if (!sprite.visible) continue;
+      const [sx,sy] = camera.screenAt(sprite.x,sprite.y);
+      const h = sprite.height*camera.zoom;
+      const score = ((sx-x)/Math.max(7,h*.26))**2 + ((sy-y-h*.45)/Math.max(9,h*.55))**2;
+      if (score < best) { best = score; closest = p; }
+    }
+    return closest;
+  }
+  return {update,pick,clear};
+}

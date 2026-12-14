@@ -3,7 +3,6 @@ import { BUILD_CATEGORIES, BUILDINGS, buildingFootprint, entranceSegment, placem
 import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE, project, snapPlacementCell, unproject } from "../world/grid.js";
 import { randomStallAppearance } from "../world/market-stall.js";
 
-const HOVEL_OCCUPANCY = new Map([["hovel-2x2", 2], ["hovel-2x3", 3], ["hovel-3x3", 4]]);
 // Q turns the building clockwise on screen in 45° steps. A diagonal placement
 // reads 45° anticlockwise of the square one with the same rotation, so each
 // square orientation is followed by the next rotation turned onto the diagonal.
@@ -90,10 +89,11 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
       const name = document.createElement("strong");
       name.textContent = entry.name;
       const description = document.createElement("span");
-      const occupancy = HOVEL_OCCUPANCY.get(entry.id.replace(/-stone$/, ""));
+      const occupancy = entry.beds;
       description.textContent = occupancy === undefined
         ? entry.width + " × " + entry.height + " cells"
-          + (entry.workerCapacity ? ` · ${entry.workerCapacity} workers` : "")
+          + (entry.workerCapacity ? ` · ${entry.workerCapacity} worker${entry.workerCapacity === 1 ? "" : "s"}` : "")
+          + (entry.seats ? ` · ${entry.seats} pupils` : "")
           + (entry.constraint ? " · " + placementHint(entry.id) : "")
         : `Houses ${occupancy} people`;
       item.append(name, description);

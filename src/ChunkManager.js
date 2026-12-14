@@ -7,6 +7,8 @@ import { makePlacementObstacles, makeSiteObstacle } from "./render/cropland.js";
 import { makeGrassPainter } from "./render/grass-cover.js";
 import { makeGroundPainter } from "./render/ground.js";
 import { makeLandUse } from "./render/land-use.js";
+import { makeFootpaths } from "./systems/Footpaths.js";
+import { createVillagerRenderer } from "./render/villagers.js";
 import { makeSettlements } from "./render/settlement.js";
 import { paintShoreDetails } from "./render/shore-detail.js";
 import { makeVegetationPainter } from "./render/vegetation.js";
@@ -152,6 +154,11 @@ export class ChunkManager {
     this.structures = createBuildingRenderer(pixi, structureWorld, buildingManager, settlements);
     // BuildingRenderer creates selection, depth-sorted objects, then placement preview.
     this.drawDepthFoliage = makeDepthFoliage(pixi, structureWorld.children[1]);
+    const paths = makeFootpaths(buildingManager, roadManager, roadLayer, waterways, landAt, settlements);
+    this.villagers = createVillagerRenderer(pixi, structureWorld.children[1], paths);
+    buildingManager.addEventListener("footprintchange", this.villagers.clear);
+    roadManager.addEventListener("roadplaced", this.villagers.clear);
+    roadManager.addEventListener("roaddemolished", this.villagers.clear);
     this.seasons = new Map();
     this.seasonOrder = "";
     this.seasonLayerFor = style => {

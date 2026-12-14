@@ -40,7 +40,7 @@ export class Camera {
 
   get narrow() { return this.#narrow.matches; }
   get reducedMotion() { return this.#reducedMotion.matches; }
-  get settlementZoom() { return this.narrow ? 1.10 : 1.52; }
+  get settlementZoom() { return this.narrow ? 1.55 : 2.25; }
   get targetZoom() { return this.#target.zoom; }
   get projection() { return projectionAt(this.zoom); }
 

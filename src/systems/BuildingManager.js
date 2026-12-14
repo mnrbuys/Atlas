@@ -23,6 +23,7 @@ const catalog = [
   ["hovel-3x3-stone","Stone Hovel · 4 × 4","housing",4,4,"hovel","Housing"],
   ["timber-church","Timber Church","civic",4,6,"church","Worship"],
   ["stone-church","Stone Church","civic",4,6,"church","Worship"],
+  ["school","School","civic",4,5,"workshop","Education"],
   ["tavern","Tavern","civic",5,5,"workshop","Hospitality"],
   ["small-farmhouse","Small Farmhouse","food",3,5,"cottage","Agriculture"],
   ["farmhouse","Farmhouse","food",5,6,"cottage","Agriculture"],
@@ -64,11 +65,14 @@ const ARCHITECTURE={"water-mill":"mill",blacksmith:"forge",bloomery:"forge",farm
 // Storage capacity where it differs from the role default.
 const CAPACITY={"small-granary":15,"small-storehouse":30,storehouse:120};
 const FARMHOUSE_WORKERS=new Map([["farmhouse",4],["small-farmhouse",2]]);
+const HOVEL_BEDS={"hovel-2x2":2,"hovel-2x3":3,"hovel-3x3":4};
 export const BUILDINGS=Object.freeze(Object.fromEntries(catalog.map(([id,name,category,width,height,appearance,role,constraint,inputs,outputs])=>[id,{
   id,name,category,width,height,appearance,role,constraint,architecture:ARCHITECTURE[id]??appearance,
   recipe:outputs?{inputs,outputs,days:constraint==="rock"?6:4}:null,
   capacity:CAPACITY[id]??(role==="Storage"||role==="Logistics"?60:20),
-  workerCapacity:FARMHOUSE_WORKERS.get(id),
+  beds:HOVEL_BEDS[id.replace(/-stone$/, "")],
+  seats:id==="school"?8:0,
+  workerCapacity:role==="Housing"?0:FARMHOUSE_WORKERS.get(id)??(outputs?2:1),
 }])));
 export const buildings=[];
 export function nearestFarmhouse({u0,v0,u1,v1}) {
@@ -208,6 +212,7 @@ function diagonalWaterAccess(rect,probe){
 export function productionStatus(building){
   const {recipe,capacity}=BUILDINGS[building.type];
   if(!recipe)return "No production recipe";
+  if(!building.workRate)return "Waiting for workers";
   if(total(building.inventory.output)+total(recipe.outputs)>capacity)return "Output buffer full";
   if(!hasInputs(building.inventory.input,recipe.inputs))return "Waiting for inputs";
   return "Working · "+Math.floor(building.progress/recipe.days*100)+"%";
@@ -292,7 +297,7 @@ export class BuildingManager extends EventTarget {
     const building={...rect,id,type,rotation,waterEdge,terrainStatus:status,
       ...(BUILDINGS[type].architecture==="hovel"?{appearanceSeed:hovelAppearance(siteSeed(rect))}:{}),
       ...stall,
-      inventory:{input:{},output:{}},progress:0};
+      inventory:{input:{},output:{}},progress:0,workerCount:0,workRate:0,activeDays:0};
     this.buildings.push(building);this.dispatchEvent(new CustomEvent("footprintchange",{detail:building}));this.select(building);return building;
   }
   setStallCanopy(building, canopy) {
@@ -309,16 +314,21 @@ export class BuildingManager extends EventTarget {
   advance(tick){
     if(tick<=this.tick)return;const days=tick-this.tick;this.tick=tick;
     for(const building of this.buildings){
-      const {recipe,capacity}=BUILDINGS[building.type];if(!recipe)continue;
+      const {recipe,capacity}=BUILDINGS[building.type];if(!building.workRate)continue;
+      if(!recipe){building.activeDays+=days;continue;}
       const {input,output}=building.inventory,room=()=>total(output)+total(recipe.outputs)<=capacity;
       if(!room()||!hasInputs(input,recipe.inputs))continue;
-      building.progress+=days;
+      building.activeDays+=days;
+      building.progress+=days*building.workRate;
       while(building.progress>=recipe.days&&room()&&hasInputs(input,recipe.inputs)){
         building.progress-=recipe.days;
         for(const [item,amount] of Object.entries(recipe.inputs))input[item]-=amount;
         for(const [item,amount] of Object.entries(recipe.outputs))output[item]=(output[item]??0)+amount;
       }
-      if(!room()||!hasInputs(input,recipe.inputs))building.progress=0;
+      if(!room()||!hasInputs(input,recipe.inputs)){
+        building.activeDays-=building.progress/building.workRate;
+        building.progress=0;
+      }
     }
   }
 }

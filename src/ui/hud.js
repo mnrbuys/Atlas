@@ -9,7 +9,8 @@ import { drawIcon, icon } from "./decoration.js";
 
 const el = id => document.getElementById(id);
 
-export function createHud(camera, roads, riverNames) {
+export function createHud(camera, roads, riverNames, towns) {
+  const centres = new Map(towns);
   const labels = el("labels");
   const directory = el("places");
   const regionalTab = el("regional");
@@ -146,7 +147,11 @@ export function createHud(camera, roads, riverNames) {
     selectPlace(place);
     if (place.viewpoint) camera.flyTo(place.x, place.y, place.zoom ? place.zoom * (camera.narrow ? .79 : 1) : camera.narrow ? .9 : 1.11);
     else if (place.region) camera.flyTo(place.x, place.y, .15 / MAP_SCALE);
-    else camera.flyTo(place.x - 62, place.y - 24, camera.settlementZoom);
+    else {
+      const centre = centres.get(place.name);
+      const [x,y] = centre ? project(...centre) : [place.x,place.y];
+      camera.flyTo(x, y, camera.settlementZoom);
+    }
   }
 
   function resetCamera() {

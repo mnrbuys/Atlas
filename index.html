@@ -19,6 +19,8 @@
 <div id="edge-blur" aria-hidden="true"></div>
 <div id="frame" aria-hidden="true"><i class="corner"></i><i class="corner"></i><i class="corner"></i><i class="corner"></i></div>
 <div id="labels" aria-label="Places on the map"></div>
+<div id="villager-tip" role="tooltip" hidden></div>
+<dialog id="villager-dialog" class="build-paper" aria-labelledby="register-title"></dialog>
 <div id="field-signs" aria-hidden="true"></div>
 
 <header>
@@ -50,6 +52,7 @@
     <div><dt>Zoom</dt><dd id="zoom-value">&mdash;</dd></div>
     <div><dt>Chunks</dt><dd id="chunks">0</dd></div>
   </dl>
+  <button type="button" id="village-roster" aria-haspopup="dialog" hidden></button>
   <button type="button" class="mobile-directory" id="places-toggle" aria-expanded="false" aria-controls="directory-places">Places<canvas class="icon" data-icon="chevron" aria-hidden="true"></canvas></button>
   <div id="directory-places" class="directory-places">
     <h2>Places of interest</h2>
@@ -133,6 +136,7 @@
   </div>
   <p id="building-terrain"></p>
   <p id="building-coordinates"></p>
+  <div id="building-people" hidden></div>
   <div id="building-canopy" hidden>
     <label for="building-canopy-style">Canopy style</label>
     <select id="building-canopy-style"></select>

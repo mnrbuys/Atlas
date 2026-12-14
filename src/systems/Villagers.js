@@ -1,0 +1,354 @@
+import { BUILDINGS } from "./BuildingManager.js";
+import { DAYS_PER_MONTH, MONTHS_PER_YEAR } from "./Calendar.js";
+import { hash } from "../math.js";
+
+const YEAR = DAYS_PER_MONTH * MONTHS_PER_YEAR;
+const ADULT = 16;
+const STARVATION = 21;
+const PORTIONS = 24;
+export const HIGH_MORALE = 85;
+export const LOW_MORALE = 75;
+const FOOD = ["Bread", "Fish", "Smoked Fish", "Game", "Cheese", "Meat", "Raw Milk"];
+const SKILLS = ["Unskilled", "Skilled", "Highly skilled"];
+const TRADES = {
+  "timber-church":"Clerk", "stone-church":"Clerk", school:"Teacher", tavern:"Innkeeper",
+  "small-farmhouse":"Farmer", farmhouse:"Farmer", "small-granary":"Granary keeper", granary:"Granary keeper",
+  "water-mill":"Miller", windmill:"Miller", bakery:"Baker", malthouse:"Maltster", "brew-house":"Brewer",
+  barn:"Herdsman", "cow-pasture":"Cowherd", "sheep-pasture":"Shepherd", "horse-pasture":"Groom",
+  dairy:"Dairy worker", butcher:"Butcher", tannery:"Tanner", "logging-camp":"Woodcutter",
+  "sawyer-yard":"Sawyer", "charcoal-burner":"Charcoal burner", woodworker:"Woodworker",
+  "hunters-lodge":"Hunter", fishery:"Fisher", "fish-pond":"Fisher", "salt-house":"Salt maker",
+  smokehouse:"Fish smoker", "surface-mine":"Miner", "deep-mine":"Miner", mason:"Mason",
+  "potters-workshop":"Potter", bloomery:"Smelter", blacksmith:"Blacksmith",
+  "small-storehouse":"Storekeeper", storehouse:"Storekeeper", "trade-house":"Merchant", "market-stall":"Trader",
+};
+const names = {
+  Male: "Edwin Godric Oswin Wulfstan Leofric Aldred Ælfric Wulfric Odo Edward Ralph Gilbert Hugh Simon Thomas William".split(" "),
+  Female: "Edith Wulfhild Ælfgifu Mildred Matilda Alice Agnes Emma Joan Beatrice Margaret Eadgyth Isabel Godiva Avice Hilda".split(" "),
+};
+const bynames = "Atwood Croft Baker Underhill Hill Reed Ford Brook Cooper Green Wood Fletcher Miller Dale Marsh Weaver Field Shepherd".split(" ");
+const choose = (list, seed, salt) => list[Math.floor(hash(seed, salt) * list.length)];
+export const fullName = p => p.name + " " + p.surname;
+export const isChild = p => p.age < ADULT;
+export const occupation = p => p.work ? TRADES[p.work.type] : isChild(p) ? (p.school ? "Pupil" : "Child") : "Unassigned";
+export const experience = p => p.education + (p.practice[occupation(p)] ?? 0);
+export const level = p => experience(p) >= 180 ? 2 : experience(p) >= 60 ? 1 : 0;
+export const skill = p => SKILLS[level(p)];
+export const workRate = p => [1, 1.25, 1.5][level(p)];
+export const centre = b => [(b.u0 + b.u1)/2, (b.v0 + b.v1)/2];
+const beds = b => BUILDINGS[b.type].beds ?? 0;
+const church = b => BUILDINGS[b.type].role === "Worship";
+const foodUnits = b => FOOD.reduce((n, item) => n + (b.inventory.output[item] ?? 0), 0);
+
+// The root counts as generation one. Keep records after death or departure
+// so a child can still trace both branches.
+export function generations(p) {
+  const rows = [[p]];
+  while (rows.length < 4) {
+    const parents = [...new Set(rows.at(-1).flatMap(person => person.parents))];
+    if (!parents.length) break;
+    rows.push(parents);
+  }
+  return rows;
+}
+
+export class Village {
+  residents = [];
+  records = [];
+  history = [];
+  portions = 0;
+  elapsed = 0;
+  revision = 0;
+  nextFamily = 1;
+
+  constructor(name, sites, seed) {
+    this.name = name;
+    this.sites = sites;
+    this.seed = seed;
+    [this.u,this.v] = centre(sites[0]);
+    this.refresh();
+  }
+
+  person(gender, age, surname, family, parents = [], status = "Resident") {
+    const id = this.records.length + 1;
+    const key = this.seed * 10000 + id;
+    const p = {
+      id, key, gender, age, name:choose(names[gender],key,1), surname, family, parents, status,
+      tier:"Peasant", spouse:null, children:[], home:null, school:null, work:null,
+      birthday:Math.floor(hash(key,2)*YEAR), lifespan:65 + Math.floor(hash(key,3)*21),
+      education:0, practice:{}, hunger:0, morale:100,
+    };
+    const used = new Set(this.records.filter(other => other.surname === surname).map(other => other.name));
+    if (used.has(p.name)) p.name = names[gender].find(name => !used.has(name)) ?? p.name;
+    this.records.push(p);
+    for (const parent of parents) parent.children.push(p);
+    if (status === "Resident") this.residents.push(p);
+    return p;
+  }
+
+  ancestors(p, depth) {
+    if (!depth) return;
+    const father = this.person("Male", 64, p.surname, null, [], "Deceased");
+    const mother = this.person("Female", 61, choose(bynames,p.key,9), null, [], "Deceased");
+    father.spouse = mother;
+    mother.spouse = father;
+    p.parents = [father,mother];
+    for (const parent of p.parents) {
+      parent.children.push(p);
+      this.ancestors(parent, depth-1);
+    }
+  }
+
+  arrive(size) {
+    const family = size > 1 ? this.nextFamily++ : null;
+    const surname = bynames[(this.seed + this.records.length) % bynames.length];
+    const man = this.person(size === 1 && this.records.length % 2 ? "Female" : "Male",
+      size > 1 ? 35 : 23, surname, family);
+    this.ancestors(man, 3);
+    if (family) {
+      const wife = this.person("Female", 32, surname, family);
+      man.spouse = wife;
+      wife.spouse = man;
+      this.ancestors(wife, 3);
+      for (let i = 2; i < size; i++) this.person(i === 2 ? "Female" : "Male",
+        i === 2 ? 10 : 6, surname, family, [man,wife]);
+    }
+    this.refresh();
+    this.fillJobs();
+    this.note(size === 1 ? fullName(man) + " arrived." : "The " + surname + " family arrived.");
+  }
+
+  note(message) {
+    this.history.unshift(message);
+    this.history.length = Math.min(6, this.history.length);
+  }
+
+  occupants(site) { return this.residents.filter(p => p.home === site); }
+  workers(site) { return this.residents.filter(p => p.work === site); }
+  pupils(site) { return this.residents.filter(p => p.school === site); }
+  get homes() { return this.sites.filter(beds); }
+  get food() { return this.portions + this.sites.reduce((n,b) => n + foodUnits(b)*PORTIONS, 0); }
+  get morale() {
+    return Math.round(this.residents.reduce((n,p) => n + p.morale, 0) / (this.residents.length || 1));
+  }
+
+  rehouse() {
+    const homes = this.homes.sort((a,b) => beds(a)-beds(b));
+    const groups = new Map();
+    for (const p of this.residents) {
+      const key = p.family ?? p;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(p);
+    }
+    // Families get an exclusive home. Unattached adults can lodge together.
+    const used = new Map();
+    const households = [...groups.values()].sort((a,b) =>
+      Number(!!b[0].family)-Number(!!a[0].family) || b.length-a.length);
+    for (const group of households) {
+      const fits = b => {
+        const tenants = used.get(b) ?? [];
+        return beds(b) >= tenants.length + group.length &&
+          (!tenants.length || (!group[0].family && !tenants[0].family));
+      };
+      const previous = group[0].home;
+      const home = homes.includes(previous) && fits(previous) ? previous : homes.find(fits);
+      if (home) used.set(home, [...(used.get(home) ?? []), ...group]);
+      for (const p of group) p.home = home ?? null;
+    }
+  }
+
+  refresh() {
+    this.rehouse();
+    const service = this.sites.some(church);
+    for (const p of this.residents) {
+      if (!this.sites.includes(p.work)) p.work = null;
+      if (!this.sites.includes(p.school) || !isChild(p)) p.school = null;
+      p.service = service;
+      p.morale = (p.home ? 30 : 0) + (service ? 20 : 0) + Math.max(0, 50 - p.hunger*10);
+    }
+    this.staffing();
+    this.revision++;
+  }
+
+  staffing() {
+    for (const b of this.sites) {
+      b.workerCount = 0;
+      b.workRate = 0;
+    }
+    for (const p of this.residents) if (p.work) {
+      p.work.workerCount++;
+      p.work.workRate += workRate(p);
+    }
+  }
+
+  assign(p, site) {
+    if (!this.residents.includes(p) || (site && !this.sites.includes(site))) return false;
+    const child = isChild(p);
+    if (site) {
+      const def = BUILDINGS[site.type];
+      if (child ? this.pupils(site).length >= def.seats : site.workerCount >= def.workerCapacity) return false;
+    }
+    if (child) p.school = site;
+    else {
+      this.learnTrade(p);
+      p.work = site;
+      p.lastPractice = site?.activeDays ?? 0;
+    }
+    this.staffing();
+    this.revision++;
+    return true;
+  }
+
+  learnTrade(p) {
+    if (!p.work) return;
+    const trade = occupation(p);
+    const days = p.work.activeDays - p.lastPractice;
+    p.practice[trade] = Math.min(180, (p.practice[trade] ?? 0) + days);
+    p.lastPractice = p.work.activeDays;
+  }
+
+  fillJobs(sites = this.sites) {
+    const idle = this.residents.filter(p => !isChild(p) && !p.work);
+    for (const b of sites) {
+      while (idle.length && b.workerCount < BUILDINGS[b.type].workerCapacity) this.assign(idle.shift(), b);
+    }
+  }
+
+  eat() {
+    if (!this.portions) {
+      const source = this.sites.find(b => foodUnits(b));
+      if (!source) return false;
+      source.inventory.output[FOOD.find(item => source.inventory.output[item] > 0)]--;
+      this.portions = PORTIONS;
+    }
+    this.portions--;
+    return true;
+  }
+
+  remove(p, status) {
+    this.residents.splice(this.residents.indexOf(p), 1);
+    p.status = status;
+    p.work = p.home = p.school = null;
+    this.note(fullName(p) + " " + status.toLowerCase() + ".");
+  }
+
+  migrate() {
+    if (this.morale >= HIGH_MORALE || (!this.residents.length && this.food)) {
+      const vacant = this.homes.find(b => !this.occupants(b).length);
+      const shared = this.homes.some(b => this.occupants(b).length < beds(b) &&
+        this.occupants(b).every(p => !p.family));
+      if (vacant) this.arrive(beds(vacant) >= 3 ? 3 : 1);
+      else if (shared) this.arrive(1);
+    } else if (this.residents.length && this.morale < LOW_MORALE) {
+      const first = this.residents.reduce((a,b) => a.morale <= b.morale ? a : b);
+      for (const p of [...this.residents]) {
+        if (p === first || (first.family && p.family === first.family)) this.remove(p,"Moved away");
+      }
+      this.refresh();
+    }
+  }
+
+  newYear() {
+    if (this.morale < HIGH_MORALE) return;
+    // Grown children may start a household of their own if there is space.
+    const empty = this.homes.find(b => !this.occupants(b).length);
+    if (empty) {
+      const singles = this.residents.filter(p => !p.spouse && p.age >= 18);
+      const man = singles.find(p => p.gender === "Male");
+      if (man) {
+        const kin = new Set(generations(man).flat());
+        const wife = singles.find(p => p.gender === "Female" && !generations(p).flat().some(a => kin.has(a)));
+        if (wife) {
+          man.spouse = wife;
+          wife.spouse = man;
+          man.family = wife.family = this.nextFamily++;
+          man.home = wife.home = empty;
+          this.note(fullName(man) + " married " + fullName(wife) + ".");
+          this.refresh();
+        }
+      }
+    }
+    for (const mother of [...this.residents]) {
+      if (mother.gender !== "Female" || mother.age > 40 || !mother.home || !this.residents.includes(mother.spouse)
+        || this.occupants(mother.home).length >= beds(mother.home) || mother.children.some(p => p.age < 2)) continue;
+      const child = this.person(this.elapsed/YEAR % 2 ? "Female" : "Male", 0,
+        mother.spouse.surname, mother.family, [mother.spouse,mother]);
+      child.birthday = 0;
+      this.note(fullName(child) + " was born.");
+    }
+    this.refresh();
+  }
+
+  nextDay() {
+    this.elapsed++;
+    // Give first claim on scarce food to the hungriest residents.
+    for (const p of [...this.residents].sort((a,b) => b.hunger-a.hunger)) {
+      if (this.elapsed % YEAR === p.birthday) p.age++;
+      if (p.age >= p.lifespan) { this.remove(p,"Died of old age"); continue; }
+      p.hunger = this.eat() ? 0 : p.hunger+1;
+      if (p.hunger >= STARVATION) { this.remove(p,"Died of starvation"); continue; }
+      if (p.school && isChild(p)) p.education = Math.min(180, p.education + (p.school.workRate || .5));
+      this.learnTrade(p);
+    }
+    this.refresh();
+    if (this.elapsed % YEAR === 0) this.newYear();
+    if (this.elapsed % DAYS_PER_MONTH === 0) this.migrate();
+  }
+}
+
+export class Villagers {
+  constructor(manager, towns) {
+    this.manager = manager;
+    this.villages = towns.map(({name, sites}, i) => {
+      const village = new Village(name, sites, i+1);
+      village.arrive(4);
+      village.arrive(3);
+      village.arrive(1);
+      village.arrive(1);
+      return village;
+    });
+    manager.addEventListener("footprintchange", ({detail:site}) => {
+      let village = this.forSite(site);
+      if (village) {
+        village.sites.splice(village.sites.indexOf(site),1);
+        village.refresh();
+        if (!village.sites.length && !village.residents.length) this.villages.splice(this.villages.indexOf(village),1);
+        return;
+      }
+      village = this.near(...centre(site));
+      if (!village) {
+        const n = site.id;
+        village = new Village("Hamlet " + n, [site], n);
+        this.villages.push(village);
+      } else {
+        village.sites.push(site);
+        village.refresh();
+      }
+      if (!village.residents.length && beds(site)) {
+        site.inventory.output.Bread = 5;
+        village.arrive(beds(site) >= 3 ? 3 : 1);
+      }
+      village.fillJobs([site]);
+    });
+  }
+
+  near(u,v) {
+    let nearest = null, distance = 16;
+    for (const village of this.villages) {
+      const d = Math.hypot(u-village.u,v-village.v);
+      if (d < distance) { nearest = village; distance = d; }
+    }
+    return nearest;
+  }
+  forSite(b) { return this.villages.find(v => v.sites.includes(b)); }
+
+  advance(tick) {
+    // Split long frames at midnight so meals, deaths and changes to staffing
+    // affect the next day's production even at 10×.
+    while (this.manager.tick < tick) {
+      const midnight = Math.floor(this.manager.tick)+1;
+      this.manager.advance(Math.min(midnight,tick));
+      if (tick >= midnight) for (const village of this.villages) village.nextDay();
+    }
+  }
+}
