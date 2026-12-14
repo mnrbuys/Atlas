@@ -4,7 +4,7 @@ import { BUILDINGS } from "../systems/BuildingManager.js";
 import { isChild } from "../systems/Villagers.js";
 import { unproject } from "../world/grid.js";
 import { foliageDepth } from "./depth-foliage.js";
-import { paintPeasant } from "./peasant-art.js";
+import { PEASANT_HEIGHT, paintWalker, peasantLOD } from "./peasant-art.js";
 
 function itinerary(p, village) {
   const visit = roles => village.sites.filter(b => roles.includes(BUILDINGS[b.type].role));
@@ -20,10 +20,10 @@ function itinerary(p, village) {
 export function createVillagerRenderer(pixi, layer, findPath) {
   const figures = new Map(), textures = new Map();
   let lastTick = null;
-  function texture(p, frame) {
+  function texture(p, frame, lod) {
     const female = p.gender === "Female", colour = p.key % 6;
-    const key = [female,colour,frame].join("/");
-    if (!textures.has(key)) textures.set(key,pixi.Texture.from(paintPeasant(female,colour,frame),true));
+    const key = [female,colour,frame,lod].join("/");
+    if (!textures.has(key)) textures.set(key,pixi.Texture.from(paintWalker(female,colour,frame,lod),true));
     return textures.get(key);
   }
 
@@ -48,7 +48,7 @@ export function createVillagerRenderer(pixi, layer, findPath) {
   function walk(p,village,days,zoom,reduced) {
     let state = figures.get(p);
     if (!state) {
-      const sprite = layer.addChild(new pixi.Sprite(texture(p,0)));
+      const sprite = layer.addChild(new pixi.Sprite());
       sprite.anchor.set(.5, .92);
       const stops = itinerary(p,village);
       const index = Math.floor(hash(p.key,5)*stops.length);
@@ -75,11 +75,14 @@ export function createVillagerRenderer(pixi, layer, findPath) {
     const t = state.distance-i;
     sprite.position.set(mix(x,tx,t),mix(y,ty,t));
     sprite.zIndex = foliageDepth(sprite.x,sprite.y,village.sites);
-    const frame = reduced || !path[i+1] ? 0 : Math.floor(state.stride*4) % 8;
-    sprite.texture = texture(p,frame);
-    const height = Math.max(8.8,14/zoom)*(isChild(p) ? .74 : 1);
+    const height = PEASANT_HEIGHT * (isChild(p) ? .74 : 1);
+    const lod = peasantLOD(height * zoom);
+    const frame = reduced || !path[i+1] || lod < 2 ? 0 : Math.floor(state.stride*4) % 8;
+    sprite.texture = texture(p,frame,lod);
+    sprite.alpha = Math.min(1, (zoom - DETAIL_THRESHOLD) * 2);
     if (tx !== x) state.left = tx < x;
-    sprite.scale.set((state.left ? -1 : 1)*height/96,height/96);
+    const scale = height / sprite.texture.height;
+    sprite.scale.set(state.left ? -scale : scale,scale);
   }
 
   function clear() {
@@ -116,7 +119,7 @@ export function createVillagerRenderer(pixi, layer, findPath) {
   function pick(camera,x,y) {
     let closest = null, best = 1;
     for (const [p,{sprite}] of figures) {
-      if (!sprite.visible) continue;
+      if (!sprite.visible || sprite.alpha < .2) continue;
       const [sx,sy] = camera.screenAt(sprite.x,sprite.y);
       const h = sprite.height*camera.zoom;
       const score = ((sx-x)/Math.max(7,h*.26))**2 + ((sy-y-h*.45)/Math.max(9,h*.55))**2;
