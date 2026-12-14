@@ -228,9 +228,9 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
       cursor = [x, y];
       update(true);
       if (!placement || placement.reason) return true;
-      const building = manager.create(blueprint.id, placement.rect.u0, placement.rect.v0,
+      const building = manager.place(blueprint.id, placement.rect.u0, placement.rect.v0,
         headingRotation(heading), appearance, headingDiagonal(heading));
-      if (building) finish(blueprint.name + " constructed.");
+      if (building) finish(blueprint.name + " · Construction site placed.");
       return true;
     },
   };

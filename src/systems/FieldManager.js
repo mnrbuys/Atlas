@@ -101,7 +101,7 @@ export class FieldManager extends EventTarget {
     const {u0, v0, u1, v1} = shape;
     if (!pastureType && !this.farmhouse(shape)) return FARMHOUSE_REQUIRED;
     // Livestock need a barn for shelter and fodder before any pasture is laid out.
-    if (pastureType && !buildings.some(building => building.type === "barn")) return BARN_REQUIRED;
+    if (pastureType && !buildings.some(building => !building.construction && building.type === "barn")) return BARN_REQUIRED;
     if (u0 < 0 || v0 < 0 || u1 > MAP_WIDTH || v1 > MAP_HEIGHT) return "The plot must stay inside the map.";
     if (shape.poly) {
       const {poly} = shape;
@@ -377,7 +377,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
     map.classList.toggle("field-corner-set",false);
     status.textContent = message || (active ? IDLE : "");
     // Say up front when a pasture cannot be laid out yet.
-    if (active && !message && pastureType && !buildings.some(building => building.type === "barn")) status.textContent = BARN_REQUIRED;
+    if (active && !message && pastureType && !buildings.some(building => !building.construction && building.type === "barn")) status.textContent = BARN_REQUIRED;
   }
   function fail(reason) {
     flashUntil = performance.now()+620;

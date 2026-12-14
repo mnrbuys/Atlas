@@ -20,14 +20,14 @@ const wallLen=p=>Math.hypot(p(1,0)[0]-p(0,0)[0],p(1,0)[1]-p(0,0)[1])||1;
 const OAK='#46331f';
 
 // Round-headed window: a dark opening in a lighter stone surround.
-function roundWindow(c,p,s,w,z,h,lit,lod,frame=lit?'#b6ab92':'#8a8170'){
+export function roundWindow(c,p,s,w,z,h,lit,lod,frame=lit?'#b6ab92':'#8a8170'){
   const arch=(ww,zz,hh)=>{const pts=[p(s-ww,zz),p(s+ww,zz)];
     for(let i=0;i<=6;i++){const a=i/6*Math.PI;pts.push(p(s+Math.cos(a)*ww,zz+hh-ww*2.2+Math.sin(a)*ww*2.2));}return pts;};
   if(lod<2)poly(c,arch(w*1.35,z-.2,h+.4),frame);
   poly(c,arch(w,z,h),'#221d19');
 }
 // Upright split logs or boards, following a gable top when `rise` is set.
-function uprights(c,p,{base,h,rise=0,lod,seed,lit,len,width=.7}){
+export function uprights(c,p,{base,h,rise=0,lod,seed,lit,len,width=.7}){
   const top=s=>h+(rise?2*rise*Math.min(s,1-s):0);
   const sun=['#7a6146','#6e563e','#836a4d','#735a41'],shade=['#57452f','#4e3e2c','#5e4a34','#523f2d'];
   const pal=lit?sun:shade;
@@ -61,7 +61,7 @@ function cap(k,e,rise,{sun,shade,lines}){
   line(k.c,peak,up(peak,1.8),'#2f2a26',.18);line(k.c,up(peak,1.25),[peak[0]+.45,peak[1]-1.25],'#2f2a26',.14);
   return peak;
 }
-function tower(k,rect,h,{timber}){
+export function tower(k,rect,h,{timber}){
   const g=k.quad(...rect),e=g.map(q=>up(q,h)),c=k.c;
   for(let i=0;i<4;i++){
     if(!visible(i,k.turn))continue;

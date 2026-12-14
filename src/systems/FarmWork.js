@@ -2,6 +2,7 @@ import { BUILDINGS } from "./BuildingManager.js";
 import { DAYS_PER_MONTH, MONTHS_PER_YEAR } from "./Calendar.js";
 import { fieldCells } from "./field-shape.js";
 import { PLACEMENT_CELL_SIZE as CELL, project } from "../world/grid.js";
+import { travel, WALK_SPEED } from "./Footpaths.js";
 import { mix } from "../math.js";
 import { workRate } from "./Villagers.js";
 
@@ -12,7 +13,7 @@ const PASSES = {
   Sowing: {to:"Sown", speed:6},
   Harvesting: {to:"Stubble", speed:4},
 };
-const WALK_SPEED = 8; // placement cells per day
+
 const EPS = 1e-8;
 
 // Use the same long axis as the painted furrows. Split a concave plot at
@@ -152,17 +153,6 @@ function claim(worker, fields, from, path) {
     worker.farmTask = task;
     return task;
   }
-}
-
-function travel(task, days) {
-  const distance = task.path.length-1;
-  const used = Math.min(days,(distance-task.travel)/WALK_SPEED);
-  task.travel = Math.min(distance,task.travel+used*WALK_SPEED);
-  const i = Math.floor(task.travel);
-  const a = task.path[i], b = task.path[i+1] ?? a;
-  task.position = a.map((x,j)=>mix(x,b[j],task.travel-i));
-  task.left = b[0]<a[0];
-  return used;
 }
 
 export function workFields(worker, fields, crops, path, start, end) {

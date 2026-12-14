@@ -1,3 +1,4 @@
+import { advanceConstruction, WORKSHOP } from "./Construction.js";
 import { BUILDINGS } from "./BuildingManager.js";
 import { DAYS_PER_MONTH, MONTHS_PER_YEAR } from "./Calendar.js";
 import { hash } from "../math.js";
@@ -11,6 +12,7 @@ export const LOW_MORALE = 75;
 const FOOD = ["Bread", "Fish", "Smoked Fish", "Game", "Cheese", "Meat", "Raw Milk"];
 const SKILLS = ["Unskilled", "Skilled", "Highly skilled"];
 const TRADES = {
+  "builders-workshop":"Builder",
   "timber-church":"Clerk", "stone-church":"Clerk", school:"Teacher", tavern:"Innkeeper",
   "small-farmhouse":"Farmer", farmhouse:"Farmer", "small-granary":"Granary keeper", granary:"Granary keeper",
   "water-mill":"Miller", windmill:"Miller", bakery:"Baker", malthouse:"Maltster", "brew-house":"Brewer",
@@ -30,7 +32,7 @@ const bynames = "Atwood Croft Baker Underhill Hill Reed Ford Brook Cooper Green 
 const choose = (list, seed, salt) => list[Math.floor(hash(seed, salt) * list.length)];
 export const fullName = p => p.name + " " + p.surname;
 export const isChild = p => p.age < ADULT;
-export const occupation = p => p.work ? TRADES[p.work.type] : isChild(p) ? (p.school ? "Pupil" : "Child") : "Unassigned";
+export const occupation = p => p.buildTask ? "Builder" : p.work ? TRADES[p.work.type] : isChild(p) ? (p.school ? "Pupil" : "Child") : "Unassigned";
 export const experience = p => p.education + (p.practice[occupation(p)] ?? 0);
 export const level = p => experience(p) >= 180 ? 2 : experience(p) >= 60 ? 1 : 0;
 export const skill = p => SKILLS[level(p)];
@@ -61,11 +63,11 @@ export class Village {
   revision = 0;
   nextFamily = 1;
 
-  constructor(name, sites, seed) {
+  constructor(name, sites, seed, anchor = sites[0]) {
     this.name = name;
     this.sites = sites;
     this.seed = seed;
-    [this.u,this.v] = centre(sites[0]);
+    [this.u,this.v] = centre(anchor);
     this.refresh();
   }
 
@@ -99,7 +101,7 @@ export class Village {
     }
   }
 
-  arrive(size) {
+  arrive(size, jobs = this.sites) {
     const family = size > 1 ? this.nextFamily++ : null;
     const surname = bynames[(this.seed + this.records.length) % bynames.length];
     const man = this.person(size === 1 && this.records.length % 2 ? "Female" : "Male",
@@ -114,7 +116,7 @@ export class Village {
         i === 2 ? 10 : 6, surname, family, [man,wife]);
     }
     this.refresh();
-    this.fillJobs();
+    this.fillJobs(jobs);
     this.note(size === 1 ? fullName(man) + " arrived." : "The " + surname + " family arrived.");
   }
 
@@ -163,6 +165,7 @@ export class Village {
     for (const p of this.residents) {
       if (p.work && !this.sites.includes(p.work)) {
         p.farmTask?.cancel();
+        p.buildTask?.cancel();
         p.farmPosition = p.work = null;
       }
       if (!this.sites.includes(p.school) || !isChild(p)) p.school = null;
@@ -195,6 +198,7 @@ export class Village {
     else {
       this.learnTrade(p);
       p.farmTask?.cancel();
+      p.buildTask?.cancel();
       p.farmPosition = null;
       p.work = site;
       p.lastPractice = site?.activeDays ?? 0;
@@ -213,7 +217,7 @@ export class Village {
   }
 
   fillJobs(sites = this.sites) {
-    const idle = this.residents.filter(p => !isChild(p) && !p.work);
+    const idle = this.residents.filter(p => !isChild(p) && !p.work && !p.buildTask);
     for (const b of sites) {
       while (idle.length && b.workerCount < BUILDINGS[b.type].workerCapacity) this.assign(idle.shift(), b);
     }
@@ -233,6 +237,7 @@ export class Village {
   remove(p, status) {
     this.residents.splice(this.residents.indexOf(p), 1);
     p.farmTask?.cancel();
+    p.buildTask?.cancel();
     p.status = status;
     p.work = p.home = p.school = null;
     this.note(fullName(p) + " " + status.toLowerCase() + ".");
@@ -314,7 +319,22 @@ export class Villagers {
       return village;
     });
     manager.fieldManager.population = this;
-    manager.addEventListener("footprintchange", ({detail:site}) => {
+    const updateSite = ({detail:site}) => {
+      // A reserved plot blocks paths, but provides no beds, services,
+      // inventory or employment until the crew hands it over.
+      if (site.construction) {
+        if (site.type !== WORKSHOP || !manager.projects.has(site)) return;
+        let village = this.near(...centre(site));
+        if (!village) {
+          village = new Village("Hamlet " + site.id, [], site.id, site);
+          this.villages.push(village);
+        }
+        if (!village.residents.length) {
+          village.portions += 60;
+          village.arrive(1, village.sites.filter(b=>b.type === WORKSHOP));
+        }
+        return;
+      }
       let village = this.forSite(site);
       if (village) {
         village.sites.splice(village.sites.indexOf(site),1);
@@ -336,7 +356,9 @@ export class Villagers {
         village.arrive(beds(site) >= 3 ? 3 : 1);
       }
       village.fillJobs([site]);
-    });
+    };
+    manager.addEventListener("footprintchange", updateSite);
+    manager.addEventListener("completed", updateSite);
   }
 
   near(u,v) {
@@ -355,7 +377,9 @@ export class Villagers {
     while (this.manager.tick < tick) {
       const midnight = Math.floor(this.manager.tick)+1;
       this.manager.fieldManager.advance?.(Math.min(midnight,tick));
+      const start = this.manager.tick;
       this.manager.advance(Math.min(midnight,tick));
+      advanceConstruction(this,this.manager.tick-start);
       if (tick >= midnight) for (const village of this.villages) village.nextDay();
     }
   }

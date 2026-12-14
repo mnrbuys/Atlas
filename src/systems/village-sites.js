@@ -7,7 +7,7 @@ import { PLACEMENT_CELLS_PER_TILE as GRID, unproject } from "../world/grid.js";
 const layout = [
   ["hovel-3x3", 0, 0], ["hovel-2x3-stone", 7, 0], ["hovel-2x2", -6, 0],
   ["hunters-lodge", -7, 8], ["market-stall", 1, 8],
-  ["small-storehouse", 7, 8], ["timber-church", 14, 2],
+  ["small-storehouse", 7, 8], ["timber-church", 14, 2], ["builders-workshop", 14, 10],
 ];
 function* offsets() {
   yield [0, 0];

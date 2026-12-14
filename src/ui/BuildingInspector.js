@@ -1,6 +1,8 @@
+import { constructionStages, waitingReason, WORKSHOP } from "../systems/Construction.js";
+import { fullName, centre } from "../systems/Villagers.js";
 import { isResting } from "../systems/FarmWork.js";
 import { PLACEMENT_CELLS_PER_TILE } from "../world/grid.js";
-import { BUILD_CATEGORIES, BUILDINGS, productionStatus } from "../systems/BuildingManager.js";
+import { BUILD_CATEGORIES, BUILDINGS, constructionPhase, productionStatus } from "../systems/BuildingManager.js";
 import { DEFAULT_STALL_CANOPY, STALL_CANOPIES } from "../world/market-stall.js";
 
 const describe = items => Object.entries(items).map(([name, count]) => name + (count === 1 ? "" : " × " + count)).join(" + ");
@@ -33,8 +35,40 @@ export function createBuildingInspector(panel, manager) {
   canopySelect.addEventListener("change", () => {
     if (manager.setStallCanopy(selected, canopySelect.value)) update();
   });
+  const population = manager.fieldManager.population;
+  function updateConstruction() {
+    const job = selected.construction;
+    const percent = Math.floor(selected.completion);
+    let heading = "Construction complete", detail = "";
+    if (job) {
+      const stage = constructionPhase(selected);
+      const stages = constructionStages(selected.type);
+      heading = stage+" / 3 · "+stages[stage-1];
+      detail = job.crew.size ? [...job.crew].map(t=>fullName(t.worker)+" · "+(t.action ?? "On the way")).join("\n")
+        : waitingReason(population,selected);
+    } else if (selected.type === WORKSHOP) {
+      const village = population.forSite(selected);
+      const sites = [...manager.projects].filter(b=>population.near(...centre(b))===village);
+      const working = village.workers(selected).filter(p=>p.buildTask).length;
+      detail = !selected.workerCount ? "Assign an adult to build nearby projects."
+        : !sites.length ? "Builders ready · No nearby projects."
+        : working+" of "+selected.workerCount+" dispatched · "+sites.length+" unfinished";
+    }
+    const key = [selected.id,percent,heading,detail].join("/");
+    if (previous === key) return;
+    previous = key;
+    el("phase").textContent = heading;
+    el("percent").textContent = percent+"%";
+    el("progress").value = percent;
+    el("crew").textContent = detail;
+    el("crew").hidden = !detail;
+  }
   function update() {
     if (!selected) return;
+    if (selected.construction || selected.type === WORKSHOP) {
+      updateConstruction();
+      return;
+    }
     if (selected.type === "market-stall") {
       const canopy = Object.hasOwn(STALL_CANOPIES, selected.stallCanopy) ? selected.stallCanopy : DEFAULT_STALL_CANOPY;
       if (canopySelect.value !== canopy) canopySelect.value = canopy;
@@ -78,18 +112,22 @@ export function createBuildingInspector(panel, manager) {
   });
   window.addEventListener("keydown", event => { if (event.key === "Escape" && selected) close(); });
 
-  manager.addEventListener("selection", () => {
+  function syncSelection() {
     selected = manager.selected;
     confirm.hidden = true;
     panel.hidden = !selected;
-    const stall = selected?.type === "market-stall";
+    const building = !!selected?.construction;
+    const workshop = selected?.type === WORKSHOP;
+    el("construction").hidden = !building && !workshop;
+    el("stock").hidden = true;
+    const stall = !building && selected?.type === "market-stall";
     el("canopy").hidden = !stall;
-    el("production").hidden = stall || !!BUILDINGS[selected?.type]?.seats || (!!BUILDINGS[selected?.type]?.beds && !Object.keys(selected.inventory.output).length);
+    el("production").hidden = building || workshop || stall || !!BUILDINGS[selected?.type]?.seats || (!!BUILDINGS[selected?.type]?.beds && !Object.keys(selected.inventory.output).length);
     if (!selected) return;
     const {name, role, recipe, category} = BUILDINGS[selected.type];
     el("title").textContent = name + " #" + selected.id;
     el("category").textContent = BUILD_CATEGORIES.find(entry => entry.id === category).name + " · " + role;
-    el("terrain").textContent = selected.terrainStatus;
+    el("terrain").textContent = selected.terrainStatus + (!building && !workshop ? " · 100% complete" : "");
     const {u0, v0, u1, v1} = selected;
     const tileU = Math.floor(u0), tileV = Math.floor(v0);
     const cell = offset => offset * PLACEMENT_CELLS_PER_TILE + 1;
@@ -101,7 +139,9 @@ export function createBuildingInspector(panel, manager) {
       : "No recipe assigned";
     previous = "";
     update();
-  });
+  }
+  manager.addEventListener("selection",syncSelection);
+  manager.addEventListener("completed",({detail})=>{ if (detail === selected) syncSelection(); });
 
   return {update};
 }

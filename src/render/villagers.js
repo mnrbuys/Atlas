@@ -76,19 +76,25 @@ export function createVillagerRenderer(pixi, layer, findPath) {
       state = {sprite,stride:0};
       figures.set(p,state);
     }
-    const {sprite} = state, task = p.farmTask;
+    const {sprite} = state, task = p.buildTask ?? p.farmTask;
     if (task) {
       state.inside = task.unloading ? task.bin : null;
       sprite.visible = !state.inside;
       sprite.position.set(...task.position);
       state.left = task.left;
-      state.onFarm = true;
+      state.onJob = true;
       state.path = null;
       state.blocked = false;
       state.stride = tick*5+p.id;
-    } else walk(state,p,village,days);
+    } else {
+      walk(state,p,village,days);
+      // Dispatch from the current step, including visits indoors.
+      p.walkPosition = sprite.visible ? unproject(sprite.x,sprite.y) : state.to;
+    }
     if (!sprite.visible) return;
     sprite.zIndex = foliageDepth(sprite.x,sprite.y,village.sites);
+    if (task?.spot?.front && task.action)
+      sprite.zIndex = Math.max(sprite.zIndex,(task.site.u1+task.site.v1)*100+.001);
     if (!task || !task.action || task.action === "Carrying") {
       const distance = task ? task.travel : state.distance;
       const remaining = (task ? task.path : state.path).length-1-distance;
@@ -106,15 +112,14 @@ export function createVillagerRenderer(pixi, layer, findPath) {
   }
 
   function walk(state,p,village,days) {
-    // When a row or delivery was the last job, walk back from the field
-    // before resuming ordinary errands.
-    if (state.onFarm && p.work) {
+    // Walk back from the last field or construction site to resume errands.
+    if (state.onJob) {
       state.at = state.inside ?? unproject(state.sprite.x,state.sprite.y);
-      state.path = findPath(state.at,p.work);
-      state.to = p.work;
+      state.to = p.work ?? p.home ?? village.sites[0];
+      state.path = state.to ? findPath(state.at,state.to) : [];
       state.distance = state.index = 0;
     }
-    state.onFarm = false;
+    state.onJob = false;
     state.inside = null;
     if (!state.path) {
       const stops = itinerary(p,village);

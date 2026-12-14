@@ -1,5 +1,18 @@
+import { mix } from "../math.js";
 import { entranceSegment } from "./BuildingManager.js";
 import { PLACEMENT_CELLS_PER_TILE as GRID, project, unproject } from "../world/grid.js";
+
+export const WALK_SPEED = 8; // placement cells per day
+export function travel(task, days) {
+  const distance = task.path.length-1;
+  const used = Math.min(days,(distance-task.travel)/WALK_SPEED);
+  task.travel = Math.min(distance,task.travel+used*WALK_SPEED);
+  const i = Math.floor(task.travel);
+  const a = task.path[i], b = task.path[i+1] ?? a;
+  task.position = a.map((x,j)=>mix(x,b[j],task.travel-i));
+  task.left = b[0]<a[0];
+  return used;
+}
 
 const outdoor = new Set(["market-stall","cow-pasture","horse-pasture","sheep-pasture","fish-pond","surface-mine"]);
 export const hasInterior = site => !!site?.type && !outdoor.has(site.type);
@@ -89,7 +102,7 @@ export function makeFootpaths(buildings, roadManager, roads, water, landAt, scen
   function findPath(from,to) {
     if (Array.isArray(from) || Array.isArray(to)) {
       const a = endpoint(from), b = endpoint(to);
-      if (!a || !b) return [];
+      if (!a || !b || !cost(...b)) return [];
       const key = (from.id ?? "cell"+id(...a)) + "/" + (to.id ?? "cell"+id(...b));
       // Also cache unsuccessful approaches until an obstacle changes.
       if (!fieldRoutes.has(key)) {

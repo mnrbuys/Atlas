@@ -23,6 +23,7 @@ const catalog = [
   ["hovel-3x3-stone","Stone Hovel · 4 × 4","housing",4,4,"hovel","Housing"],
   ["timber-church","Timber Church","civic",4,6,"church","Worship"],
   ["stone-church","Stone Church","civic",4,6,"church","Worship"],
+  ["builders-workshop","Builders’ Workshop","civic",4,4,"workshop","Construction"],
   ["school","School","civic",4,5,"workshop","Education"],
   ["tavern","Tavern","civic",5,5,"workshop","Hospitality"],
   ["small-farmhouse","Small Farmhouse","food",3,5,"cottage","Agriculture"],
@@ -72,13 +73,13 @@ export const BUILDINGS=Object.freeze(Object.fromEntries(catalog.map(([id,name,ca
   capacity:CAPACITY[id]??(role==="Storage"||role==="Logistics"?60:20),
   beds:HOVEL_BEDS[id.replace(/-stone$/, "")],
   seats:id==="school"?8:0,
-  workerCapacity:role==="Housing"?0:FARMHOUSE_WORKERS.get(id)??(outputs?2:1),
+  workerCapacity:role==="Housing"?0:id==="builders-workshop"?3:FARMHOUSE_WORKERS.get(id)??(outputs?2:1),
 }])));
 export const buildings=[];
 export function nearestFarmhouse({u0,v0,u1,v1}, sites=buildings) {
   let nearest=null,best=Infinity;
   for(const building of sites) {
-    if(!FARMHOUSE_WORKERS.has(building.type))continue;
+    if(building.construction || !FARMHOUSE_WORKERS.has(building.type))continue;
     const distance=(building.u0+building.u1-u0-u1)**2+(building.v0+building.v1-v0-v1)**2;
     if(distance<best||(distance===best&&building.id<nearest.id)){nearest=building;best=distance;}
   }
@@ -209,7 +210,12 @@ function diagonalWaterAccess(rect,probe){
   return best;
 }
 
+export function constructionPhase(site) {
+  return site.construction ? Math.min(3,1+Math.floor(site.completion*3/100)) : 0;
+}
+
 export function productionStatus(building){
+  if(building.construction)return "Under construction";
   const {recipe,capacity}=BUILDINGS[building.type];
   if(!recipe)return "No production recipe";
   if(!building.workRate)return "Waiting for workers";
@@ -219,7 +225,7 @@ export function productionStatus(building){
 }
 export function placementHint(type){return ({water:"Needs a footprint edge at the waterline.",rock:"Needs mountain, crag, or limestone across its footprint.",wood:"Needs ancient woodland on or beside the footprint."})[BUILDINGS[type].constraint]??"Needs clear, dry land.";}
 export class BuildingManager extends EventTarget {
-  buildings=buildings;selected=null;#nextId=1;#occupiedCell=null;#waterAccess=null;
+  buildings=buildings;projects=new Set();selected=null;#nextId=1;#occupiedCell=null;#waterAccess=null;
   constructor(terrain,fieldManager,tick=0){super();this.terrain=terrain;this.fieldManager=fieldManager;this.tick=tick;}
   setObstacles(query,waterAccess){this.#occupiedCell=query;this.#waterAccess=waterAccess;}
   // Accepts a grid rectangle or another footprint (square or diagonal).
@@ -286,7 +292,15 @@ export class BuildingManager extends EventTarget {
     }
     return {reason:"",rect,status,waterEdge};
   }
+  // World generation supplies finished buildings. Player placement reserves
+  // the same footprint immediately, but opens the building only after handover.
   create(type,u,v,rotation=0,appearance,diagonal=false){
+    return this.#add(type,u,v,rotation,appearance,diagonal,false);
+  }
+  place(type,u,v,rotation=0,appearance,diagonal=false){
+    return this.#add(type,u,v,rotation,appearance,diagonal,true);
+  }
+  #add(type,u,v,rotation,appearance,diagonal,pending){
     const {reason,rect,status,waterEdge}=this.validate(type,u,v,rotation,diagonal);if(reason)return null;
     while(this.buildings.some(b=>b.id===this.#nextId))this.#nextId++;
     const id=this.#nextId++;
@@ -298,10 +312,33 @@ export class BuildingManager extends EventTarget {
       ...(BUILDINGS[type].architecture==="hovel"?{appearanceSeed:hovelAppearance(siteSeed(rect))}:{}),
       ...stall,
       inventory:{input:{},output:{}},progress:0,workerCount:0,workRate:0,activeDays:0};
+    building.completion = pending ? 0 : 100;
+    if (pending) {
+      const {width,height} = BUILDINGS[type];
+      const days = 2 + width*height*.45;
+      building.construction = {required:type.includes("stone") ? days*1.5 : days, crew:new Set()};
+      this.projects.add(building);
+    }
     this.buildings.push(building);this.dispatchEvent(new CustomEvent("footprintchange",{detail:building}));this.select(building);return building;
   }
+  applyWork(site,days) {
+    if (!this.projects.has(site) || !(days>0)) return;
+    const phase = constructionPhase(site);
+    site.completion += 100*days/site.construction.required;
+    if (site.completion >= 100-1e-8) {
+      site.completion = 100;
+      this.#release(site);
+      site.construction = null;
+      this.dispatchEvent(new CustomEvent("completed",{detail:site}));
+    }
+    if (phase !== constructionPhase(site)) this.dispatchEvent(new Event("appearancechange"));
+  }
+  #release(site) {
+    if (!this.projects.delete(site)) return;
+    for (const task of site.construction.crew) task.cancel();
+  }
   setStallCanopy(building, canopy) {
-    if (building?.type !== "market-stall" || !this.buildings.includes(building) || !Object.hasOwn(STALL_CANOPIES, canopy)) return false;
+    if (building?.construction || building?.type !== "market-stall" || !this.buildings.includes(building) || !Object.hasOwn(STALL_CANOPIES, canopy)) return false;
     if (building.stallCanopy !== canopy) {
       building.stallCanopy = canopy;
       this.dispatchEvent(new Event("appearancechange"));
@@ -309,12 +346,13 @@ export class BuildingManager extends EventTarget {
     return true;
   }
   select(building){if(building===this.selected||(building&&!this.buildings.includes(building)))return;this.selected=building;this.dispatchEvent(new Event("selection"));}
-  demolish(building){const index=this.buildings.indexOf(building);if(index<0)return;this.buildings.splice(index,1);if(this.selected===building)this.select(null);this.dispatchEvent(new CustomEvent("footprintchange",{detail:building}));}
-  stockBatch(building){const {recipe,capacity}=BUILDINGS[building.type];if(!recipe||total(building.inventory.input)+total(recipe.inputs)>capacity)return false;for(const [item,amount] of Object.entries(recipe.inputs))building.inventory.input[item]=(building.inventory.input[item]??0)+amount;return true;}
+  demolish(building){const index=this.buildings.indexOf(building);if(index<0)return;this.#release(building);this.buildings.splice(index,1);if(this.selected===building)this.select(null);this.dispatchEvent(new CustomEvent("footprintchange",{detail:building}));}
+  stockBatch(building){if(building.construction)return false;const {recipe,capacity}=BUILDINGS[building.type];if(!recipe||total(building.inventory.input)+total(recipe.inputs)>capacity)return false;for(const [item,amount] of Object.entries(recipe.inputs))building.inventory.input[item]=(building.inventory.input[item]??0)+amount;return true;}
   advance(tick){
     if(tick<=this.tick)return;const days=tick-this.tick;this.tick=tick;
     for(const building of this.buildings){
-      const {recipe,capacity}=BUILDINGS[building.type];if(!building.workRate)continue;
+      if(building.construction || !building.workRate || building.type==="builders-workshop")continue;
+      const {recipe,capacity}=BUILDINGS[building.type];
       if(!recipe){if(!FARMHOUSE_WORKERS.has(building.type))building.activeDays+=days;continue;}
       const {input,output}=building.inventory,room=()=>total(output)+total(recipe.outputs)<=capacity;
       if(!room()||!hasInputs(input,recipe.inputs))continue;

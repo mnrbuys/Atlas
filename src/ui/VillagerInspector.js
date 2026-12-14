@@ -106,6 +106,10 @@ export function createVillagerInspector(map, camera, population, renderer, focus
     portrait.setAttribute("aria-hidden","true");
     top.append(portrait,description,button("Family tree",() => showTree(v,p)));
     body.append(top);
+    if (p.buildTask) {
+      const {site,action} = p.buildTask;
+      body.append(button((action ? "Building " : "Walking to ")+siteName(site)+" · "+Math.floor(site.completion)+"%",()=>jump(site)));
+    }
     if (p.farmTask) {
       const {field,action,bin} = p.farmTask;
       const activity = p.farmTask.unloading ? "Unloading at granary #"+bin.id :
@@ -197,7 +201,7 @@ export function createVillagerInspector(map, camera, population, renderer, focus
   }
 
   function updateStaff(site) {
-    staff.hidden = !site || !active();
+    staff.hidden = !site || !!site.construction || !active();
     if (staff.hidden) return;
     const v = population.forSite(site);
     const key = [site.id,v.revision].join("/");

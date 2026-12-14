@@ -9,7 +9,9 @@ export function paintPeasant(female, colour, frame = 0, lod = 3, action) {
   if (action) c.translate(32,0);
   c.lineJoin = c.lineCap = "round";
   const ink = "#35281f", linen = "#f5e8c6", cloth = wool[colour % wool.length];
-  const step = Math.sin(frame*Math.PI/4);
+  const hammer = action === "Hammering";
+  const step = hammer ? 0 : Math.sin(frame*Math.PI/4);
+  const strike = [0,.08,.3,.88,1,.9,.48,.16][frame];
   function shape(fill, points, stroke = ink, width = 1.1) {
     c.beginPath();
     for (const [x,y] of points) c.lineTo(x,y);
@@ -33,13 +35,13 @@ export function paintPeasant(female, colour, frame = 0, lod = 3, action) {
   oval("#211b1680",16,44,13,2.6);
   // Hose, turnshoes and a belted tunic or full-length kirtle.
   for (const side of [1,-1]) {
-    const x = 16 + side*(2+step*5), y = 43 - Math.max(0,side*Math.sin(frame*Math.PI/4+1.57))*2;
+    const x = 16 + side*(hammer ? 4 : 2+step*5), y = 43 - (hammer ? 0 : Math.max(0,side*Math.sin(frame*Math.PI/4+1.57))*2);
     shape(side>0 ? "#564130" : "#8b7456",[[13,28],[18,28],[x+1.7,y],[x-1.6,y]]);
     shape("#422d22",[[x-2,y-2],[x+1,y-2],[x+4,y],[x+4,y+1],[x-2,y+1]]);
   }
   c.translate(0,Math.abs(step)*.9);
   const reach = (step+1)/2;
-  const lean = action === "Harvesting" ? .38+reach*.68 : action === "Plowing" ? .23+reach*.18 : 0;
+  const lean = hammer ? .06+.36*strike : action === "Harvesting" ? .38+reach*.68 : action === "Plowing" ? .23+reach*.18 : 0;
   c.save();
   c.translate(16,24);
   c.rotate(lean);
@@ -75,7 +77,19 @@ export function paintPeasant(female, colour, frame = 0, lod = 3, action) {
       stroke(cloth,4,[13+lean*10,17],[x,y]);
       oval("#e9b184",x,y,2.6,2.6);
     };
-    if (action === "Plowing") {
+    if (hammer) {
+      // Plant both feet and roll the shoulder into a fast downward blow.
+      const x = 24+8*strike, y = 14+10*strike;
+      c.save();
+      c.translate(x,y);
+      c.rotate(-.45+2.16*strike);
+      stroke(ink,3.6,[0,3],[0,-10]);
+      stroke("#bd8e56",2,[0,3],[0,-10]);
+      shape("#76736a",[[-5,-12],[5,-12],[5,-7],[-5,-8]]);
+      stroke("#ddd6b9",1.3,[-4,-11],[4,-11]);
+      c.restore();
+      arm(x,y);
+    } else if (action === "Plowing") {
       // Brace against the handles and push a wooden ard through the soil.
       const x = 28+reach*6;
       stroke("#50301c",4,[x,20],[x+10,42],[x+21,43]);

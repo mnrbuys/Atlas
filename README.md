@@ -71,7 +71,7 @@ For a paused seasonal view, open the atlas with a place, month, day, and speed i
 
 Open **Settlement** and choose **Villagers** above Places for the local register, food supplies and recent events. Hover over a walker for their name and tier, or select them to view their needs, change their workplace, jump to a building or explore their family tree. The register and profiles pause the calendar. Closing the dialog resumes the previous speed. Residents are visible only in Settlement view. Their needs and production continue while you visit other parts of Britain. Reloading starts a fresh session.
 
-Each named town starts with nine peasants. The smaller, selectable buildings among the original town scenery are functional. New buildings join the nearest village within 16 tiles of its centre. Farther away, build a hovel to settle a new hamlet with starter bread. Each hovel has two, three or four beds and houses one family or a group of single lodgers.
+Each named town starts with nine peasants. The smaller, selectable buildings among the original town scenery are functional. New buildings join the nearest village within 16 tiles of its centre. Farther away, start a hamlet with a Builders’ Workshop and a hovel. Each hovel has two, three or four beds and houses one family or a group of single lodgers.
 
 - **Work**. New workplaces recruit available adults. Choose a villager's workplace in their profile or assign a free worker from the building. Recipes require staff. A worker contributes 1×, 1.25× or 1.5× speed at unskilled, skilled and highly skilled levels. Trade experience carries between sites in the same profession. Time spent waiting for materials or storage space earns no practice.
 - **School**. Build under **Construct → Civic → School**. Enrol children in their profile or at the school. Each school has eight seats and one teaching post. Study counts towards every profession, with half a point per day without a teacher or the teacher’s work rate when staffed. Skill thresholds are 60 and 180 points. Children enter the workforce at 16.
@@ -96,7 +96,13 @@ Harvested crops wait in bundles on the field. Farmers carry up to six units per 
 
 ## Construction
 
-Open **Construct** to browse 42 structures across eight categories. Choose a blueprint and place it with a click or tap. Each world tile has an 8 × 8 construction grid. Footprint sizes are shown in the menu. Green previews indicate a clear site and red previews give the blocking reason. Use **Rotate** or **Q** to turn the blueprint, and **Escape**, right-click, or **Cancel** to leave placement.
+Open **Construct** to browse 43 structures across eight categories. Choose a blueprint and place it with a click or tap. Each world tile has an 8 × 8 construction grid. Footprint sizes are shown in the menu. Green previews indicate a clear site and red previews give the blocking reason. Use **Rotate** or **Q** to turn the blueprint, and **Escape**, right-click, or **Cancel** to leave placement.
+
+Each named town starts with one staffed **Builders’ Workshop**. Place more under **Construct → Civic**. Select a workshop to assign up to three adults. Builders walk to the oldest reachable project with room for them. Up to three builders can work together on one site. Their skill increases with time spent hammering and makes subsequent work faster. Larger buildings and stone structures take longer.
+
+Select a construction site to see who is coming, who is working and the percentage complete. The first third shows foundations, the second shows timber frames or stepped masonry and the last shows finished walls and bare rafters. Open-air sites show the equivalent work, such as excavating a fish pond. A site blocks its footprint from placement onward. It provides housing, storage, services and jobs only once complete. Reassigning workers pauses their contribution and preserves progress. Demolishing the site cancels it.
+
+To found a remote hamlet, place a **Builders’ Workshop**. One founding builder arrives with 60 food portions to raise it. Queue a nearby hovel early to give them a home before the first monthly migration check. If a village loses its last workshop, an unassigned adult can rebuild it. Other sites wait for a staffed workshop and an open route.
 
 Water mills and fisheries need a footprint edge at the waterline. Mines need mountain, crag, or limestone throughout their footprint. Logging camps need ancient woodland on or adjacent to the site. Roads, rivers, settlement buildings, farm plots, and designated fields are excluded.
 

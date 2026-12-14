@@ -1,6 +1,7 @@
+import { makeConstructionSurface, makeBuildersWorkshopSurface } from "../render/construction-art.js";
 import { DIAGONAL_FRAME, PLACEMENT_CELL_SIZE, project, terrainDetailTier, withGroundFrame } from "../world/grid.js";
 import { fieldCorners } from "./FieldManager.js";
-import { buildingModelSize, buildingOrigin, entranceSegment } from "./BuildingManager.js";
+import { constructionPhase, buildingModelSize, buildingOrigin, entranceSegment } from "./BuildingManager.js";
 import { makeBuildingSurface, makeScenerySurface, sceneryBounds } from "../render/building-art.js";
 import { isChurch, paintPlacedBuilding, placedArtBounds } from "../render/building-scale.js";
 import { makeHovelSurface, hovelAppearance } from "../render/hovel-art.js";
@@ -33,7 +34,7 @@ const plantingSeed=site=>{const seed=siteSeed(site);return (seed^(seed>>>16))&31
 // The salt house, storehouses, mason, bloomery, potter, blacksmith, tavern,
 // market hall, hunter's lodge and fishery have their own painters; they
 // override the generic painters, so they must come after the TRADE_TYPES spread.
-const painters={farmhouse:makeFarmhouseSurface,'small-farmhouse':makeSmallFarmhouseSurface,granary:makeGranarySurface,'small-granary':makeGranarySurface,barn:makeBarnSurface,'water-mill':makeWatermillSurface,windmill:makeWindmillSurface,bakery:makeBakerySurface,malthouse:makeMalthouseSurface,'brew-house':makeBrewhouseSurface,
+const painters={"builders-workshop":makeBuildersWorkshopSurface,farmhouse:makeFarmhouseSurface,'small-farmhouse':makeSmallFarmhouseSurface,granary:makeGranarySurface,'small-granary':makeGranarySurface,barn:makeBarnSurface,'water-mill':makeWatermillSurface,windmill:makeWindmillSurface,bakery:makeBakerySurface,malthouse:makeMalthouseSurface,'brew-house':makeBrewhouseSurface,
   ...Object.fromEntries(TRADE_TYPES.map(type=>[type,makeTradeSurface])),'salt-house':makeSaltHouseSurface,
   storehouse:makeStorehouseSurface,'small-storehouse':makeSmallStorehouseSurface,mason:makeMasonSurface,
   bloomery:makeBloomerySurface,'potters-workshop':makePottersSurface,blacksmith:makeBlacksmithSurface,tavern:makeTavernSurface,
@@ -112,6 +113,7 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
   function remove(entry){entry.asset.users--;if(entry.snow)entry.snow.asset.users--;entry.group.destroy({children:true});}
   function buildingAsset(site,lod,frozen,plan,previewing=false){
     const {type,rotation,waterEdge,stallCanopy,stallSeed}=site;
+    const phase=constructionPhase(site);
     const diagonal=Boolean(site.poly);
     const [width,depthSpan]=buildingModelSize(site);
     const hovel=type.startsWith('hovel-');
@@ -124,9 +126,10 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
     const local={type,rotation,waterEdge,u0:0,v0:0,u1:width,v1:depthSpan,appearanceSeed,stallCanopy};
     const variant=hovel?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/v3`:seed??plan?.key??'';
     const paint=hovel?makeHovelSurface:church?makeChurchSurface:painters[type]??(plan?makePastureSurface:makeBuildingSurface);
-    return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant,greenery,stallCanopy,previewSensitive(type)&&previewing,diagonal?'diagonal':'','path'].join('/'),()=>
+    return cached([type,phase,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant,greenery,stallCanopy,previewSensitive(type)&&previewing,diagonal?'diagonal':'','path'].join('/'),()=>
       // Diagonal sites paint the same model through a 45° ground frame.
       withGroundFrame(diagonal?DIAGONAL_FRAME:null,()=>{
+        if(phase)return paintPlacedBuilding(makeConstructionSurface,local,frozen,lod,phase);
         const surface=paintPlacedBuilding(paint,local,frozen,lod,seed??plan?.gates,previewing);
         // Muddy gravel from the door to the footprint edge, ready to meet a road.
         if(!plan&&!NO_PATH.has(type))addEntrancePath(surface,local,siteSeed(site),frozen,lod);
@@ -147,14 +150,14 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
     group.addChild(ink);return {active:{last:-Infinity},wheel,light,ink,effects,phase};
   }
   function sync(site,snow,lod,sceneryKey){
-    const scenery=sceneryKey!==undefined;
+    const scenery=sceneryKey!==undefined,phase=constructionPhase(site);
     const plan=!scenery&&isPasture(site.type)?gatePlan(site):undefined;
     const assetFor=frozen=>scenery?cached('town/'+[sceneryKey,lod,frozen].join('/'),()=>makeScenerySurface(site,frozen,lod)):buildingAsset(site,lod,frozen,plan);
     let entry=entries.get(site);
-    if(entry?.lod!==lod||entry?.gateKey!==plan?.key||entry.stallCanopy!==site.stallCanopy){if(entry)remove(entry);const asset=assetFor(false),group=new pixi.Container();
+    if(entry?.lod!==lod||entry.phase!==phase||entry?.gateKey!==plan?.key||entry.stallCanopy!==site.stallCanopy){if(entry)remove(entry);const asset=assetFor(false),group=new pixi.Container();
       group.zIndex=scenery?(site.y+site.size*.58)/16*100:depth(site)*100;
       if(!scenery)group.position.set(...project(...buildingOrigin(site)));layer.addChild(group);
-      entry={asset,group,sprite:add(asset,group),lod,scenery,gateKey:plan?.key,stallCanopy:site.stallCanopy};entries.set(site,entry);}
+      entry={asset,group,phase,sprite:add(asset,group),lod,scenery,gateKey:plan?.key,stallCanopy:site.stallCanopy};entries.set(site,entry);}
     if(snow>0){if(!entry.snow){const asset=assetFor(true),sprite=add(asset,entry.group);
       if(entry.effect)entry.group.setChildIndex(sprite,entry.group.getChildIndex(entry.sprite)+1);entry.snow={asset,sprite};}
       entry.snow.sprite.alpha=snow;
