@@ -108,7 +108,8 @@ export function createVillagerInspector(map, camera, population, renderer, focus
     body.append(top);
     if (p.farmTask) {
       const {field,action,bin} = p.farmTask;
-      const activity = action === "Carrying" ? "Taking "+field.product+" to granary #"+bin.id :
+      const activity = p.farmTask.unloading ? "Unloading at granary #"+bin.id :
+        action === "Carrying" ? "Taking "+field.product+" to granary #"+bin.id :
         (action ?? "Walking to")+" · "+field.name;
       body.append(element("p",activity));
     }

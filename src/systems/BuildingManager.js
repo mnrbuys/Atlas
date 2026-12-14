@@ -33,7 +33,7 @@ const catalog = [
   ["windmill","Windmill","food",4,4,"mill","Mid Production",null,{"Wheat Grain":2},{Flour:2}],
   ["bakery","Bakery","food",4,4,"workshop","Food Production",null,{Flour:2,Firewood:1},{Bread:3}],
   ["malthouse","Malthouse","food",4,6,"workshop","Mid Production",null,{Barley:2},{Malt:2}],
-  ["brew-house","Brew House","food",5,6,"workshop","Food Production",null,{Malt:2},{Ale:2}],
+  ["brew-house","Brew House","food",4,5,"workshop","Food Production",null,{Malt:2},{Ale:2}],
   ["barn","Barn","livestock",4,6,"barn","Storage"],
   ["cow-pasture","Cow Pasture","livestock",12,8,"pasture","Husbandry",null,{Fodder:1},{"Raw Milk":2}],
   ["sheep-pasture","Sheep Pasture","livestock",12,8,"pasture","Husbandry",null,{Fodder:1},{Wool:2}],

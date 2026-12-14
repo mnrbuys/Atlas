@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BuildingManager, BUILDINGS, productionStatus } from "../src/systems/BuildingManager.js";
+import { BuildingManager, BUILDINGS, buildingCells, buildingFootprint, entranceSegment, productionStatus } from "../src/systems/BuildingManager.js";
 import { Villagers, generations, isChild, occupation, skill } from "../src/systems/Villagers.js";
-import { route } from "../src/systems/Footpaths.js";
+import { project } from "../src/world/grid.js";
+import { hasInterior, makeFootpaths, route } from "../src/systems/Footpaths.js";
 
 function settlement() {
   const land = new BuildingManager({index:()=>0,land:[true],estuary:[],channel:[],biomeAt:()=>0},{fields:[]});
@@ -181,4 +182,32 @@ test("a paused calendar, a fast-forward and split days yield consistent totals",
   assert.equal(first.v.food,second.v.food);
   assert.equal(first.father.practice.Hunter,second.father.practice.Hunter);
   assert.equal(first.hunt.progress,second.hunt.progress);
+});
+
+test("visits use the entrance in both directions, including field deliveries",()=>{
+  const {land,house,store,church,v} = settlement();
+  const stall = v.sites.find(b=>b.type==="market-stall");
+  const paths = makeFootpaths(land,new EventTarget(),{distance:()=>9},{distance:()=>10},
+    ()=>true,{contains:()=>false});
+  const door = site=>project(...entranceSegment(site).mid);
+  const walk = paths(house,church);
+  assert.deepEqual(walk[0],door(house));
+  assert.deepEqual(walk.at(-1),door(church));
+  assert.deepEqual(paths(church,house),[...walk].reverse());
+  assert.ok(hasInterior(house) && hasInterior(church));
+  assert.equal(hasInterior(stall),false);
+  assert.notDeepEqual(paths(house,stall).at(-1),door(stall));
+  const field = [4.0625,1.0625];
+  assert.deepEqual(paths(field,store).at(-1),door(store));
+  assert.deepEqual(paths(store,field)[0],door(store));
+  assert.deepEqual(paths(store,field).at(-1),project(...field));
+});
+
+test("brew house uses 4 by 5 cells and rotates with its entrance",()=>{
+  for (let rotation=0;rotation<4;rotation++) {
+    const rect = buildingFootprint("brew-house",0,0,rotation);
+    assert.equal(buildingCells(rect).length,20);
+    assert.deepEqual([rect.u1*8,rect.v1*8],rotation%2 ? [5,4] : [4,5]);
+    assert.equal(entranceSegment({...rect,type:"brew-house",rotation}).edge,(rotation+2)%4);
+  }
 });

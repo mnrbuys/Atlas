@@ -1,8 +1,9 @@
 import { DETAIL_THRESHOLD } from "../config.js";
 import { hash, mix } from "../math.js";
-import { BUILDINGS } from "../systems/BuildingManager.js";
+import { BUILDINGS, entranceSegment } from "../systems/BuildingManager.js";
+import { hasInterior } from "../systems/Footpaths.js";
 import { isChild } from "../systems/Villagers.js";
-import { unproject } from "../world/grid.js";
+import { project, unproject } from "../world/grid.js";
 import { foliageDepth } from "./depth-foliage.js";
 import { PEASANT_HEIGHT, paintWalker, peasantLOD } from "./peasant-art.js";
 
@@ -15,6 +16,26 @@ function itinerary(p, village) {
   const work = p.work ?? p.school;
   const stops = [p.home,work,stores,market,p.home,work,church].filter(Boolean);
   return stops.length ? stops : village.sites;
+}
+
+// The last path point is the entrance edge. Cross the gravel apron to the
+// recessed wall while retaining the pedestrian's depth in front of it.
+function crossApron(sprite,site,fraction) {
+  if (!hasInterior(site) || fraction <= 0) return;
+  const {a,b,mid} = entranceSegment(site);
+  const centre = [(site.u0+site.u1)/2,(site.v0+site.v1)/2];
+  // Fraction along the facing wall and setback from the edge of the lot.
+  let along = .5, inset = .15;
+  if (site.type === "brew-house") { along = .61; inset = .08; }
+  if (site.type === "farmhouse") { along = .37; inset = .30; }
+  if (site.type.startsWith("hovel-2x2")) {
+    along = site.appearanceSeed?.variant%2 ? .56 : .44;
+    inset = .10;
+  }
+  const [dx,dy] = project(...mid.map((x,i)=>
+    (centre[i]-x)*2*inset + (b[i]-a[i])*(along-.5)));
+  sprite.x += dx*fraction;
+  sprite.y += dy*fraction;
 }
 
 export function createVillagerRenderer(pixi, layer, findPath) {
@@ -55,7 +76,8 @@ export function createVillagerRenderer(pixi, layer, findPath) {
     }
     const {sprite} = state, task = p.farmTask;
     if (task) {
-      sprite.visible = true;
+      state.inside = task.unloading ? task.bin : null;
+      sprite.visible = !state.inside;
       sprite.position.set(...task.position);
       state.left = task.left;
       state.onFarm = true;
@@ -64,6 +86,13 @@ export function createVillagerRenderer(pixi, layer, findPath) {
     } else walk(state,p,village,days);
     if (!sprite.visible) return;
     sprite.zIndex = foliageDepth(sprite.x,sprite.y,village.sites);
+    if (!task || !task.action || task.action === "Carrying") {
+      const distance = task ? task.travel : state.distance;
+      const remaining = (task ? task.path : state.path).length-1-distance;
+      if (distance < 1) crossApron(sprite,task ? task.from : state.at,1-distance);
+      if (remaining < 1 && (!task || task.action === "Carrying"))
+        crossApron(sprite,task ? task.bin : state.to,1-remaining);
+    }
     const height = PEASANT_HEIGHT * (isChild(p) ? .74 : 1);
     const lod = peasantLOD(height * zoom);
     const frame = reduced || (!task && state.resting) || lod < 2 ? 0 : Math.floor(state.stride*4) % 8;
@@ -77,11 +106,13 @@ export function createVillagerRenderer(pixi, layer, findPath) {
     // When a row or delivery was the last job, walk back from the field
     // before resuming ordinary errands.
     if (state.onFarm && p.work) {
-      state.path = findPath(unproject(state.sprite.x,state.sprite.y),p.work);
+      state.at = state.inside ?? unproject(state.sprite.x,state.sprite.y);
+      state.path = findPath(state.at,p.work);
       state.to = p.work;
       state.distance = state.index = 0;
     }
     state.onFarm = false;
+    state.inside = null;
     if (!state.path) {
       const stops = itinerary(p,village);
       const index = Math.floor(hash(p.key,5)*stops.length);
@@ -94,20 +125,20 @@ export function createVillagerRenderer(pixi, layer, findPath) {
     const travel = days*(4+hash(p.key,7)*1.5);
     state.distance += travel;
     state.stride += travel;
-    // A short pause at the entrance separates successive errands.
+    // The final step of each visit is spent inside, or beside an open stall.
     if (!state.path.length || state.distance >= state.path.length) {
       state.distance = 0;
       state.at = state.to;
       nextLeg(state,p,village);
     }
     const path = state.path;
-    sprite.visible = !!path.length;
+    state.resting = state.distance >= path.length-1;
+    sprite.visible = !!path.length && !(state.resting && hasInterior(state.to));
     if (!sprite.visible) return;
     const i = Math.floor(state.distance);
     const [x,y] = path[i], [tx,ty] = path[i+1] ?? path[i];
     const t = state.distance-i;
     sprite.position.set(mix(x,tx,t),mix(y,ty,t));
-    state.resting = !path[i+1];
     if (tx !== x) state.left = tx < x;
   }
 

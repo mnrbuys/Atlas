@@ -100,6 +100,10 @@ test("field inventory survives a missing or full granary and later delivery cons
   bin.inventory.output.Flax = BUILDINGS[bin.type].capacity-1;
   sim.advance(300.18);
   assert.equal(worker.farmTask.action,"Carrying");
+  sim.advance(300.30);
+  assert.ok(worker.farmTask.unloading > 0);
+  assert.equal(field.produce,amount);
+  assert.equal(bin.inventory.output.Barley,undefined);
   sim.advance(306);
   assert.equal(bin.inventory.output.Barley,1);
   assert.equal(field.produce,amount-1);

@@ -229,7 +229,7 @@ export function makeMalthouseSurface(building,frozen,lod=0,seed=0){
   return {...surface,effects};
 }
 
-// Brew house (5 x 6): close-studded timber hall with a smoke louvre and
+// Brew house (4 x 5): close-studded timber hall with a smoke louvre and
 // ale-stake, a planked lean-to store, an open brewing furnace with copper, and a well.
 export function makeBrewhouseSurface(building,frozen,lod=0,seed=0){
   const L=layout(building),{point}=L,effects={};

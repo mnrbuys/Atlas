@@ -6,7 +6,7 @@ import { TRADE_TYPES } from './trade-art.js';
 
 // Reference footprint areas for models with fixed-size vertical details.
 const referenceCells = Object.freeze({
-  bakery: 16, 'timber-church': 24, 'stone-church': 24,
+  bakery: 16, 'brew-house': 30, 'timber-church': 24, 'stone-church': 24,
 });
 export const isChurch = type => type === 'timber-church' || type === 'stone-church';
 
@@ -18,12 +18,12 @@ export function buildingArtScale({type,u0,v0,u1,v1}) {
   const baseline = referenceCells[type];
   if (!baseline) return 1;
   const area = (u1-u0)*(v1-v0)/PLACEMENT_CELL_SIZE**2;
-  return Number.isFinite(area) && area > baseline ? Math.sqrt(area/baseline) : 1;
+  return Number.isFinite(area) && area > 0 ? Math.sqrt(area/baseline) : 1;
 }
 
 export function placedArtBounds(building) {
   const bounds = buildingBounds(building), scale = buildingArtScale(building);
-  if (scale === 1 && !isChurch(building.type) && !building.type.startsWith('hovel-')) return bounds;
+  if (scale <= 1 && !isChurch(building.type) && !building.type.startsWith('hovel-')) return bounds;
   const extra = 40*(scale-1)+5*scale;
   return bounds.map((n,i)=>n+(i<2?-extra:extra));
 }

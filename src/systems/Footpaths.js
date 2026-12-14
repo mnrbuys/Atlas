@@ -1,6 +1,9 @@
 import { entranceSegment } from "./BuildingManager.js";
 import { PLACEMENT_CELLS_PER_TILE as GRID, project } from "../world/grid.js";
 
+const outdoor = new Set(["market-stall","cow-pasture","horse-pasture","sheep-pasture","fish-pond","surface-mine"]);
+export const hasInterior = site => !!site?.type && !outdoor.has(site.type);
+
 const world = (a,b) => project((a+.5)/GRID, (b+.5)/GRID);
 const id = (a,b) => a * 65536 + b;
 const steps = [[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,1],[-1,-1],[1,-1]];
@@ -68,6 +71,15 @@ export function makeFootpaths(buildings, roadManager, roads, water, landAt, scen
     }
     return doors.get(site);
   }
+  // Only the last step crosses the footprint. Keep the street grid blocked
+  // so other pedestrians cannot take a shortcut through the building.
+  function visit(from,to,a,b) {
+    const path = route(a,b,cost);
+    if (!path.length || from === to) return path;
+    if (hasInterior(from)) path.unshift(project(...entranceSegment(from).mid));
+    if (hasInterior(to)) path.push(project(...entranceSegment(to).mid));
+    return path;
+  }
   // Field endpoints are world grid positions, not building IDs. Reuse the
   // same costs and door locations without retaining every individual row.
   const endpoint = site => Array.isArray(site) ? site.map(x=>Math.floor(x*GRID)) : door(site);
@@ -75,18 +87,18 @@ export function makeFootpaths(buildings, roadManager, roads, water, landAt, scen
     if (Array.isArray(from) || Array.isArray(to)) {
       const a = endpoint(from), b = endpoint(to);
       if (!a || !b) return [];
-      const key = id(...a) + "/" + id(...b);
+      const key = (from.id ?? "cell"+id(...a)) + "/" + (to.id ?? "cell"+id(...b));
       // Also cache unsuccessful approaches until an obstacle changes.
       if (!fieldRoutes.has(key)) {
         if (fieldRoutes.size >= 128) fieldRoutes.delete(fieldRoutes.keys().next().value);
-        fieldRoutes.set(key,route(a,b,cost));
+        fieldRoutes.set(key,visit(from,to,a,b));
       }
       return fieldRoutes.get(key);
     }
     const key = from.id + "/" + to.id;
     if (!routes.has(key)) {
       const a = door(from), b = door(to);
-      const path = a && b ? route(a,b,cost) : [];
+      const path = a && b ? visit(from,to,a,b) : [];
       routes.set(key,path);
       routes.set(to.id + "/" + from.id,[...path].reverse());
     }

@@ -141,7 +141,7 @@ function claim(worker, fields, from, path) {
     if (!approach.length || (bin && !delivery.length)) continue;
     if (row) row.busy = true;
     const task = {
-      worker,field,row,bin,delivery,path:approach,travel:0,position:approach[0],
+      worker,field,row,bin,delivery,from,path:approach,travel:0,position:approach[0],
       cancel() {
         if (row) row.busy = false;
         field.tasks.delete(task);
@@ -176,10 +176,17 @@ export function workFields(worker, fields, crops, path, start, end) {
     if (bin) {
       if (!task.action) {
         task.action = "Carrying";
+        task.from = field.pile;
         task.path = task.delivery;
         task.travel = 0;
         continue;
       }
+      // Spend one walking step inside the granary before starting back.
+      task.unloading ??= 1/WALK_SPEED;
+      const used = Math.min(task.unloading,end-tick);
+      tick += used;
+      task.unloading -= used;
+      if (task.unloading > EPS) break;
       const count = Math.min(6,field.produce,available(bin));
       const store = bin.inventory.output;
       store[field.product] = (store[field.product] ?? 0) + count;
