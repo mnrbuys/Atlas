@@ -55,16 +55,19 @@ const catalog = [
   ["potters-workshop","Potter's Workshop","mining",4,5,"kiln","Crafting",null,{Clay:2,Firewood:1},{Pottery:2}],
   ["bloomery","Bloomery","mining",4,4,"kiln","Mid Production",null,{Ore:2,Charcoal:1},{"Iron Bloom":1}],
   ["blacksmith","Blacksmith","mining",4,5,"workshop","Crafting",null,{"Iron Bloom":1,Charcoal:1},{Tools:1}],
-  ["storehouse","Storehouse","storage",5,6,"barn","Storage"],
+  ["small-storehouse","Small Storehouse","storage",3,3,"barn","Storage"],
+  ["storehouse","Large Storehouse","storage",4,5,"barn","Storage"],
   ["trade-house","TradeHouse","storage",6,6,"market","Logistics"],
   ["market-stall","Market Stall","storage",2,2,"market","Trade"],
 ];
 const ARCHITECTURE={"water-mill":"mill",blacksmith:"forge",bloomery:"forge",farmhouse:"longhouse","small-farmhouse":"longhouse",granary:"longhouse",barn:"hip-barn",bakery:"bakery","sawyer-yard":"saw-shed","deep-mine":"mine-headgear"};
+// Storage capacity where it differs from the role default.
+const CAPACITY={"small-granary":15,"small-storehouse":30,storehouse:120};
 const FARMHOUSE_WORKERS=new Map([["farmhouse",4],["small-farmhouse",2]]);
 export const BUILDINGS=Object.freeze(Object.fromEntries(catalog.map(([id,name,category,width,height,appearance,role,constraint,inputs,outputs])=>[id,{
   id,name,category,width,height,appearance,role,constraint,architecture:ARCHITECTURE[id]??appearance,
   recipe:outputs?{inputs,outputs,days:constraint==="rock"?6:4}:null,
-  capacity:id==="small-granary"?15:(role==="Storage"||role==="Logistics"?60:20),
+  capacity:CAPACITY[id]??(role==="Storage"||role==="Logistics"?60:20),
   workerCapacity:FARMHOUSE_WORKERS.get(id),
 }])));
 export const buildings=[];
