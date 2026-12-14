@@ -5,6 +5,20 @@ export { CHUNK_SIZE, TILE_HEIGHT, TILE_WIDTH };
 export const PLACEMENT_CELLS_PER_TILE = 8;
 export const PLACEMENT_CELL_SIZE = 1 / PLACEMENT_CELLS_PER_TILE;
 
+// Building painters work in an axis-aligned model space. A diagonal building
+// is painted through a linear ground-plane frame so every wall, roof, shadow
+// and prop turns 45° while heights stay vertical. Painters run synchronously,
+// so the frame is scoped to one paint and never leaks into terrain drawing.
+let groundFrame = null;
+export const DIAGONAL_FRAME = Object.freeze([Math.SQRT1_2, Math.SQRT1_2, -Math.SQRT1_2, Math.SQRT1_2]);
+
+export function withGroundFrame(frame, paint) {
+  const previous = groundFrame;
+  groundFrame = frame;
+  try { return paint(); }
+  finally { groundFrame = previous; }
+}
+
 export function terrainDetailTier(zoom, previous = 0) {
   // Hysteresis lets both terrain and fields reuse textures near the zoom cutoffs.
   return zoom >= (previous === 2 ? 2.40 : 2.66) ? 2
@@ -36,6 +50,11 @@ export function snapGridRun(from, point) {
 }
 
 export function project(u, v) {
+  if (groundFrame) {
+    const [a, b, c, d] = groundFrame, s = u;
+    u = a * s + b * v;
+    v = c * s + d * v;
+  }
   return [(u - v) * TILE_WIDTH / 2, (u + v) * TILE_HEIGHT / 2];
 }
 

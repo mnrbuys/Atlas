@@ -1,5 +1,6 @@
-import { PLACEMENT_CELL_SIZE, project, terrainDetailTier } from "../world/grid.js";
+import { DIAGONAL_FRAME, PLACEMENT_CELL_SIZE, project, terrainDetailTier, withGroundFrame } from "../world/grid.js";
 import { fieldCorners } from "./FieldManager.js";
+import { buildingModelSize, buildingOrigin } from "./BuildingManager.js";
 import { makeBuildingSurface, makeScenerySurface, sceneryBounds } from "../render/building-art.js";
 import { isChurch, paintPlacedBuilding, placedArtBounds } from "../render/building-scale.js";
 import { makeHovelSurface, hovelAppearance } from "../render/hovel-art.js";
@@ -22,6 +23,8 @@ const plantingSeed=site=>{const seed=siteSeed(site);return (seed^(seed>>>16))&31
 const painters={farmhouse:makeFarmhouseSurface,'small-farmhouse':makeSmallFarmhouseSurface,granary:makeGranarySurface,'small-granary':makeGranarySurface,barn:makeBarnSurface,'water-mill':makeWatermillSurface,windmill:makeWindmillSurface,bakery:makeBakerySurface,malthouse:makeMalthouseSurface,'brew-house':makeBrewhouseSurface,
   ...Object.fromEntries(TRADE_TYPES.map(type=>[type,makeTradeSurface]))};
 const previewSensitive=type=>type==='water-mill'||type==='windmill';
+// Diagonal sites sort by their front-most corner, not their bounding box.
+const depth=site=>site.poly?Math.max(...site.poly.map(([u,v])=>u+v)):site.u1+site.v1;
 export function buildingLOD(zoom,previous=2){return 2-terrainDetailTier(zoom,2-previous);}
 function drawEffects({active,wheel,light,ink,effects,phase},seconds){
   if(wheel&&effects.windSails){
@@ -72,7 +75,9 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
   function discard(sprite,asset){sprite.destroy();asset.users--;}
   function remove(entry){entry.asset.users--;if(entry.snow)entry.snow.asset.users--;entry.group.destroy({children:true});}
   function buildingAsset(site,lod,frozen,plan,previewing=false){
-    const {type,rotation,waterEdge,u0,v0,u1,v1,stallCanopy,stallSeed}=site;
+    const {type,rotation,waterEdge,stallCanopy,stallSeed}=site;
+    const diagonal=Boolean(site.poly);
+    const [width,depthSpan]=buildingModelSize(site);
     const hovel=type.startsWith('hovel-');
     const church=isChurch(type);
     const seed=stallSeed??(seeded(type)?siteSeed(site):undefined);
@@ -80,13 +85,15 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
     // The preview and the placed hovel share one site-based appearance, so
     // what you see while rotating is exactly what gets built.
     const appearanceSeed=hovel?(site.appearanceSeed??hovelAppearance(siteSeed(site))):undefined;
-    const local={type,rotation,waterEdge,u0:0,v0:0,u1:u1-u0,v1:v1-v0,appearanceSeed,stallCanopy};
+    const local={type,rotation,waterEdge,u0:0,v0:0,u1:width,v1:depthSpan,appearanceSeed,stallCanopy};
     const variant=hovel?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/v3`:seed??plan?.key??'';
     const paint=hovel?makeHovelSurface:church?makeChurchSurface:painters[type]??(plan?makePastureSurface:makeBuildingSurface);
-    return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant,greenery,stallCanopy,previewSensitive(type)&&previewing].join('/'),()=>{
-      const surface=paintPlacedBuilding(paint,local,frozen,lod,seed??plan?.gates,previewing);
-      return greenery===null?surface:addBuildingGreenery(surface,local,greenery,frozen,lod);
-    });
+    return cached([type,rotation,waterEdge,local.u1,local.v1,lod,frozen,variant,greenery,stallCanopy,previewSensitive(type)&&previewing,diagonal?'diagonal':''].join('/'),()=>
+      // Diagonal sites paint the same model through a 45° ground frame.
+      withGroundFrame(diagonal?DIAGONAL_FRAME:null,()=>{
+        const surface=paintPlacedBuilding(paint,local,frozen,lod,seed??plan?.gates,previewing);
+        return greenery===null?surface:addBuildingGreenery(surface,local,greenery,frozen,lod);
+      }));
   }
   function addEffects(group,effects,phase){
     if(!effects.smoke&&!effects.forge&&!effects.wheel)return null;
@@ -107,8 +114,8 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
     const assetFor=frozen=>scenery?cached('town/'+[sceneryKey,lod,frozen].join('/'),()=>makeScenerySurface(site,frozen,lod)):buildingAsset(site,lod,frozen,plan);
     let entry=entries.get(site);
     if(entry?.lod!==lod||entry?.gateKey!==plan?.key||entry.stallCanopy!==site.stallCanopy){if(entry)remove(entry);const asset=assetFor(false),group=new pixi.Container();
-      group.zIndex=scenery?(site.y+site.size*.58)/16*100:(site.u1+site.v1)*100;
-      if(!scenery)group.position.set(...project(site.u0,site.v0));layer.addChild(group);
+      group.zIndex=scenery?(site.y+site.size*.58)/16*100:depth(site)*100;
+      if(!scenery)group.position.set(...project(...buildingOrigin(site)));layer.addChild(group);
       entry={asset,group,sprite:add(asset,group),lod,scenery,gateKey:plan?.key,stallCanopy:site.stallCanopy};entries.set(site,entry);}
     if(snow>0){if(!entry.snow){const asset=assetFor(true),sprite=add(asset,entry.group);
       if(entry.effect)entry.group.setChildIndex(sprite,entry.group.getChildIndex(entry.sprite)+1);entry.snow={asset,sprite};}
@@ -120,8 +127,17 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
   function drawFootprint(graphic,rect,color,fillAlpha,width){graphic.clear();if(!rect)return;
     graphic.poly(fieldCorners(rect).flat()).fill({color,alpha:fillAlpha}).stroke({color,width,alpha:.95});}
   function drawPreviewGrid(rect,color,zoom){if(!rect||zoom<1.5)return;
-    for(let u=rect.u0+PLACEMENT_CELL_SIZE;u<rect.u1;u+=PLACEMENT_CELL_SIZE)outline.moveTo(...project(u,rect.v0)).lineTo(...project(u,rect.v1));
-    for(let v=rect.v0+PLACEMENT_CELL_SIZE;v<rect.v1;v+=PLACEMENT_CELL_SIZE)outline.moveTo(...project(rect.u0,v)).lineTo(...project(rect.u1,v));
+    if(rect.poly){
+      // Diagonal cells: lines parallel to the two 45° sides, one grid step apart.
+      const [p0,p1,,p3]=rect.poly,a=Math.round((p1[0]-p0[0])/PLACEMENT_CELL_SIZE),b=Math.round((p3[0]-p0[0])/PLACEMENT_CELL_SIZE);
+      const along=[PLACEMENT_CELL_SIZE,-PLACEMENT_CELL_SIZE],across=[PLACEMENT_CELL_SIZE,PLACEMENT_CELL_SIZE];
+      const at=(i,j)=>project(p0[0]+along[0]*i+across[0]*j,p0[1]+along[1]*i+across[1]*j);
+      for(let i=1;i<a;i++)outline.moveTo(...at(i,0)).lineTo(...at(i,b));
+      for(let j=1;j<b;j++)outline.moveTo(...at(0,j)).lineTo(...at(a,j));
+    }else{
+      for(let u=rect.u0+PLACEMENT_CELL_SIZE;u<rect.u1;u+=PLACEMENT_CELL_SIZE)outline.moveTo(...project(u,rect.v0)).lineTo(...project(u,rect.v1));
+      for(let v=rect.v0+PLACEMENT_CELL_SIZE;v<rect.v1;v+=PLACEMENT_CELL_SIZE)outline.moveTo(...project(rect.u0,v)).lineTo(...project(rect.u1,v));
+    }
     outline.stroke({color,width:1/zoom,alpha:.35});}
   return {
     changed(placement){const changed=dirty||previousPlacement!==placement||roadRevision!==pastureRoadRevision;dirty=false;previousPlacement=placement;roadRevision=pastureRoadRevision;return changed;},
@@ -134,10 +150,10 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
       drawFootprint(selection,visible.has(manager.selected)?manager.selected:null,0xffd263,.15,2/camera.zoom);
       const frozen=snow>.60,rect=placement?.rect;
       const plan=rect&&isPasture(placement.type)?gatePlan(rect):undefined;
-      const key=rect?[placement.type,placement.rotation,placement.waterEdge,lod,frozen,plan?.key,siteSeed(rect),isPasture(placement.type)?null:plantingSeed(rect),placement.stallCanopy,placement.stallSeed].join('/'):'';
+      const key=rect?[placement.type,placement.rotation,Boolean(rect.poly),placement.waterEdge,lod,frozen,plan?.key,siteSeed(rect),isPasture(placement.type)?null:plantingSeed(rect),placement.stallCanopy,placement.stallSeed].join('/'):'';
       if(ghostKey!==key){if(ghost)discard(ghost.sprite,ghost.asset);ghostKey=key;ghost=null;
         if(rect){const asset=buildingAsset({...rect,...placement},lod,frozen,plan,true);ghost={asset,sprite:add(asset,preview)};}}
-      if(ghost){const [x,y]=project(rect.u0,rect.v0),{left,top}=ghost.asset.surface;
+      if(ghost){const [x,y]=project(...buildingOrigin(rect)),{left,top}=ghost.asset.surface;
         ghost.sprite.position.set(x+left,y+top);ghost.sprite.alpha=.66;ghost.sprite.tint=placement.reason?0xff9e92:0xb3f0b3;}
       for(const [key,asset] of textures){if(textures.size<=192)break;if(asset.users>0)continue;textures.delete(key);asset.texture.destroy(true);}
       const color=placement?.reason?0xff7669:0xace182;

@@ -2,15 +2,16 @@ import { Biome, WOODLAND_BIOMES } from "../config.js";
 import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE } from "../world/grid.js";
 import { hovelAppearance } from "../render/hovel-art.js";
 import { STALL_CANOPIES, randomStallAppearance } from "../world/market-stall.js";
+import { fieldCells, fieldContains, fieldOverlapsRect, fieldsOverlap } from "./field-shape.js";
 
 export const BUILD_CATEGORIES = Object.freeze([
-  {id:"housing",name:"Housing",icon:"🏠"},
-  {id:"food",name:"Farming & Food",icon:"🌾"},
-  {id:"livestock",name:"Livestock",icon:"🐑"},
-  {id:"wood",name:"Woodworks",icon:"🌲"},
-  {id:"gathering",name:"Gathering",icon:"🏹"},
+  {id:"housing",name:"Housing",icon:"\uD83C\uDFE0"},
+  {id:"food",name:"Farming & Food",icon:"\uD83C\uDF3E"},
+  {id:"livestock",name:"Livestock",icon:"\uD83D\uDC11"},
+  {id:"wood",name:"Woodworks",icon:"\uD83C\uDF32"},
+  {id:"gathering",name:"Gathering",icon:"\uD83C\uDFF9"},
   {id:"mining",name:"Mines & Smithing",icon:"⛏️"},
-  {id:"storage",name:"Storage & Logistics",icon:"📦"},
+  {id:"storage",name:"Storage & Logistics",icon:"\uD83D\uDCE6"},
   {id:"civic",name:"Civic",icon:"⛪"},
 ]);
 const catalog = [
@@ -82,15 +83,52 @@ const ROCK=new Set([Biome.MOUNTAIN,Biome.CRAG,Biome.LIMESTONE_PAVEMENT]);
 const intersects=(a,b)=>a.u0<b.u1&&a.u1>b.u0&&a.v0<b.v1&&a.v1>b.v0;
 const total=buffer=>Object.values(buffer).reduce((sum,value)=>sum+value,0);
 const hasInputs=(buffer,items)=>Object.entries(items).every(([name,count])=>(buffer[name]??0)>=count);
-export function buildingFootprint(type,u,v,rotation){
+
+// A diagonal side of n grid steps is n·√2 cells long. Pick the step count
+// whose length is closest to (and never much shorter than) the square side.
+export const diagonalSteps=cells=>Math.max(1,Math.round(cells/Math.SQRT2+.25));
+
+// Square placements fill a grid rectangle. Diagonal placements are a 45°
+// rectangle whose corners sit on grid intersections; `poly` holds those
+// corners and `origin` the corner where the model's (0, 0) lands. The model
+// u axis runs toward +u/−v and its v axis toward +u/+v, so the model's
+// front (+v) wall faces the viewer.
+export function buildingFootprint(type,u,v,rotation,diagonal=false){
   const {width,height}=BUILDINGS[type],sideways=rotation%2!==0;
-  return {u0:u,v0:v,u1:u+(sideways?height:width)*PLACEMENT_CELL_SIZE,v1:v+(sideways?width:height)*PLACEMENT_CELL_SIZE};
+  const along=sideways?height:width,across=sideways?width:height;
+  if(!diagonal)return {u0:u,v0:v,u1:u+along*PLACEMENT_CELL_SIZE,v1:v+across*PLACEMENT_CELL_SIZE};
+  const a=diagonalSteps(along)*PLACEMENT_CELL_SIZE,b=diagonalSteps(across)*PLACEMENT_CELL_SIZE;
+  const origin=[u,v+a];
+  const poly=[origin,[u+a,v],[u+a+b,v+b],[u+b,v+a+b]];
+  return {u0:u,v0:v,u1:u+a+b,v1:v+a+b,poly,origin,diagonal:true,modelU:a*Math.SQRT2,modelV:b*Math.SQRT2};
+}
+// Model-space extents handed to the painters.
+export function buildingModelSize(building){
+  return building.poly?[building.modelU,building.modelV]:[building.u1-building.u0,building.v1-building.v0];
+}
+export function buildingOrigin(building){return building.origin??[building.u0,building.v0];}
+// Grid cells covered by a footprint (cell centres inside, as for fields).
+export function buildingCells(building){
+  if(building.poly)return fieldCells(building);
+  const cells=[];
+  for(let v=building.v0;v<building.v1-1e-9;v+=PLACEMENT_CELL_SIZE)
+    for(let u=building.u0;u<building.u1-1e-9;u+=PLACEMENT_CELL_SIZE)cells.push([u,v]);
+  return cells;
+}
+export function footprintsOverlap(a,b){
+  if(!intersects(a,b))return false;
+  return a.poly||b.poly?fieldsOverlap(a,b):true;
+}
+export function footprintOverlapsRect(building,rect){
+  if(!intersects(building,rect))return false;
+  return building.poly?fieldOverlapsRect(building,rect):true;
 }
 
 // The wheel is centered on its wall. Probe wall centers first so a shared
 // corner cannot make an adjoining wall win a tie. Fall back to the interior
 // quarter points for angled banks, then to the original footprint check.
 function millWaterAccess(rect,probe){
+  if(rect.poly)return diagonalWaterAccess(rect,probe);
   const contact=probe(rect);
   if(!contact||!Number.isFinite(contact.distance))return contact;
   const {u0,v0,u1,v1}=rect;
@@ -109,6 +147,25 @@ function millWaterAccess(rect,probe){
   const sides=edges.flatMap(edge=>[sample(edge,.25),sample(edge,.75)]).filter(Boolean).sort(rank);
   return sides[0]??contact;
 }
+// Diagonal footprints: sample each model wall along the 45° sides. Edge
+// numbers match the model (0: v = 0, 1: u = max, 2: v = max, 3: u = 0) so the
+// painters put the wheel on the wall that faces the water.
+function diagonalWaterAccess(rect,probe){
+  const [p0,p1,p2,p3]=rect.poly,corners=[[p0,p1],[p1,p2],[p3,p2],[p0,p3]];
+  const point=(edge,t)=>{const [a,b]=corners[edge];return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];};
+  const hits=[];
+  for(const t of [.5,.25,.75,.1,.9])for(const edge of [0,1,2,3]){
+    const [u,v]=point(edge,t),hit=probe({u0:u,v0:v,u1:u,v1:v});
+    if(hit&&Number.isFinite(hit.distance))hits.push({...hit,edge,centre:t===.5});
+  }
+  if(!hits.length)return null;
+  // Rivers win over coast and lakes, as for square sites; then wall centres.
+  const kind=hits.some(hit=>hit.kind==="river")?"river":null;
+  const pool=kind?hits.filter(hit=>hit.kind===kind):hits;
+  pool.sort((a,b)=>Number(b.centre)-Number(a.centre)||a.distance-b.distance||a.edge-b.edge);
+  const {centre,...best}=pool[0];
+  return best;
+}
 
 export function productionStatus(building){
   const {recipe,capacity}=BUILDINGS[building.type];
@@ -122,22 +179,31 @@ export class BuildingManager extends EventTarget {
   buildings=buildings;selected=null;#nextId=1;#occupiedCell=null;#waterAccess=null;
   constructor(terrain,fieldManager,tick=0){super();this.terrain=terrain;this.fieldManager=fieldManager;this.tick=tick;}
   setObstacles(query,waterAccess){this.#occupiedCell=query;this.#waterAccess=waterAccess;}
-  overlaps(rect){return this.buildings.some(b=>intersects(rect,b));}
-  buildingAt(u,v){return this.buildings.find(b=>u>=b.u0&&u<b.u1&&v>=b.v0&&v<b.v1)??null;}
-  validate(type,u,v,rotation=0){
+  // Accepts a grid rectangle or another footprint (square or diagonal).
+  overlaps(rect){return this.buildings.some(b=>rect.poly?footprintsOverlap(rect,b):footprintOverlapsRect(b,rect));}
+  buildingAt(u,v){return this.buildings.find(b=>fieldContains(b,u,v))??null;}
+  validate(type,u,v,rotation=0,diagonal=false){
     if(!Object.hasOwn(BUILDINGS,type)||!Number.isInteger(rotation)||rotation<0||rotation>3)return {reason:"Choose a building and orientation."};
-    const rect=buildingFootprint(type,u,v,rotation),{u0,v0,u1,v1}=rect,{terrain}=this,{constraint}=BUILDINGS[type];
+    const rect=buildingFootprint(type,u,v,rotation,Boolean(diagonal)),{u0,v0,u1,v1}=rect,{terrain}=this,{constraint}=BUILDINGS[type];
     const blocked=reason=>({reason,rect});
     if(![u,v].every(value=>Number.isInteger(value*PLACEMENT_CELLS_PER_TILE)))return blocked("Snap the footprint to the construction grid.");
     const firstU=Math.floor(u0),firstV=Math.floor(v0),lastU=Math.ceil(u1)-1,lastV=Math.ceil(v1)-1;
     if(terrain.index(firstU,firstV)<0||terrain.index(lastU,lastV)<0)return blocked("Build inside the map bounds.");
     if(this.overlaps(rect))return blocked("That site overlaps a building.");
     // Shaped plots only block the cells they cover, not their bounding box.
-    const fieldOverlap=this.fieldManager.overlapsRect?this.fieldManager.overlapsRect(rect):this.fieldManager.fields.some(field=>intersects(field,rect));
+    const fields=this.fieldManager.fields??[];
+    const fieldOverlap=rect.poly?fields.some(field=>fieldsOverlap(field,rect))
+      :this.fieldManager.overlapsRect?this.fieldManager.overlapsRect(rect):fields.some(field=>intersects(field,rect));
     if(fieldOverlap)return blocked("That site overlaps a designated field.");
+    const cells=buildingCells(rect);
+    // Map tiles under the footprint; a diagonal site only claims the tiles its cells touch.
+    const tileKey=(x,y)=>x+","+y,tiles=new Map();
+    if(rect.poly)for(const [cu,cv] of cells)tiles.set(tileKey(Math.floor(cu),Math.floor(cv)),[Math.floor(cu),Math.floor(cv)]);
+    else for(let y=firstV;y<=lastV;y++)for(let x=firstU;x<=lastU;x++)tiles.set(tileKey(x,y),[x,y]);
     let woodland=false;
-    for(let y=firstV;y<=lastV;y++)for(let x=firstU;x<=lastU;x++){
+    for(const [x,y] of tiles.values()){
       const index=terrain.index(x,y);
+      if(index<0)return blocked("Build inside the map bounds.");
       if(!terrain.land[index]||terrain.estuary[index]||terrain.lake?.[index]||(!this.#occupiedCell&&terrain.channel[index]))return blocked("The footprint must be on dry land.");
       const biome=terrain.biomeAt(x,y);
       if(constraint==="rock"&&!ROCK.has(biome))return blocked(placementHint(type));
@@ -145,8 +211,13 @@ export class BuildingManager extends EventTarget {
     }
     const neighbors=[];
     if((constraint==="wood"&&!woodland)||(constraint==="water"&&!this.#waterAccess)){
-      for(let x=firstU;x<=lastU;x++){if(v0===firstV)neighbors.push([x,firstV-1]);if(v1===lastV+1)neighbors.push([x,lastV+1]);}
-      for(let y=firstV;y<=lastV;y++){if(u0===firstU)neighbors.push([firstU-1,y]);if(u1===lastU+1)neighbors.push([lastU+1,y]);}
+      if(rect.poly){
+        for(const [x,y] of tiles.values())for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]])
+          if(!tiles.has(tileKey(x+dx,y+dy)))neighbors.push([x+dx,y+dy]);
+      }else{
+        for(let x=firstU;x<=lastU;x++){if(v0===firstV)neighbors.push([x,firstV-1]);if(v1===lastV+1)neighbors.push([x,lastV+1]);}
+        for(let y=firstV;y<=lastV;y++){if(u0===firstU)neighbors.push([firstU-1,y]);if(u1===lastU+1)neighbors.push([lastU+1,y]);}
+      }
     }
     const touches=condition=>neighbors.some(([x,y])=>{
       const index=terrain.index(x,y);
@@ -161,7 +232,7 @@ export class BuildingManager extends EventTarget {
       if(!water || (type === "water-mill" && (water.kind ?? water) === "lake")) return blocked(placementHint(type));
       waterEdge=water.edge;status="Adjacent to "+(water.kind??water)+(type==="water-mill"?" · 100% waterwheel efficiency":" · Fishing access");
     }
-    if(this.#occupiedCell)for(let y=v0;y<v1;y+=PLACEMENT_CELL_SIZE)for(let x=u0;x<u1;x+=PLACEMENT_CELL_SIZE){
+    if(this.#occupiedCell)for(const [x,y] of cells){
       const index=terrain.index(Math.floor(x),Math.floor(y));
       const reason=this.#occupiedCell(x,y,index,PLACEMENT_CELL_SIZE);if(reason)return blocked(reason);
     }
@@ -172,8 +243,8 @@ export class BuildingManager extends EventTarget {
     }
     return {reason:"",rect,status,waterEdge};
   }
-  create(type,u,v,rotation=0,appearance){
-    const {reason,rect,status,waterEdge}=this.validate(type,u,v,rotation);if(reason)return null;
+  create(type,u,v,rotation=0,appearance,diagonal=false){
+    const {reason,rect,status,waterEdge}=this.validate(type,u,v,rotation,diagonal);if(reason)return null;
     while(this.buildings.some(b=>b.id===this.#nextId))this.#nextId++;
     const id=this.#nextId++;
     const stall = type === "market-stall" ? (

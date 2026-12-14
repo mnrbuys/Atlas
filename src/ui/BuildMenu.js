@@ -4,6 +4,11 @@ import { PLACEMENT_CELLS_PER_TILE, snapPlacementCell, unproject } from "../world
 import { randomStallAppearance } from "../world/market-stall.js";
 
 const HOVEL_OCCUPANCY = new Map([["hovel-2x2", 2], ["hovel-2x3", 3], ["hovel-3x3", 4]]);
+// Q steps through eight headings, 45° apart: each square orientation is
+// followed by the same orientation turned onto the diagonal.
+const HEADINGS = 8;
+const headingRotation = heading => heading >> 1;
+const headingDiagonal = heading => (heading & 1) === 1;
 
 export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
   const button = root.querySelector("#build-toggle");
@@ -52,7 +57,7 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
   const categories = new Map();
   let currentCategory = BUILD_CATEGORIES[0].id;
   let blueprint = null;
-  let rotation = 0;
+  let heading = 0;
   let cursor = null;
   let placement = null;
   let appearance = null;
@@ -135,12 +140,12 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
     open(false);
     blueprint = entry;
     appearance = entry.id === "market-stall" ? randomStallAppearance() : null;
-    rotation = 0;
+    heading = 0;
     cursor = null;
     placement = null;
     map.classList.add("placing-building");
     actions.hidden = false;
-    message(entry.name + " · " + PLACEMENT_CELLS_PER_TILE + " × " + PLACEMENT_CELLS_PER_TILE + " grid per tile. " + placementHint(entry.id));
+    message(entry.name + " · " + PLACEMENT_CELLS_PER_TILE + " × " + PLACEMENT_CELLS_PER_TILE + " grid per tile. Q rotates in 45° steps. " + placementHint(entry.id));
     rotate.focus();
   }
   function update(force = false) {
@@ -150,17 +155,19 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
       message(blueprint.name + " · Zoom in to build.");
       return;
     }
+    const rotation = headingRotation(heading), diagonal = headingDiagonal(heading);
     const [u, v] = unproject(...camera.worldAt(...cursor)).map(snapPlacementCell);
-    if (!force && placement?.rect?.u0 === u && placement.rect.v0 === v && placement.rotation === rotation) return;
-    const result = manager.validate(blueprint.id, u, v, rotation);
-    placement = {type: blueprint.id, rotation, ...result, ...appearance};
+    if (!force && placement?.rect?.u0 === u && placement.rect.v0 === v
+      && placement.rotation === rotation && placement.diagonal === diagonal) return;
+    const result = manager.validate(blueprint.id, u, v, rotation, diagonal);
+    placement = {type: blueprint.id, rotation, diagonal, ...result, ...appearance};
     message(blueprint.name + " · " + (result.reason || "Ready to build"), Boolean(result.reason));
   }
   function rotatePlan() {
     if (!blueprint) return;
-    rotation = (rotation + 1) % 4;
+    heading = (heading + 1) % HEADINGS;
     update(true);
-    if (!cursor) message(blueprint.name + " · Rotated " + rotation * 90 + "°");
+    if (!cursor) message(blueprint.name + " · Rotated " + heading * 45 + "°");
   }
   button.addEventListener("click", () => {
     finish();
@@ -205,7 +212,8 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
       cursor = [x, y];
       update(true);
       if (!placement || placement.reason) return true;
-      const building = manager.create(blueprint.id, placement.rect.u0, placement.rect.v0, rotation, appearance);
+      const building = manager.create(blueprint.id, placement.rect.u0, placement.rect.v0,
+        headingRotation(heading), appearance, headingDiagonal(heading));
       if (building) finish(blueprint.name + " constructed.");
       return true;
     },

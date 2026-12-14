@@ -1,5 +1,5 @@
 import { hash } from '../math.js';
-import { project } from '../world/grid.js';
+import { project, TILE_WIDTH } from '../world/grid.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { castShadow } from './building-shadow.js';
 import { paintFieldstone } from './fieldstone.js';
@@ -8,9 +8,11 @@ import { mix, up, poly, line, oval, shadow, gabled, door, windowOpening, sackPil
 
 // Wheel geometry is in world pixels. Its plane follows the selected wall,
 // with a second rim displaced along the axle to show the paddle width.
-export function paintMillWheel({slope,axle},angle,lod,stroke,fill){
+// `along` is the screen direction of the wall per unit of wheel radius; older
+// callers pass only `slope`, which assumes a wall at the usual iso angle.
+export function paintMillWheel({slope,along=[.77,slope],axle},angle,lod,stroke,fill){
   const radius=6.4, count=lod===2?12:24;
-  const p=(a,r,outer=true)=>[Math.cos(a)*r*.77+(outer?0:-axle[0]),Math.sin(a)*r+Math.cos(a)*r*slope+(outer?0:-axle[1])];
+  const p=(a,r,outer=true)=>{const k=Math.cos(a)*r;return [k*along[0]+(outer?0:-axle[0]),Math.sin(a)*r+k*along[1]+(outer?0:-axle[1])];};
   const rim=(outer,color,width)=>{for(let i=0;i<count;i++)stroke(p(i*2*Math.PI/count,radius,outer),p((i+1)*2*Math.PI/count,radius,outer),color,width);};
   rim(false,0x523c29,.78);
   const blades=lod===2?8:12;
@@ -65,7 +67,14 @@ export function makeWatermillSurface(building,frozen,lod=0,seed=0,preview=false)
     const dx=anchor[0]-center[0],dy=anchor[1]-center[1],len=Math.hypot(dx,dy)||1;
     hub=shrink(up([anchor[0]+dx/len*1.35,anchor[1]+dy/len*1.35],5.3));
     axleStart=shrink(up(mix(a,b,.5),5.3));
-    wheel={slope:.77*(b[1]-a[1])/(b[0]-a[0]),axle:[dx/len*1.55,dy/len*1.55]};
+    // Scale the wall's screen direction so a square site keeps the original
+    // .77 horizontal squash; diagonal sites then show the wheel face-on or
+    // edge-on, as the wall itself appears. Keep x non-negative so the wheel
+    // turns the same way on every wall.
+    const span=.72*(edge%2?v1:u1)||1,k=.77/(TILE_WIDTH/2);
+    let along=[(b[0]-a[0])/span*k,(b[1]-a[1])/span*k];
+    if(along[0]<-1e-9||(Math.abs(along[0])<=1e-9&&along[1]<0))along=along.map(n=>-n);
+    wheel={slope:Math.abs(along[0])>1e-9?along[1]/along[0]*.77:0,along,axle:[dx/len*1.55,dy/len*1.55]};
     if(lod===0&&!preview){
       effects.wheel=hub;
       effects.wheelBehind=edge===0||edge===3;

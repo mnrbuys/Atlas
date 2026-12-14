@@ -61,7 +61,8 @@ export class ChunkManager {
       return landAt(x,y) && (terrain.coast[index] > 24 || shoreline.sampleWorld(x,y,{}).distance >= 0);
     }, obstacle(u,v,size) {
       const cell = {u0:u,v0:v,u1:u+size,v1:v+size};
-      if (buildingManager.buildings.some(b=>b.u0<cell.u1 && b.u1>u && b.v0<cell.v1 && b.v1>v))
+      // Diagonal buildings block only the cells they cover, like shaped plots.
+      if (buildingManager.overlaps(cell))
         return "Route around existing buildings.";
       // Shaped plots block only the cells they cover, so roads can pass a cut corner.
       if (fieldManager.overlapsRect(cell))
