@@ -6,7 +6,7 @@ import { mix, up, poly, line, oval, shadow, layout, gabled, door, windowOpening,
 
 // Tavern (5 x 5): a two-storey inn set across the back of the plot, with a
 // rough fieldstone ground floor, a jettied timber-framed upper storey of dark
-// oak over limewashed daub, a steep thatched roof and a big stone chimney.
+// oak over limewashed daub, a steep clay-tiled roof and a big stone chimney.
 // Its signs of trade are unmistakable: an ale-stake (a pole with a green bush)
 // and a painted hanging sign over the door, barrels stacked by the wall and a
 // bench under the windows. The front is a beer garden enclosed by a low
@@ -91,7 +91,7 @@ export function makeTavernSurface(building,frozen,lod=0,seed=0){
       c.save();c.globalAlpha=.2;oval(c,[x,y],r,r*.5,'#8f7a57');c.restore();}
     const items=[],add=(s,t,draw)=>items.push({y:k.point(s,t)[1],draw});
     const centre=k.point(.5,.26);
-    add(.5,.26,()=>gabled(c,L,{rect:R,h,rise,alongT:false,roof:'thatch',lod,frozen,seed,
+    add(.5,.26,()=>gabled(c,L,{rect:R,h,rise,alongT:false,roof:'tile',lod,frozen,seed,
       paintUpper:(c,p,{rise,lod,seed,lit})=>{
         poly(c,[p(0,0),p(1,0),p(1,stone),p(0,stone)],lit?'#857b6b':'#625a4e');
         paintFieldstone(c,p,stone,0,seed,lit?1.08:.8,lod);
