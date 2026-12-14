@@ -139,9 +139,10 @@ export function entranceEdge(building){
   if(!def)return null;
   const turn=(building.rotation??0)&3,edge=building.waterEdge;
   const water=Number.isInteger(edge)&&edge>=0&&edge<4;
-  // The water mill keeps its door off the wheel wall; the fishery fronts the water.
+  // The water mill keeps its door off the wheel wall; the fishery's jetty runs
+  // out over the water, so its door is on the opposite, landward wall.
   if(building.type==="water-mill"){const front=(2+turn)&3;return water&&front===edge?(front+2)&3:front;}
-  if(building.type==="fishery"&&water)return edge;
+  if(building.type==="fishery"&&water)return (edge+2)&3;
   let side=ENTRANCE_SIDE[building.type]??2;
   if(def.architecture==="hovel"&&!building.type.startsWith("hovel-2x2")){
     // Larger hovels put the door in the long wall, as the painter does.
