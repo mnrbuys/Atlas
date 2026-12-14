@@ -1,16 +1,16 @@
 import { hash } from '../math.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { castShadow } from './building-shadow.js';
-import { mix, up, poly, line, oval, shadow, layout, box, gabled, sackPile, barrel } from './brewing-art.js';
+import { mix, up, poly, line, oval, shadow, layout, box, gabled, sackPile } from './brewing-art.js';
 
-// Market hall (6 x 6), after the medieval English market and guild halls
+// Market hall (4 x 5), after the medieval English market and guild halls
 // (Thaxted, Ledbury, Pembridge). The ground floor is an open arcade of oak
 // posts on stone pads with curved braces, sheltering trestle stalls of cloth,
 // cheese and produce on a flagged floor. Above it, a jettied timber-framed
 // upper chamber with close studding, leaded windows and carved bargeboards,
 // under an old, sagging clay-tile roof with a small bell turret on the ridge.
-// In front, a stepped stone market cross, canopied stalls and market goods.
-// The front (t = 1) is the entrance side; the arcade is open all round.
+// Just the hall on a 4 x 5 plot, its ridge along the long side; the gable
+// end at t = 1 is the entrance side and the arcade is open all round.
 const visible=(i,turn)=>{const f=(i+turn)&3;return f===1||f===2;};
 const wallLen=p=>Math.hypot(p(1,0)[0]-p(0,0)[0],p(1,0)[1]-p(0,0)[1])||1;
 const scale=(hex,k)=>'#'+hex.slice(1,7).match(/../g).map(v=>Math.max(0,Math.min(255,Math.round(parseInt(v,16)*k))).toString(16).padStart(2,'0')).join('');
@@ -123,9 +123,12 @@ function turret(k,s,t,z){
   line(c,peak,up(peak,1.5),'#2f2a26',.14);
   poly(c,[up(peak,1.45),[peak[0]+.7,peak[1]-1.35],up(peak,1.25)],'#2f2a26');
 }
-// Trestle stall with goods, in ground space so it turns with the plot.
+// Trestle stall with goods under the arcade, in ground space so it turns
+// with the plot. Sizes are plot fractions for a 4 x 5 footprint (s spans 4
+// cells, t spans 5).
+const HS=.105,HT=.034;
 function trestle(k,s,t,seed,kind){
-  const c=k.c,g=k.quad(s-.07,t-.028,s+.07,t+.028),top=g.map(q=>up(q,1));
+  const c=k.c,g=k.quad(s-HS,t-HT,s+HS,t+HT),top=g.map(q=>up(q,1));
   shadow(c,mix(g[0],g[2],.5),1.8,.6);
   for(const f of [.12,.88]){const a=mix(g[0],g[1],f),b=mix(g[3],g[2],f);line(c,a,up(b,1),'#4c3828',.18);line(c,b,up(a,1),'#4c3828',.18);}
   poly(c,top,k.frozen?'#e4e8e7':'#8e6c48');
@@ -139,87 +142,54 @@ function trestle(k,s,t,seed,kind){
       for(let j=0;j<3;j++)oval(c,[m[0]-.18+j*.18,m[1]-.56],.12,.1,['#a8322a','#c9a43a','#5e7d36'][Math.floor(hash(seed,i*3+j,106)*3)]);}
   }
 }
-// Open-air stall with a sloping cloth canopy on four poles.
-function canopyStall(k,s,t,seed){
-  const c=k.c,g=k.quad(s-.08,t-.045,s+.08,t+.045);
-  trestle(k,s,t,seed,Math.floor(hash(seed,0,107)*3));
-  const hb=2.7,hf=2.2,corn=[up(g[0],hb),up(g[1],hb),up(g[2],hf),up(g[3],hf)];
-  for(const i of [0,1,2,3])line(c,g[i],corn[i],'#5b4331',.16);
-  const cols=k.frozen?['#e6ebea','#d3dbda']:[['#7a2f2a','#d9c9a3'],['#3c5a7a','#d9c9a3'],['#5e6e3a','#cdbb8e']][Math.floor(hash(seed,1,108)*3)];
-  const n=6;for(let i=0;i<n;i++){const a=i/n,b=(i+1)/n;
-    poly(c,[mix(corn[0],corn[1],a),mix(corn[0],corn[1],b),mix(corn[3],corn[2],b),mix(corn[3],corn[2],a)],cols[i%2]);}
-  if(k.lod===0)for(let i=0;i<=n;i++){const q=mix(corn[3],corn[2],i/n);line(c,q,[q[0],q[1]+.25],'#00000033',.12);}
-}
-// Stepped stone market cross.
-function marketCross(k,s,t){
-  const c=k.c,cols=[STONE[0],STONE[2],STONE[1]];
-  const fz=k.frozen?['#c7cfce','#eef2f2','#e1e7e6']:cols;
-  shadow(c,k.point(s,t),2.4,.8);
-  let z=0;for(const [w,h] of [[.085,.4],[.062,.4],[.04,.4]]){box(c,k.quad(s-w,t-w,s+w,t+w).map(q=>up(q,z)),0,h,k.turn,fz);z+=h;}
-  box(c,k.quad(s-.012,t-.012,s+.012,t+.012).map(q=>up(q,z)),0,4.2,k.turn,cols);
-  const top=up(k.point(s,t),z+4.2);
-  poly(c,[[top[0]-.32,top[1]],[top[0]+.32,top[1]],[top[0]+.32,top[1]-1.3],[top[0]-.32,top[1]-1.3]],STONE[1]);
-  poly(c,[[top[0]-.9,top[1]-.75],[top[0]+.9,top[1]-.75],[top[0]+.9,top[1]-1.15],[top[0]-.9,top[1]-1.15]],STONE[2]);
-  if(k.lod===0)line(c,[top[0]-.2,top[1]-.1],[top[0]-.2,top[1]-1.2],'#00000022',.1);
-}
 
 export function makeMarketHallSurface(building,frozen,lod=0,seed=0){
   const L=layout(building);
   const surface=structureSurface(buildingBounds(building),c=>{
     const k={c,point:L.point,quad:L.quad,turn:L.turn,frozen,lod,seed};
-    const G=[.18,.13,.82,.59],U=[.14,.09,.86,.63],lift=4.3,h=4.4,rise=5.8;
+    // The hall alone, filling a 4 x 5 plot: the upper chamber runs along the
+    // long (t) axis with gable ends front and back, the door end on t = 1.
+    const G=[.13,.1,.87,.9],U=[.08,.06,.92,.94],lift=4.3,h=4.4,rise=5.8;
     castShadow(c,k.quad(...U),lift+h+rise*.6);
-    // Trodden market ground in front.
-    if(!frozen)for(let i=0;i<14;i++){const [x,y]=k.point(.08+hash(seed,i,110)*.84,.64+hash(seed,i,111)*.32),r=2+hash(seed,i,112)*2.6;
-      c.save();c.globalAlpha=.2;oval(c,[x,y],r,r*.5,'#8f7a57');c.restore();}
     // Flagged floor under the arcade, in the shade of the upper chamber.
     poly(c,k.quad(...G),frozen?'#aab0ae':'#6f685b');
-    if(lod===0&&!frozen){for(let i=1;i<8;i++){line(c,k.point(G[0]+(G[2]-G[0])*i/8,G[1]),k.point(G[0]+(G[2]-G[0])*i/8,G[3]),'#4e493f',.1);}
-      for(let i=1;i<6;i++)line(c,k.point(G[0],G[1]+(G[3]-G[1])*i/6),k.point(G[2],G[1]+(G[3]-G[1])*i/6),'#4e493f',.1);}
+    if(lod===0&&!frozen){for(let i=1;i<6;i++)line(c,k.point(G[0]+(G[2]-G[0])*i/6,G[1]),k.point(G[0]+(G[2]-G[0])*i/6,G[3]),'#4e493f',.1);
+      for(let i=1;i<9;i++)line(c,k.point(G[0],G[1]+(G[3]-G[1])*i/9),k.point(G[2],G[1]+(G[3]-G[1])*i/9),'#4e493f',.1);}
     const under=[],put=(s,t,draw)=>under.push({y:k.point(s,t)[1],draw});
-    const ps=[.18,.393,.607,.82],pt=[.13,.36,.59];
+    const ps=[G[0],.5,G[2]],pt=[G[1],G[1]+(G[3]-G[1])/3,G[1]+2*(G[3]-G[1])/3,G[3]];
+    const DS=.11,DT=.09;
     for(const s of ps)for(const t of pt){
-      const edge=s===ps[0]||s===ps[3]||t===pt[0]||t===pt[2];
+      const sEdge=s===ps[0]||s===ps.at(-1),tEdge=t===pt[0]||t===pt.at(-1);
       put(s,t,()=>{
         const q=k.point(s,t);
         poly(c,[[q[0]-.42,q[1]],[q[0]+.42,q[1]],[q[0]+.34,q[1]-.5],[q[0]-.34,q[1]-.5]],STONE[1]);
         line(c,up(q,.45),up(q,lift),OAK,.62);line(c,[q[0]-.18,q[1]-.5],[q[0]-.18,q[1]-lift],'#6b4f35',.14);
-        if(!edge||lod>=2)return;
+        if((!sEdge&&!tEdge)||lod>=2)return;
         // Curved arch braces along the outer edges up to the bressumer.
-        const dirs=[];if(t===pt[0]||t===pt[2]){if(s>ps[0])dirs.push([-.075,0]);if(s<ps[3])dirs.push([.075,0]);}
-        if(s===ps[0]||s===ps[3]){if(t>pt[0])dirs.push([0,-.075]);if(t<pt[2])dirs.push([0,.075]);}
-        for(const [ds,dt] of dirs){const pts=[];for(let i=0;i<=6;i++){const f=i/6;pts.push(up(k.point(s+ds*(1-Math.cos(f*Math.PI/2)),t+dt*(1-Math.cos(f*Math.PI/2))),lift-1.5+1.5*Math.sin(f*Math.PI/2)));}
+        const dirs=[];
+        if(tEdge){if(s>ps[0])dirs.push([-DS,0]);if(s<ps.at(-1))dirs.push([DS,0]);}
+        if(sEdge){if(t>pt[0])dirs.push([0,-DT]);if(t<pt.at(-1))dirs.push([0,DT]);}
+        for(const [ds,dt] of dirs){const pts=[];for(let i=0;i<=6;i++){const f=i/6,e=1-Math.cos(f*Math.PI/2);pts.push(up(k.point(s+ds*e,t+dt*e),lift-1.5+1.5*Math.sin(f*Math.PI/2)));}
           for(let i=0;i<6;i++)line(c,pts[i],pts[i+1],OAK,.3);}
       });
     }
-    if(lod<2){put(.3,.28,()=>trestle(k,.3,.28,seed+1,0));put(.7,.3,()=>trestle(k,.7,.3,seed+2,1));put(.5,.47,()=>trestle(k,.5,.47,seed+3,2));
-      put(.24,.5,()=>sackPile(c,k.point(.24,.5),seed+4,4));}
-    const items=[],add=(s,t,draw)=>items.push({y:k.point(s,t)[1],draw});
-    add(.5,.4,()=>{
-      under.sort((a,b)=>a.y-b.y).forEach(item=>item.draw());
-      const raised={...L,quad:(...r)=>L.quad(...r).map(q=>up(q,lift)),point:(s,t)=>up(L.point(s,t),lift)};
-      gabled(c,raised,{rect:U,h,rise,alongT:false,roof:'tile',lod,frozen,seed,
-        paintUpper:(c,p,{rise,lod,seed,lit})=>upperStorey(c,p,{h,rise,lod,seed,lit}),
-        openings:(i,p,lit)=>{
-          if(i===0||i===2)for(const s of [.17,.39,.61,.83])leaded(c,p,s,1.3,1.3,1.8,lit,lod);
-          else{leaded(c,p,.5,1.5,1.3,1.8,lit,lod);leaded(c,p,.5,.7,h+1.2,1.1,lit,lod);}
-        }});
-      // Re-cover the roof in old, weathered tiles with eaves overhang.
-      const g=raised.quad(...U),e=g.map(q=>up(q,h));
-      const ridge=[up(mix(e[0],e[3],.5),rise),up(mix(e[1],e[2],.5),rise)];
-      const faces=[[e[0],e[1],ridge[1],ridge[0]],[e[3],e[2],ridge[1],ridge[0]]].sort((x,y)=>(x[0][1]+x[1][1])-(y[0][1]+y[1][1]));
-      const ats=faces.map((f,n)=>tileFace(k,f,mix(f[0],f[1],.5)[0]<mix(f[3],f[2],.5)[0],seed+300+n*50));
-      ridgeTiles(k,ats[0],ats[1]);
-      turret(k,.5,.36,lift+h+rise-.9);
-    });
-    if(lod<2){
-      add(.22,.84,()=>marketCross(k,.22,.84));
-      add(.82,.78,()=>canopyStall(k,.82,.78,seed+20));
-      add(.84,.94,()=>{const p=k.point(.84,.94);shadow(c,p,1.4,.45);barrel(c,p,1.3,.55);barrel(c,[p[0]+1.1,p[1]+.3],1.2,.5);});
-      add(.08,.7,()=>canopyStall(k,.1,.72,seed+30));
-      add(.34,.96,()=>sackPile(c,k.point(.34,.96),seed+40,5));
-    }else add(.22,.84,()=>marketCross(k,.22,.84));
-    items.sort((a,b)=>a.y-b.y).forEach(item=>item.draw());
+    if(lod<2){put(.32,.3,()=>trestle(k,.32,.3,seed+1,0));put(.66,.5,()=>trestle(k,.66,.5,seed+2,1));put(.34,.72,()=>trestle(k,.34,.72,seed+3,2));
+      put(.7,.78,()=>sackPile(c,k.point(.7,.78),seed+4,4));}
+    under.sort((a,b)=>a.y-b.y).forEach(item=>item.draw());
+    const raised={...L,quad:(...r)=>L.quad(...r).map(q=>up(q,lift)),point:(s,t)=>up(L.point(s,t),lift)};
+    gabled(c,raised,{rect:U,h,rise,alongT:true,roof:'tile',lod,frozen,seed,
+      paintUpper:(c,p,{rise,lod,seed,lit})=>upperStorey(c,p,{h,rise,lod,seed,lit}),
+      openings:(i,p,lit)=>{
+        if(i===1||i===3)for(const s of [.17,.39,.61,.83])leaded(c,p,s,1.3,1.3,1.8,lit,lod);
+        else{leaded(c,p,.5,1.5,1.3,1.8,lit,lod);leaded(c,p,.5,.7,h+1.2,1.1,lit,lod);}
+      }});
+    // Re-cover the roof in old, weathered tiles with eaves overhang.
+    const g=raised.quad(...U),e=g.map(q=>up(q,h));
+    const ridge=[up(mix(e[0],e[1],.5),rise),up(mix(e[3],e[2],.5),rise)];
+    const faces=[[e[0],e[3],ridge[1],ridge[0]],[e[1],e[2],ridge[1],ridge[0]]].sort((x,y)=>(x[0][1]+x[1][1])-(y[0][1]+y[1][1]));
+    const ats=faces.map((f,n)=>tileFace(k,f,mix(f[0],f[1],.5)[0]<mix(f[3],f[2],.5)[0],seed+300+n*50));
+    ridgeTiles(k,ats[0],ats[1]);
+    turret(k,.5,.5,lift+h+rise-.9);
   },[4,2,1][lod]??1);
   return {...surface,effects:{}};
 }

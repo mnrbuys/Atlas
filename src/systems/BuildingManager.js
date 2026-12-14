@@ -57,7 +57,7 @@ const catalog = [
   ["blacksmith","Blacksmith","mining",4,5,"workshop","Crafting",null,{"Iron Bloom":1,Charcoal:1},{Tools:1}],
   ["small-storehouse","Small Storehouse","storage",3,3,"barn","Storage"],
   ["storehouse","Large Storehouse","storage",4,5,"barn","Storage"],
-  ["trade-house","Market Hall","storage",6,6,"market","Logistics"],
+  ["trade-house","Market Hall","storage",4,5,"market","Logistics"],
   ["market-stall","Market Stall","storage",2,2,"market","Trade"],
 ];
 const ARCHITECTURE={"water-mill":"mill",blacksmith:"forge",bloomery:"forge",farmhouse:"longhouse","small-farmhouse":"longhouse",granary:"longhouse",barn:"hip-barn",bakery:"bakery","sawyer-yard":"saw-shed","deep-mine":"mine-headgear"};
