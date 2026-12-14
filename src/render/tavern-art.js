@@ -3,10 +3,11 @@ import { buildingBounds, structureSurface } from './building-art.js';
 import { castShadow } from './building-shadow.js';
 import { paintFieldstone } from './fieldstone.js';
 import { mix, up, poly, line, oval, shadow, layout, gabled, door, windowOpening, barrel } from './brewing-art.js';
+import { tileFace, ridgeTiles } from './market-hall-art.js';
 
 // Tavern (5 x 5): a two-storey inn set across the back of the plot, with a
 // rough fieldstone ground floor, a jettied timber-framed upper storey of dark
-// oak over limewashed daub, a steep clay-tiled roof and a big stone chimney.
+// oak over limewashed daub, a steep, weathered clay-tiled roof and a big stone chimney.
 // Its signs of trade are unmistakable: an ale-stake (a pole with a green bush)
 // and a painted hanging sign over the door, barrels stacked by the wall and a
 // bench under the windows. The front is a beer garden enclosed by a low
@@ -91,7 +92,7 @@ export function makeTavernSurface(building,frozen,lod=0,seed=0){
       c.save();c.globalAlpha=.2;oval(c,[x,y],r,r*.5,'#8f7a57');c.restore();}
     const items=[],add=(s,t,draw)=>items.push({y:k.point(s,t)[1],draw});
     const centre=k.point(.5,.26);
-    add(.5,.26,()=>gabled(c,L,{rect:R,h,rise,alongT:false,roof:'tile',lod,frozen,seed,
+    add(.5,.26,()=>{gabled(c,L,{rect:R,h,rise,alongT:false,roof:'tile',lod,frozen,seed,
       paintUpper:(c,p,{rise,lod,seed,lit})=>{
         poly(c,[p(0,0),p(1,0),p(1,stone),p(0,stone)],lit?'#857b6b':'#625a4e');
         paintFieldstone(c,p,stone,0,seed,lit?1.08:.8,lod);
@@ -121,7 +122,15 @@ export function makeTavernSurface(building,frozen,lod=0,seed=0){
           glazed(.5,1,.6,1.5);
           windowOpening(c,p,.5,.5/len,4.6,1.5,lit,lod,'shutter');
         }
-      }}));
+      }});
+      // Old, weathered clay tiles (shared with the market hall): uneven
+      // courses, a slight sag, mixed colours, slipped tiles, lichen and moss.
+      const g=L.quad(...R),e=g.map(q=>up(q,h));
+      const ridge=[up(mix(e[0],e[3],.5),rise),up(mix(e[1],e[2],.5),rise)];
+      const faces=[[e[0],e[1],ridge[1],ridge[0]],[e[3],e[2],ridge[1],ridge[0]]].sort((x,y)=>(x[0][1]+x[1][1])-(y[0][1]+y[1][1]));
+      const ats=faces.map((f,n)=>tileFace(k,f,mix(f[0],f[1],.5)[0]<mix(f[3],f[2],.5)[0],seed+500+n*50));
+      ridgeTiles(k,ats[0],ats[1]);
+    });
     add(.84,.12,()=>{effects.smoke=chimney(k,k.quad(.8,.04,.9,.12),h+rise+1.6);});
     // Barrels and a bench against the front wall.
     if(lod<2){
