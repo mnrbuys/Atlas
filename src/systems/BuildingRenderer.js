@@ -16,18 +16,19 @@ import { makeMalthouseSurface, makeBrewhouseSurface } from "../render/brewing-ar
 import { makeTradeSurface, TRADE_TYPES } from "../render/trade-art.js";
 import { makeSaltHouseSurface } from "../render/salt-house-art.js";
 import { makeStorehouseSurface, makeSmallStorehouseSurface } from "../render/storehouse-art.js";
+import { makeMasonSurface } from "../render/mason-art.js";
 import { addBuildingGreenery } from "../render/building-greenery.js";
 import { isPasture, makePastureSurface, pastureGates, pastureRoadRevision } from "../render/pasture-art.js";
 import { addEntrancePath } from "../render/entrance-path.js";
 const intersects=([l,t,r,b],[left,top,right,bottom])=>r>=left&&l<=right&&b>=top&&t<=bottom;
 export const siteSeed=({u0,v0})=>Math.imul(Math.round(u0/PLACEMENT_CELL_SIZE),73856093)^Math.imul(Math.round(v0/PLACEMENT_CELL_SIZE),19349663);
-const seeded=type=>['farmhouse','small-farmhouse','granary','small-granary','barn','water-mill','windmill','bakery','malthouse','brew-house','storehouse','small-storehouse',...TRADE_TYPES].includes(type)||isChurch(type);
+const seeded=type=>['farmhouse','small-farmhouse','granary','small-granary','barn','water-mill','windmill','bakery','malthouse','brew-house','storehouse','small-storehouse','mason',...TRADE_TYPES].includes(type)||isChurch(type);
 const plantingSeed=site=>{const seed=siteSeed(site);return (seed^(seed>>>16))&31;};
-// The salt house and storehouses have their own painters; they override the
+// The salt house, storehouses and mason have their own painters; they override the
 // generic painters, so they must come after the TRADE_TYPES spread.
 const painters={farmhouse:makeFarmhouseSurface,'small-farmhouse':makeSmallFarmhouseSurface,granary:makeGranarySurface,'small-granary':makeGranarySurface,barn:makeBarnSurface,'water-mill':makeWatermillSurface,windmill:makeWindmillSurface,bakery:makeBakerySurface,malthouse:makeMalthouseSurface,'brew-house':makeBrewhouseSurface,
   ...Object.fromEntries(TRADE_TYPES.map(type=>[type,makeTradeSurface])),'salt-house':makeSaltHouseSurface,
-  storehouse:makeStorehouseSurface,'small-storehouse':makeSmallStorehouseSurface};
+  storehouse:makeStorehouseSurface,'small-storehouse':makeSmallStorehouseSurface,mason:makeMasonSurface};
 const previewSensitive=type=>type==='water-mill'||type==='windmill';
 // Open sites with no door of their own.
 const NO_PATH=new Set(['fish-pond','cow-pasture','sheep-pasture','horse-pasture']);
