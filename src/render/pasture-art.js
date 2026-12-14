@@ -116,6 +116,46 @@ function hedge(c,a,b,frozen,lod,seed) {
   if(lod===0)detailedHedge(c,a,b,frozen,seed,length);
   else simpleHedge(c,a,b,frozen,lod,seed,length);
 }
+// Hedge broken into short pieces so each can be depth-sorted against the
+// buildings around it (one sprite for a whole ring cannot be both in front of
+// and behind things). Returns [{surface,a,b}] where a and b are the piece's
+// ends in the same local map coordinates as `building`. Piece boundaries are
+// moved out of gateways so no gate is ever cut in two.
+export function makeHedgePieces(building,frozen,lod,gates) {
+  const poly=fieldPoly(building),n=poly.length,pieces=[];
+  const step=[.5,1,2][lod]??2;
+  for(let i=0;i<n;i++) {
+    const ua=poly[i],ub=poly[(i+1)%n],a=project(...ua),b=project(...ub);
+    const tiles=Math.hypot(ub[0]-ua[0],ub[1]-ua[1]),length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    if(tiles<1e-6)continue;
+    // Gate spans on this side, as fractions of its length.
+    const openings=gates.filter(g=>g.edge===i).sort((x,y)=>x.t-y.t).map((g,j,all)=>{
+      const previous=all[j-1]?.t??0,next=all[j+1]?.t??1;
+      const half=Math.min(2.4/length,(g.t-previous)*.44,(next-g.t)*.44);
+      return [g.t-half,g.t+half];
+    });
+    const count=Math.max(1,Math.round(tiles/step)),cuts=[0];
+    for(let k=1;k<count;k++){let t=k/count;for(const [s,e] of openings)if(t>s&&t<e)t=e;if(t>cuts.at(-1)+1e-6&&t<1-1e-6)cuts.push(t);}
+    cuts.push(1);
+    for(let k=0;k<cuts.length-1;k++) {
+      const c0=cuts[k],c1=cuts[k+1],pa=mix(a,b,c0),pb=mix(a,b,c1);
+      const bounds=[Math.min(pa[0],pb[0])-3,Math.min(pa[1],pb[1])-6,Math.max(pa[0],pb[0])+3.5,Math.max(pa[1],pb[1])+2.5];
+      const surface=structureSurface(bounds,c=>{
+        c.lineCap='butt';
+        let from=c0;
+        for(const [j,[s,e]] of openings.entries()) {
+          if(e<=c0||s>=c1)continue;
+          if(s>from)hedge(c,mix(a,b,from),mix(a,b,s),frozen,lod,i*97+k*7+j);
+          gate(c,mix(a,b,Math.max(s,c0)),mix(a,b,Math.min(e,c1)),lod);
+          from=e;
+        }
+        if(from<c1)hedge(c,mix(a,b,from),mix(a,b,c1),frozen,lod,i*97+k*7+5);
+      },[3.2,.91,.55][lod]??.55);
+      pieces.push({surface,a:mix(ua,ub,c0),b:mix(ua,ub,c1)});
+    }
+  }
+  return pieces;
+}
 // `building` is in local coordinates (bounding box starting at 0,0); a shaped
 // pasture also carries its local `poly`.
 export function makePastureSurface(building,frozen,lod,gates) {

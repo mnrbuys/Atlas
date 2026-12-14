@@ -1,9 +1,8 @@
 import { fieldCorners, fieldGrowthPercent } from "./FieldManager.js";
 import { buildings } from "./BuildingManager.js";
 import { makeFieldSurface } from "../render/field-detail.js";
-import { foliageDepth } from "../render/depth-foliage.js";
-import { paintFoliage } from "../render/foliage-sprites.js";
-import { isPasture, makePastureSurface, pastureGates, pastureRoadRevision } from "../render/pasture-art.js";
+import { makeHedgePieces, pastureGates, pastureRoadRevision, isPasture } from "../render/pasture-art.js";
+import { hedgeDepth } from "./hedge-depth.js";
 import { project, terrainDetailTier } from "../world/grid.js";
 
 const SOIL_COLORS = {Plowed:0x644638,Sown:0x8b9d54,Growing:0x466941,Ripe:0xbc964a,Stubble:0xb4a078};
@@ -17,16 +16,6 @@ function blend(from, to, alpha) {
   }
   return color;
 }
-
-// Hedged boundary with gates, the same one the pastures use, positioned at
-// the plot's corner. `field` is in map coordinates.
-function hedgeSurface(field, frost, lod, gates) {
-  const {u0,v0,u1,v1,pastureType:type,poly}=field;
-  const local={u0:0,v0:0,u1:u1-u0,v1:v1-v0,type,...(poly ? {poly:poly.map(([u,v])=>[u-u0,v-v0])} : {})};
-  const surface=makePastureSurface(local,frost,lod,gates);
-  const [x,y]=project(u0,v0);
-  return {surface,x,y};
-}
 function spriteOf(pixi, surface, x=0, y=0) {
   const sprite = new pixi.Sprite(pixi.Texture.from(surface.canvas,true));
   sprite.position.set(surface.left+x,surface.top+y);
@@ -35,12 +24,25 @@ function spriteOf(pixi, surface, x=0, y=0) {
   return sprite;
 }
 
-function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, growth, wind, makeHedge, gates, pasture) {
-  let sprite;
+// The hedge and gates around a field or pasture, as short pieces in map
+// coordinates. Each piece is its own sprite so it can be depth-sorted with
+// the buildings: a single ring sprite in the field layer was always drawn
+// underneath every building, even ones standing behind the hedge.
+function hedgePieces(pixi, field, frost, lod, gates) {
+  const {u0,v0,u1,v1,pastureType:type,poly}=field;
+  const local={u0:0,v0:0,u1:u1-u0,v1:v1-v0,type,...(poly ? {poly:poly.map(([u,v])=>[u-u0,v-v0])} : {})};
+  const [x,y]=project(u0,v0);
+  return makeHedgePieces(local,frost,lod,gates).map(({surface,a,b}) => ({
+    sprite:spriteOf(pixi,surface,x,y),
+    a:[a[0]+u0,a[1]+v0], b:[b[0]+u0,b[1]+v0],
+  }));
+}
+
+function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, growth, wind, gates, pasture) {
+  let view;
   if (pasture) {
-    const {surface,x,y}=hedgeSurface(field,frost,lod,gates);
-    sprite = spriteOf(pixi,surface,x,y);
-    sprite.hedgerow = [];
+    // The pasture interior is the untouched terrain; only the hedge is drawn.
+    view = new pixi.Container();
   } else {
     let base = (lod === 0 ? CLOSE_SOIL : SOIL_COLORS)[field.stage] ?? SOIL_COLORS.Plowed;
     if (autumn && field.stage !== "Growing" && field.stage !== "Sown") base = blend(base,0xb19b72,.24);
@@ -48,32 +50,27 @@ function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, 
     const highlight = field.stage === "Ripe" && field.crop === "flax" ? 0x969ec1 : blend(base,0xd7ba7a,.64);
     const soil = [base,highlight,blend(base,0x2e271b,.50)].map(color => "#"+color.toString(16).padStart(6,"0"));
     const surface = makeFieldSurface(field,frost,soil,terrain,waterways,season,lod,growth,wind);
-    sprite = spriteOf(pixi,surface);
-    sprite.hedgerow = (surface.plants??[]).map(plant => ({plant,sprite:makeHedge(plant)}));
-    sprite.crops = surface.crops;
-    // Crop fields get the pastures' hedge and gates around their edge.
-    const hedge=hedgeSurface(field,frost,lod,gates);
-    sprite.border = spriteOf(pixi,hedge.surface,hedge.x,hedge.y);
+    view = spriteOf(pixi,surface);
+    view.crops = surface.crops;
   }
-  sprite.cropBounds = fieldCorners(field);
-  return sprite;
+  view.borders = hedgePieces(pixi,field,frost,lod,gates);
+  view.cropBounds = fieldCorners(field);
+  return view;
 }
 
 function detach(view) {
   view.parent?.removeChild(view);
-  view.border?.parent?.removeChild(view.border);
-  for (const {sprite} of view.hedgerow) sprite.parent?.removeChild(sprite);
+  for (const {sprite} of view.borders) sprite.parent?.removeChild(sprite);
 }
 function release(view) {
   detach(view);
-  for (const {sprite} of view.hedgerow) sprite.destroy();
-  view.border?.destroy({texture:true,textureSource:true});
+  for (const {sprite} of view.borders) sprite.destroy({texture:true,textureSource:true});
   view.destroy({texture:true,textureSource:true});
 }
 
 export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
   const layer = world.addChild(new pixi.Container({sortableChildren:true}));
-  const plots = new Map(), textures = new Map(), gatePlans = new WeakMap();
+  const plots = new Map(), gatePlans = new WeakMap();
   let lod = 2;
   function gatePlan(field) {
     let plan=gatePlans.get(field);
@@ -83,23 +80,6 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
       gatePlans.set(field,plan);
     }
     return plan;
-  }
-  function makeHedge({x,y,size,species,variant,season}) {
-    const key = [species,variant,season].join("/");
-    let texture = textures.get(key);
-    if (!texture) {
-      const canvas = document.createElement("canvas");
-      canvas.width = 192; canvas.height = 208;
-      const context = canvas.getContext("2d");
-      context.scale(2,2);
-      paintFoliage(context,{x:48,y:93,size:96,species,variant,season},true);
-      texture = pixi.Texture.from(canvas,true);
-      textures.set(key,texture);
-    }
-    const sprite = new pixi.Sprite(texture);
-    sprite.position.set(x-size*.5,y-size*93/96);
-    sprite.width = size; sprite.height = size*104/96;
-    return sprite;
   }
 
   manager.addEventListener("footprintchange",({detail: field}) => {
@@ -117,6 +97,7 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
     update(camera, recipe, _chunkLod, opacity) {
       lod = 2 - terrainDetailTier(camera.zoom, 2 - lod);
       layer.alpha = opacity;
+      // The building layer (depth-sorted); hedges join it so they sort with buildings.
       const depthLayer = world.children[world.getChildIndex(layer)+1]?.children[1] ?? layer;
       const [left,top,right,bottom] = camera.bounds();
       const frost = recipe.some(({style,alpha})=>style==="winter" && alpha>=.30);
@@ -144,20 +125,19 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
             if (entry.shown === cached.view) entry.shown = null;
             release(cached.view);
           }
-          cached = {key,view:buildView(pixi,field,lod,frost,autumn,season,terrain,waterways,growth,wind,makeHedge,plan.gates,pasture)};
+          cached = {key,view:buildView(pixi,field,lod,frost,autumn,season,terrain,waterways,growth,wind,plan.gates,pasture)};
           entry.views.set(lod,cached);
         }
         if (entry.shown !== cached.view) {
           if (entry.shown) detach(entry.shown);
           layer.addChild(cached.view);
-          if (cached.view.border) layer.addChild(cached.view.border);
           entry.shown = cached.view;
           changed = true;
         }
-        for (const {plant,sprite} of cached.view.hedgerow) {
+        const alpha = depthLayer === layer ? 1 : opacity;
+        for (const {sprite,a,b} of cached.view.borders) {
           if (sprite.parent !== depthLayer) {depthLayer.addChild(sprite);changed = true;}
-          const depth = foliageDepth(plant.x,plant.y,buildings);
-          const alpha = depthLayer === layer ? 1 : opacity;
+          const depth = hedgeDepth(a,b,buildings);
           if (sprite.zIndex !== depth || sprite.alpha !== alpha) changed = true;
           sprite.zIndex = depth;
           sprite.alpha = alpha;
