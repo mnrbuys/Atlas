@@ -1,6 +1,7 @@
 import { fieldCorners, fieldGrowthPercent } from "./FieldManager.js";
 import { buildings } from "./BuildingManager.js";
-import { makeFieldSurface, paintWork, paintHarvest } from "../render/field-detail.js";
+import { makeFieldSurface, paintWork } from "../render/field-detail.js";
+import { harvestCount, harvestSurface } from "../render/harvest-art.js";
 import { makeHedgePieces, pastureGates, pastureRoadRevision, isPasture } from "../render/pasture-art.js";
 import { hedgeDepth } from "./hedge-depth.js";
 import { project, terrainDetailTier } from "../world/grid.js";
@@ -63,22 +64,38 @@ function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, 
     view.paintWork = paintWork(field,before,after);
   } else {
     const surface = surfaceFor(field.stage);
-    if (field.produce) paintHarvest(field,surface);
     view = spriteOf(pixi,surface);
     view.crops = surface.crops;
   }
-  view.borders = hedgePieces(pixi,field,frost,lod,gates);
+  view.pieces = hedgePieces(pixi,field,frost,lod,gates);
   view.cropBounds = fieldCorners(field);
   return view;
 }
 
+// Give the sheaves their own texture and depth. Collecting a load only
+// changes this small sprite, leaving the stubble and hedges intact.
+function updateHarvest(pixi,view,field,lod) {
+  const count = harvestCount(field.produce,lod);
+  if ((view.harvestCount ?? 0) === count) return false;
+  if (view.harvestCount) {
+    const {sprite} = view.pieces.pop();
+    sprite.destroy({texture:true,textureSource:true});
+  }
+  view.harvestCount = count;
+  if (count) {
+    const sprite = spriteOf(pixi,harvestSurface(field,count,lod),...project(...field.pile));
+    view.pieces.push({sprite,a:field.pile,b:field.pile});
+  }
+  return true;
+}
+
 function detach(view) {
   view.parent?.removeChild(view);
-  for (const {sprite} of view.borders) sprite.parent?.removeChild(sprite);
+  for (const {sprite} of view.pieces) sprite.parent?.removeChild(sprite);
 }
 function release(view) {
   detach(view);
-  for (const {sprite} of view.borders) sprite.destroy({texture:true,textureSource:true});
+  for (const {sprite} of view.pieces) sprite.destroy({texture:true,textureSource:true});
   view.destroy({texture:true,textureSource:true});
 }
 
@@ -97,7 +114,7 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
   }
 
   manager.addEventListener("footprintchange",({detail: field}) => {
-    if (manager.fields.includes(field)) return;
+    gatePlans.delete(field);
     const entry = plots.get(field.id);
     if (!entry) return;
     for (const {view} of entry.views.values()) release(view);
@@ -129,7 +146,7 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
         const pasture=isPasture(field.pastureType), plan=gatePlan(field);
         const growth = !pasture && !field.pass && lod === 0 ? Math.floor(fieldGrowthPercent(field,manager.tick)/10)/10 : 0;
         const wind = !pasture && lod === 0 && camera.zoom >= 3 && !camera.reducedMotion;
-        const key = (pasture ? [field.pastureType,frost,plan.key] : [field.crop,field.stage,field.produce,frost,autumn,lod === 0 ? season : null,growth,wind,plan.key]).join("/");
+        const key = (pasture ? [field.pastureType,frost,plan.key] : [field.crop,field.stage,frost,autumn,lod === 0 ? season : null,growth,wind,plan.key]).join("/");
         const entry = plots.get(field.id) ?? {views:new Map(), shown:null};
         plots.delete(field.id);
         plots.set(field.id,entry);
@@ -142,6 +159,7 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
           cached = {key,pass:field.pass,view:buildView(pixi,field,lod,frost,autumn,season,terrain,waterways,growth,wind,plan.gates,pasture)};
           entry.views.set(lod,cached);
         }
+        if (!pasture && updateHarvest(pixi,cached.view,field,lod)) changed = true;
         if (cached.view.paintWork?.()) {
           cached.view.texture.source.update();
           changed = true;
@@ -153,7 +171,7 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
           changed = true;
         }
         const alpha = depthLayer === layer ? 1 : opacity;
-        for (const {sprite,a,b} of cached.view.borders) {
+        for (const {sprite,a,b} of cached.view.pieces) {
           if (sprite.parent !== depthLayer) {depthLayer.addChild(sprite);changed = true;}
           const depth = hedgeDepth(a,b,buildings);
           if (sprite.zIndex !== depth || sprite.alpha !== alpha) changed = true;

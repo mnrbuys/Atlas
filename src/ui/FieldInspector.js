@@ -1,4 +1,5 @@
 import { CROPS, PASTURE_TYPES, fieldGrowthPercent, pastureCapacity } from "../systems/FieldManager.js";
+import { isResting, RECOVERY_TARGET } from "../systems/FarmWork.js";
 import { fieldArea, fieldCells } from "../systems/field-shape.js";
 import { project, unproject } from "../world/grid.js";
 
@@ -27,7 +28,7 @@ function farmingOpen() {
     && document.querySelector('#build-tab-food[aria-selected="true"], #build-tab-livestock[aria-selected="true"]'));
 }
 
-export function createFieldInspector(panel, manager, signs) {
+export function createFieldInspector(panel, manager, signs, fieldTool) {
   const heading = panel.querySelector("h2");
   const name = panel.querySelector("#field-name");
   const size = panel.querySelector("#field-tile-count");
@@ -40,6 +41,8 @@ export function createFieldInspector(panel, manager, signs) {
   const work = panel.querySelector("#field-work");
   const bar = panel.querySelector("#field-fertility");
   const fertility = panel.querySelector("#field-fertility-value");
+  const autoFallow = panel.querySelector("#field-auto-fallow");
+  const edit = panel.querySelector("#field-edit");
   const replow = panel.querySelector("#field-replow");
   const demolition = panel.querySelector("#field-demolish");
   const confirmation = panel.querySelector("#field-confirm");
@@ -79,6 +82,8 @@ export function createFieldInspector(panel, manager, signs) {
     for (const [key,entry] of Object.entries(options)) crop.add(new Option(pasture ? entry : entry.name,key));
     name.value = current.name;
     crop.value = current.pastureType ?? current.crop;
+    autoFallow.parentElement.hidden = edit.hidden = pasture;
+    autoFallow.checked = !!current.autoFallow;
     replow.hidden = pasture;
     bar.hidden = pasture;
     fertility.parentElement.hidden = pasture;
@@ -101,6 +106,11 @@ export function createFieldInspector(panel, manager, signs) {
     season.textContent = `Maximum capacity: ${max} ${max === 1 ? "animal" : "animals"}`;
   }
   manager.addEventListener("selection",syncSelection);
+  manager.addEventListener("footprintchange",({detail})=>anchors.delete(detail));
+  edit.addEventListener("click", () => fieldTool.edit(current));
+  autoFallow.addEventListener("change", () => {
+    if (current && !current.pastureType) current.autoFallow = autoFallow.checked;
+  });
   name.addEventListener("input", () => { if (current) manager.rename(current,name.value); });
   name.addEventListener("change", () => { if (current) name.value=current.name; });
   name.addEventListener("keydown", event => {
@@ -134,22 +144,25 @@ export function createFieldInspector(panel, manager, signs) {
   return {
     update(camera, lod) {
       if (current && !current.pastureType) {
-        const percent = Math.round(current.fertility);
+        const resting = isResting(current);
+        const percent = resting ? Math.floor(current.fertility) : Math.round(current.fertility);
         const {farmhouse,stage:phase,pass,produce,delivered,product,bin,plowRequested} = current;
         const progress = fieldGrowthPercent(current,manager.tick);
         const count = farmhouse?.workerCount ?? 0;
         const snapshot = [current.crop,phase,percent,progress,farmhouse?.id,count,produce,delivered,
-          bin?.id,current.tasks.size,plowRequested].join("/");
+          bin?.id,current.tasks.size,plowRequested,current.autoFallow,resting].join("/");
         if (snapshot !== previous) {
-          stage.textContent = phase + (pass || phase==="Growing" ? " · "+progress+"%" : "");
+          stage.textContent = resting ? "Fallow" : phase + (pass || phase==="Growing" ? " · "+progress+"%" : "");
           farm.textContent = farmhouse ? "#"+farmhouse.id+" · "+count+(count===1 ? " worker" : " workers") : "Missing";
           crop.disabled = !!produce || phase==="Harvesting";
-          replow.disabled = !!(pass || produce || plowRequested || phase==="Plowed");
+          replow.disabled = !!(resting || pass || produce || plowRequested || phase==="Plowed");
           replow.textContent = phase==="Unplowed" ? "Plow field" : "Re-plow field";
           const info = [];
           if (produce) info.push(produce+" "+product+" on field. "+(bin ? "Delivery to granary #"+bin.id+"." : "No reachable granary with space."));
           if (delivered) info.push(delivered+" "+product+" stored.");
-          if (!farmhouse) info.push("Build a nearby farmhouse.");
+          if (resting) info.push("Soil recovering to "+RECOVERY_TARGET+"%." +
+            (current.crop==="fallow" ? "" : " "+CROPS[current.crop].name+" will resume in season."));
+          else if (!farmhouse) info.push("Build a nearby farmhouse.");
           else if (!count) info.push("Assign workers to this farmhouse.");
           else if (pass) {
             const done = current.rows.filter(r=>r.done===r.cells.length).length;
@@ -178,7 +191,7 @@ export function createFieldInspector(panel, manager, signs) {
       }
       for (const field of manager.fields) {
         let marker=markers.get(field);
-        if (!farming && field !== hovered) { if(marker)marker.hidden=true; continue; }
+        if (field === fieldTool.editing || (!farming && field !== hovered)) { if(marker)marker.hidden=true; continue; }
         let anchor = anchors.get(field);
         if (!anchor) { anchor = field.poly ? signAnchor(field) : [(field.u0+field.u1)*.5,(field.v0+field.v1)*.5]; anchors.set(field,anchor); }
         const center=project(...anchor);
@@ -193,7 +206,7 @@ export function createFieldInspector(panel, manager, signs) {
         }
         marker.hidden=false;
         const pasture = pastureName(field);
-        const growth = pasture ? "" : field.stage + (field.pass || field.stage==="Growing"
+        const growth = pasture ? "" : isResting(field) ? "Fallow" : field.stage + (field.pass || field.stage==="Growing"
           ? " "+fieldGrowthPercent(field,manager.tick)+"%" : "");
         const text = pasture ? (lod===0 && field.name !== pasture ? field.name + " · " + pasture : pasture)
           : lod === 0 ? field.name + " · " + growth : "\uD83C\uDF3E " + CROPS[field.crop].name + " · " + growth;

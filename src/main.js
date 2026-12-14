@@ -121,6 +121,8 @@ async function start() {
   const fieldTool = bindFieldTool(map, camera, fields, {
     button: fieldButton,
     cancel: document.getElementById("field-cancel"),
+    save: document.getElementById("field-save"),
+    redraw: document.getElementById("field-redraw"),
     status: document.getElementById("field-status"),
     focus() {
       roadTool.cancel();
@@ -130,7 +132,7 @@ async function start() {
     },
   });
   const inspector = createFieldInspector(document.getElementById("field-inspector"), fields,
-    document.getElementById("field-signs"));
+    document.getElementById("field-signs"), fieldTool);
   const buildingInspector = createBuildingInspector(document.getElementById("building-inspector"), buildings);
   const roadTool = bindRoadTool(map, camera, roadManager, {
     focus: focusPlacement,
@@ -219,7 +221,7 @@ async function start() {
     const dt = clamp(elapsed, .001, .25);
     lastFrame = now;
 
-    if (!document.hidden && !villagers.paused) calendar.advance(elapsed);
+    if (!document.hidden && !villagers.paused && !fieldTool.editing) calendar.advance(elapsed);
     weather.update(calendar.tick, calendar.month);
     population.advance(calendar.tick);
     const recipe = seasonalLayers(calendar);

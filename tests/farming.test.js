@@ -6,6 +6,7 @@ import { Villagers } from "../src/systems/Villagers.js";
 import { farmRows } from "../src/systems/FarmWork.js";
 import { fieldCells } from "../src/systems/field-shape.js";
 import { project } from "../src/world/grid.js";
+import { harvestCount } from "../src/render/harvest-art.js";
 
 function setup() {
   const terrain = {index:()=>0,land:[true],estuary:[],channel:[],biomeAt:()=>0};
@@ -173,4 +174,124 @@ test("a cleared spring plot is prepared and harvested again the next year",()=>{
   sim.advance(600);
   assert.ok(bin.inventory.output.Barley>firstHarvest);
   assert.equal(field.produce,0);
+});
+
+test("layout changes validate before touching a row, rebuild the plot and keep its settings",()=>{
+  const {sim,fields,field,worker} = setup();
+  fields.changeCrop(field,"barley");
+  fields.rename(field,"Hill Acre");
+  field.autoFallow = true;
+  sim.advance(62);
+  const task = worker.farmTask;
+  const other = fields.create({u0:8,v0:1,u1:9,v1:2});
+  const occupied = {u0:7,v0:1,u1:8.25,v1:2};
+  assert.match(fields.validate(occupied,null,field),/overlap/);
+  assert.equal(fields.amend(field,occupied),false);
+  assert.equal(fields.amend(field,{u0:7,v0:1,u1:8,v1:2}),true);
+  assert.equal(worker.farmTask,task);
+  assert.equal(field.tasks.size,1);
+  field.fertility = 73;
+  const cut = {u0:7,v0:1,u1:8,v1:2,poly:[[7,1],[8,1],[8,1.5],[7.5,2],[7,2]]};
+  assert.ok(fields.amend(field,cut));
+  assert.equal(worker.farmTask,null);
+  assert.equal(field.tasks.size,0);
+  assert.equal(field.stage,"Unplowed");
+  assert.equal(field.name,"Hill Acre");
+  assert.equal(field.crop,"barley");
+  assert.equal(field.autoFallow,true);
+  assert.equal(field.fertility,73);
+  assert.equal(fields.fieldAt(7.94,1.94),null);
+  assert.equal(fields.fieldAt(8.1,1.94),other);
+  assert.ok(fields.amend(field,{u0:7,v0:1,u1:7.75,v1:2}));
+  assert.equal(field.poly,undefined);
+  sim.advance(64);
+  assert.equal(field.pass.total,48);
+  assert.ok(field.rows.includes(worker.farmTask.row));
+});
+
+test("shrinking a planted plot keeps its crop and expansion cannot create ripe land",()=>{
+  const {sim,fields,field} = setup();
+  fields.changeCrop(field,"barley");
+  sim.advance(150);
+  const harvestDate = field.ripeAt;
+  assert.equal(field.stage,"Growing");
+  assert.ok(fields.amend(field,{u0:7,v0:1,u1:7.5,v1:2}));
+  assert.equal(field.ripeAt,harvestDate);
+  assert.equal(field.stage,"Growing");
+  assert.ok(fields.amend(field,{u0:7,v0:1,u1:8,v1:2}));
+  assert.equal(field.stage,"Unplowed");
+  sim.advance(250);
+  assert.equal(field.produce,0);
+});
+
+test("amending a harvested field retains waiting produce and reroutes pickup",()=>{
+  const {sim,fields,field,land,worker} = setup();
+  fields.changeCrop(field,"barley");
+  sim.advance(245);
+  const grain = field.produce;
+  const bin = land.create("small-granary",9,1);
+  sim.advance(245.18);
+  assert.equal(worker.farmTask.action,"Carrying");
+  assert.ok(fields.amend(field,{u0:7,v0:1,u1:7.5,v1:1.5}));
+  assert.equal(worker.farmTask,null);
+  assert.equal(fields.fieldAt(...field.pile),field);
+  assert.equal(field.produce,grain);
+  sim.advance(250);
+  assert.equal(bin.inventory.output.Barley,grain);
+  assert.equal(field.produce,0);
+});
+
+test("automatic fallow pauses plowing and resumes the selected crop at 50%",()=>{
+  const {sim,fields,field,worker} = setup();
+  fields.changeCrop(field,"barley");
+  field.fertility = 49;
+  sim.advance(61);
+  const worked = field.pass.done;
+  assert.ok(worked>0);
+  field.autoFallow = true;
+  sim.advance(67);
+  assert.equal(worker.farmTask,null);
+  assert.equal(field.pass.done,worked);
+  assert.ok(field.fertility>49.9 && field.fertility<50);
+  sim.advance(69);
+  assert.equal(field.fertility,50);
+  assert.ok(field.pass.done>worked);
+  assert.equal(field.crop,"barley");
+  sim.advance(150);
+  assert.equal(field.stage,"Growing");
+  assert.ok(field.fertility<50);
+  sim.advance(240);
+  assert.ok(field.produce>0);
+  const after = field.fertility;
+  sim.advance(245);
+  assert.ok(field.fertility>after);
+});
+
+test("recovery allows deliveries and switching it off releases the plot",()=>{
+  const {sim,fields,field,land} = setup();
+  fields.changeCrop(field,"barley");
+  field.fertility = 20;
+  sim.advance(245);
+  const grain = field.produce;
+  assert.ok(grain>0);
+  field.autoFallow = true;
+  const bin = land.create("granary",9,1);
+  fields.replow(field);
+  sim.advance(410);
+  assert.equal(bin.inventory.output.Barley,grain);
+  assert.equal(field.stage,"Stubble");
+  assert.ok(field.fertility<50);
+  fields.replow(field);
+  assert.equal(field.plowRequested,false);
+  field.autoFallow = false;
+  sim.advance(412);
+  assert.equal(field.stage,"Plowing");
+});
+
+test("harvest stacks simplify at each zoom level and disappear when collected",()=>{
+  const counts = units=>[0,1,2].map(lod=>harvestCount(units,lod));
+  assert.deepEqual(counts(12),[6,3,1]);
+  assert.deepEqual(counts(6),[3,2,1]);
+  assert.deepEqual(counts(1),[1,1,1]);
+  assert.deepEqual(counts(0),[0,0,0]);
 });

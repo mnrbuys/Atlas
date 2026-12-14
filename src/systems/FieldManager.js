@@ -1,9 +1,9 @@
 import { clamp } from "../math.js";
 import { WOODLAND_BIOMES, MAP_HEIGHT, MAP_WIDTH } from "../config.js";
-import { initFarm, prepareField, workFields, cancelFieldWork } from "./FarmWork.js";
+import { initFarm, resetRows, isResting, RECOVERY_TARGET, prepareField, workFields, cancelFieldWork } from "./FarmWork.js";
 import { buildings, nearestFarmhouse } from "./BuildingManager.js";
 import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE, project, unproject } from "../world/grid.js";
-import { constrain, fieldArea, fieldCells, fieldContains, fieldOverlapsRect, fieldsOverlap,
+import { coversField, fieldPoly, constrain, fieldArea, fieldCells, fieldContains, fieldOverlapsRect, fieldsOverlap,
   isSimple, joinPath, projectedPoly, shapeFromPoly, sideAllowed } from "./field-shape.js";
 
 const MIN_CELLS = 4;
@@ -42,6 +42,28 @@ export function fieldCorners(field) {
   return projectedPoly(field);
 }
 
+// Store rectangles in their compact form even when drawn corner by corner.
+function geometry({u0,v0,u1,v1,poly}) {
+  const rectangular = poly?.length === 4 && poly.every(([u,v]) =>
+    (u === u0 || u === u1) && (v === v0 || v === v1));
+  return {u0,v0,u1,v1,poly: rectangular ? undefined : poly};
+}
+
+function sameLayout(field,shape) {
+  const a = fieldPoly(field), b = fieldPoly(shape);
+  const start = b.findIndex(([u,v])=>u===a[0][0] && v===a[0][1]);
+  return a.length===b.length && start>=0 && [1,-1].some(dir=>a.every(([u,v],i)=>{
+    const point = b[(start+dir*i+b.length)%b.length];
+    return point[0]===u && point[1]===v;
+  }));
+}
+
+// A finished pass still applies if every cell was already part of the plot.
+function keepsStage(field,shape) {
+  if (field.stage === "Unplowed" || field.stage === "Stubble") return true;
+  return !field.pass && coversField(field,shape);
+}
+
 export class FieldManager extends EventTarget {
   #nextId = 1;
   #occupiedCell;
@@ -75,7 +97,7 @@ export class FieldManager extends EventTarget {
     return nearestFarmhouse(shape, this.population ? village?.sites ?? [] : buildings);
   }
 
-  validate(shape, pastureType = null) {
+  validate(shape, pastureType = null, editing = null) {
     const {u0, v0, u1, v1} = shape;
     if (!pastureType && !this.farmhouse(shape)) return FARMHOUSE_REQUIRED;
     // Livestock need a barn for shelter and fodder before any pasture is laid out.
@@ -91,7 +113,7 @@ export class FieldManager extends EventTarget {
     const cells = fieldCells(shape);
     if (cells.length < MIN_CELLS || u1-u0 < 2*PLACEMENT_CELL_SIZE || v1-v0 < 2*PLACEMENT_CELL_SIZE)
       return "Use at least 2 × 2 cells.";
-    if (this.fields.some(field => fieldsOverlap(shape, field))) return "That area overlaps a designated field or pasture.";
+    if (this.fields.some(field => field !== editing && fieldsOverlap(shape, field))) return "That area overlaps a designated field or pasture.";
     for (const [u, v] of cells) {
       if (this.#buildingOverlap({u0:u, v0:v, u1:u+PLACEMENT_CELL_SIZE, v1:v+PLACEMENT_CELL_SIZE})) return "That area overlaps a building.";
       const index = this.terrain.index(Math.floor(u),Math.floor(v));
@@ -114,9 +136,7 @@ export class FieldManager extends EventTarget {
     if (this.validate(shape,pastureType)) return null;
     while (this.fields.some(field => field.id === this.#nextId)) this.#nextId++;
     const id = this.#nextId++;
-    const {u0, v0, u1, v1, poly} = shape;
-    const rectangular = poly?.length === 4 && poly.every(([u, v]) => (u === u0 || u === u1) && (v === v0 || v === v1));
-    const field = {u0, v0, u1, v1, ...(poly && !rectangular ? {poly} : {}), id,
+    const field = {...geometry(shape), id,
       name: (pastureType ? "Pasture #" : "Field #") + id,
       crop: "fallow", stage: "Unplowed", fertility: 100,
       ...(pastureType ? {pastureType} : {farmhouse: this.farmhouse(shape)})};
@@ -125,6 +145,26 @@ export class FieldManager extends EventTarget {
     this.dispatchEvent(new CustomEvent("footprintchange", {detail: field}));
     this.select(field);
     return field;
+  }
+
+  amend(field, shape) {
+    if (!this.fields.includes(field) || field.pastureType || this.validate(shape,null,field)) return false;
+    if (sameLayout(field,shape)) return true;
+    const old = geometry(field);
+    // Shrinking a planted plot keeps the crop. New land needs a fresh
+    // pass through the rows so expanding a ripe field cannot create grain.
+    const keep = keepsStage(field,shape);
+    cancelFieldWork(field);
+    Object.assign(field,geometry(shape),{farmhouse:this.farmhouse(shape)});
+    resetRows(field);
+    if (!keep) {
+      field.stage = "Unplowed";
+      field.sowAt = field.ripeAt = Infinity;
+    }
+    // Invalidate both terrain footprints, including any vacated chunks.
+    this.dispatchEvent(new CustomEvent("footprintchange", {detail:old}));
+    this.dispatchEvent(new CustomEvent("footprintchange", {detail:field}));
+    return true;
   }
 
   fieldAt(u, v) {
@@ -159,7 +199,7 @@ export class FieldManager extends EventTarget {
   }
 
   replow(field) {
-    if (!field.pastureType && !field.pass && !field.produce && field.stage !== "Plowed")
+    if (!field.pastureType && !isResting(field) && !field.pass && !field.produce && field.stage !== "Plowed")
       field.plowRequested = true;
   }
 
@@ -179,9 +219,11 @@ export class FieldManager extends EventTarget {
       if (field.pastureType) continue;
       const village = this.population?.near((field.u0+field.u1)/2,(field.v0+field.v1)/2);
       if (!village?.sites.includes(field.farmhouse)) field.farmhouse = this.farmhouse(field);
-      const rate = field.crop === "fallow" ? .16 : ["Sown","Growing"].includes(field.stage) ? -.073 : 0;
-      field.fertility = clamp(field.fertility + (tick-this.tick)*rate,0,100);
+      const resting = isResting(field);
+      const manual = field.crop === "fallow";
+      const rate = manual || resting ? .16 : ["Sown","Growing"].includes(field.stage) ? -.073 : 0;
       prepareField(field,CROPS[field.crop],this.tick,village,this.path);
+      field.fertility = clamp(field.fertility + (tick-this.tick)*rate,0,resting && !manual ? RECOVERY_TARGET : 100);
       if (!village || !field.farmhouse) continue;
       if (!jobs.has(field.farmhouse)) jobs.set(field.farmhouse,{village,plots:[]});
       jobs.get(field.farmhouse).plots.push(field);
@@ -200,12 +242,13 @@ export class FieldManager extends EventTarget {
 // Each new side snaps to the grid or to 45°. Double-click, click the first
 // corner or press Enter to close the plot; a closing side at another angle
 // gets one bend. Right-click or Backspace removes the last corner.
-export function bindFieldTool(map, camera, manager, {button, cancel, status, focus}) {
+export function bindFieldTool(map, camera, manager, {button, cancel, save, redraw, status, focus}) {
   const canvas = document.createElement("canvas");
   canvas.className = "field-preview";
   canvas.setAttribute("aria-hidden","true");
   map.appendChild(canvas);
   const context = canvas.getContext("2d");
+  let editing = null, draft = null;
   let placing = false, pointer = null, hover = null, lastPosition = null;
   let vertices = [], dragStart = null, dragging = false;
   let flashUntil = 0, dirty = true, ratio = 1;
@@ -272,9 +315,30 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
     if (ring.length > 1 && near(ring.at(-1), ring[0])) ring.pop();
     return [...ring, ...joinPath(ring.at(-1), ring[0])];
   }
+  function draggedCorner() {
+    const {index,poly} = pointer;
+    if (poly.length === 4 && !geometry(draft).poly)
+      return rectShape(poly[(index+2)%4],hover);
+    // Keep neighbours fixed and connect an off-axis corner with a bend.
+    const a = poly.at(index-1), b = poly[(index+1)%poly.length];
+    const points = [...poly];
+    points.splice(index,1,...joinPath(a,hover),hover,...joinPath(hover,b));
+    return shapeFromPoly(points);
+  }
+
+  function review(shape) {
+    draft = shape;
+    vertices = [];
+    dragStart = null;
+    dragging = false;
+    previewKey = null;
+    updatePreview();
+  }
+
   function updatePreview() {
     let shape = null;
-    if (dragging && dragStart && hover) shape = rectShape(dragStart, hover);
+    if (draft) shape = pointer && hover ? draggedCorner() : draft;
+    else if (dragging && dragStart && hover) shape = rectShape(dragStart, hover);
     else if (vertices.length) {
       const next = nextCorner(), points = next && !near(next, vertices.at(-1)) ? [...vertices, next] : vertices;
       const ring = closedPoly(points);
@@ -284,11 +348,24 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
     if (key === previewKey) return;
     previewKey = key;
     preview = shape;
-    invalid = shape ? manager.validate(shape,pastureType) : "";
+    invalid = shape ? manager.validate(shape,pastureType,editing) : "";
+    if (editing) {
+      save.disabled = !draft || !!invalid || sameLayout(editing,shape);
+      if (draft) {
+        const warning = !save.disabled && !keepsStage(editing,shape)
+          ? " Saving resets the soil to unplowed and clears standing crops." : "";
+        status.textContent = invalid || (fieldCells(shape).length+" cells · Drag a corner or redraw the boundary."+warning);
+      }
+    }
     dirty = true;
   }
   function setMode(active, message = "") {
     placing = active;
+    if (!active && editing) {
+      manager.select(editing);
+      editing = draft = null;
+    }
+    save.hidden = redraw.hidden = !editing;
     if (!active && pointer && map.hasPointerCapture(pointer.id)) map.releasePointerCapture(pointer.id);
     pointer = null; hover = null; lastPosition = null;
     vertices = []; dragStart = null; dragging = false;
@@ -308,6 +385,12 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
     dirty = true;
   }
   function commit(shape) {
+    if (editing) {
+      const reason = manager.validate(shape,null,editing);
+      if (reason) return fail(reason);
+      review(shape);
+      return;
+    }
     const field = manager.create(shape,pastureType);
     if (field) setMode(false, field.name + " designated.");
     else fail(manager.validate(shape,pastureType));
@@ -326,6 +409,17 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
     dirty = true;
   }
 
+  save.addEventListener("click", () => {
+    if (!editing || !draft || save.disabled) return;
+    if (manager.amend(editing,draft)) setMode(false);
+    else fail(manager.validate(draft,null,editing));
+  });
+  redraw.addEventListener("click", () => {
+    draft = null;
+    setMode(true);
+    save.disabled = true;
+  });
+
   button.addEventListener("click", () => {
     if (placing) return setMode(false);
     if (!chooser.open) chooser.showModal();
@@ -340,7 +434,10 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
       return;
     }
     if (!placing || /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return;
-    if (event.key === "Enter" && vertices.length >= 2) { event.preventDefault(); closePlot(); }
+    if (draft && event.key === "Enter" && event.target.tagName !== "BUTTON") {
+      event.preventDefault();
+      save.click();
+    } else if (event.key === "Enter" && vertices.length >= 2) { event.preventDefault(); closePlot(); }
     else if (event.key === "Backspace" && vertices.length) {
       event.preventDefault();
       removeLastCorner();
@@ -361,7 +458,17 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
     pointer = {id:event.pointerId, x:event.clientX, y:event.clientY};
     lastPosition = [event.clientX,event.clientY];
     hover = gridPointAt(...lastPosition);
-    if (!vertices.length) dragStart = hover;
+    if (draft) {
+      const poly = draft.poly;
+      let index = -1, distance = 16;
+      poly.forEach((point,i) => {
+        const [x,y] = camera.screenAt(...project(...point));
+        const d = Math.hypot(x-event.clientX,y-event.clientY);
+        if (d < distance) { distance = d; index = i; }
+      });
+      if (index < 0) { pointer = null; map.releasePointerCapture(event.pointerId); return; }
+      Object.assign(pointer,{index,poly});
+    } else if (!vertices.length) dragStart = hover;
     updatePreview();
   });
 
@@ -397,9 +504,17 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
   map.addEventListener("pointerup", event => {
     if (!pointer || event.pointerId !== pointer.id) return;
     event.stopPropagation();
-    pointer = null;
     lastPosition = [event.clientX,event.clientY];
     hover = gridPointAt(...lastPosition);
+    if (draft) {
+      updatePreview();
+      pointer = null;
+      const reason = invalid;
+      review(reason ? draft : preview);
+      if (reason) fail(reason);
+      return;
+    }
+    pointer = null;
     if (dragging) {
       const shape = rectShape(dragStart, hover);
       dragging = false; dragStart = null;
@@ -420,6 +535,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
   map.addEventListener("pointercancel", () => {
     if (!pointer) return;
     pointer = null; dragging = false; dragStart = null;
+    updatePreview();
   });
 
   function trace(points, close = true) {
@@ -472,6 +588,16 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
 
   return {
     get placing() { return placing; },
+    get editing() { return editing; },
+    edit(field) {
+      if (!field || field.pastureType || placing) return;
+      focus();
+      editing = field;
+      pastureType = null;
+      manager.select(null);
+      setMode(true);
+      review(shapeFromPoly(fieldPoly(field)));
+    },
     cancel() { if (chooser.open) chooser.close(); if (placing) setMode(false); },
     selectAt(x,y) {
       if (placing) return;
@@ -489,7 +615,11 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
         hover = gridPointAt(...lastPosition);
         updatePreview();
       }
-      if (flashUntil && now >= flashUntil) { flashUntil = 0; dirty = true; }
+      if (flashUntil && now >= flashUntil) {
+        flashUntil = 0;
+        if (draft) { previewKey = null; updatePreview(); }
+        dirty = true;
+      }
       if (!dirty && !moved) return;
       dirty = false;
       context.setTransform(ratio,0,0,ratio,0,0);
@@ -500,7 +630,14 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
         context.strokeStyle = "#362917"; context.lineWidth = 4; context.stroke();
         context.strokeStyle = "#ffd76b"; context.lineWidth = 2; context.stroke();
       }
-      if (!placing || !hover) return;
+      if (editing) {
+        context.beginPath();
+        outline(editing);
+        context.setLineDash([5,4]);
+        context.strokeStyle = "#ffdc83"; context.lineWidth = 2; context.stroke();
+        context.setLineDash([]);
+      }
+      if (!placing || (!hover && !draft)) return;
       if (preview) {
         context.beginPath();
         trace(preview.poly);
@@ -513,7 +650,9 @@ export function bindFieldTool(map, camera, manager, {button, cancel, status, foc
         context.lineWidth = 1.6;
         context.stroke();
       }
-      if (vertices.length) {
+      if (draft) {
+        for (const point of preview.poly) marker(point,invalid ? "#ff9677" : "#f7dfa1",5.5);
+      } else if (vertices.length) {
         // Placed sides solid, the live side and the closing side dashed.
         const next = nextCorner();
         context.beginPath(); trace(vertices,false);

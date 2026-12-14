@@ -1,3 +1,4 @@
+import { isResting } from "../systems/FarmWork.js";
 import { PLACEMENT_CELLS_PER_TILE } from "../world/grid.js";
 import { BUILD_CATEGORIES, BUILDINGS, productionStatus } from "../systems/BuildingManager.js";
 import { DEFAULT_STALL_CANOPY, STALL_CANOPIES } from "../world/market-stall.js";
@@ -44,7 +45,7 @@ export function createBuildingInspector(panel, manager) {
     const farm = BUILDINGS[selected.type].role === "Agriculture";
     const grain = selected.type === "granary" || selected.type === "small-granary";
     const plots = farm && manager.fieldManager.fields.filter(f=>f.farmhouse===selected);
-    const state = farm ? plots.map(f=>f.name+" · "+f.stage).join(" / ") || "Designate a nearby field to start farming."
+    const state = farm ? plots.map(f=>f.name+" · "+(isResting(f) ? "Fallow" : f.stage)).join(" / ") || "Designate a nearby field to start farming."
       : grain ? "Farmers deliver harvested crops here." : productionStatus(selected);
     const {input, output} = selected.inventory;
     const key = JSON.stringify([selected.id, input, output, state, selected.workRate]);

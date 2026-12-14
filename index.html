@@ -200,6 +200,8 @@
     </button>
     <button id="road-toggle" type="button" aria-expanded="false" aria-controls="road-options" aria-label="Road" title="Road"><canvas class="icon" data-icon="road" aria-hidden="true"></canvas></button>
     <button id="road-demolish" type="button" aria-pressed="false" aria-label="Demolish" title="Demolish"><canvas class="icon" data-icon="hammer" aria-hidden="true"></canvas></button>
+    <button id="field-redraw" type="button" hidden>Redraw</button>
+    <button id="field-save" type="button" hidden>Save layout</button>
     <button id="field-cancel" type="button" hidden>Cancel</button>
   </div>
 </div>
@@ -219,10 +221,12 @@
     <div><dt>Soil fertility</dt><dd id="field-fertility-value"></dd></div>
   </dl>
   <progress id="field-fertility" max="100" value="100" aria-label="Soil fertility"></progress>
+  <label class="field-rest"><input id="field-auto-fallow" type="checkbox">Leave fallow until 50% fertility</label>
   <p id="field-work"></p>
   <p id="field-message" role="status"></p>
   <div class="field-actions">
     <button id="field-replow" type="button">Re-plow Field</button>
+    <button id="field-edit" type="button">Edit layout</button>
     <button id="field-demolish" type="button">Demolish Field</button>
     <button id="field-close" type="button">Close Window</button>
   </div>

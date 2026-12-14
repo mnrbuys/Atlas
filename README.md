@@ -88,6 +88,10 @@ Build a **Small Farmhouse** or **Farmhouse** under **Construct → Farming & Foo
 
 New fields start **unplowed** and fallow. Select a crop to queue plowing, or use **Plow field** to prepare bare soil before deciding what to grow. Farmers work separate rows along the longer axis, turning at the ends. They sow barley and flax in March–April and wheat and rye in October–November. Growth continues without labour after sowing. Crops ripen in August and remain standing until harvested. Without workers, unfinished rows wait for someone to resume them.
 
+Select a field and choose **Edit layout** to drag its corners or **Redraw** to replace the boundary. The dashed line shows the old boundary. Time pauses until **Save layout** or **Cancel**. The field keeps its name, chosen crop, fertility, recovery setting and harvested goods. Shrinking a planted field keeps the crop on the remaining cells. Adding new ground requires replanting. Changing the boundary during an unfinished pass resets row work.
+
+Turn on **Leave fallow until 50% fertility** to let a depleted plot recover before the next planting. Farmers finish any crop they have started sowing and can still collect the harvest. At 50% fertility, the chosen crop resumes its normal seasonal schedule. Choosing **Fallow** in the crop menu instead leaves the plot resting until you choose a crop.
+
 Harvested crops wait in bundles on the field. Farmers carry up to six units per trip to a local **Small Granary** or **Granary**. If storage is absent or full, the remaining crop stays on the plot for later collection. Once the crop is stored, farmers prepare the field again 15 days before its next sowing season. Choose fallow to restore fertility. Demolishing a plot removes any produce still on it.
 
 ## Construction

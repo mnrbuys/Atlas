@@ -94,29 +94,3 @@ export function paintWork(field, before, after) {
     return changed;
   };
 }
-
-export function paintHarvest(field,surface) {
-  const {canvas,left,top,width,height} = surface;
-  const c = canvas.getContext("2d");
-  const [x,y] = project(...field.pile);
-  c.save();
-  c.setTransform(canvas.width/width,0,0,canvas.height/height,0,0);
-  c.translate(x-left,y-top);
-  const piles = Math.min(6,Math.ceil(field.produce/2));
-  for (let i=0;i<piles;i++) {
-    c.save();
-    c.translate((i%3-1)*2.2,Math.floor(i/3)*1.4);
-    c.fillStyle = "#39281399";
-    c.beginPath(); c.ellipse(.6,0,2,.7,0,0,Math.PI*2); c.fill();
-    c.lineCap = "round";
-    for (let j=-2;j<=2;j++) {
-      c.strokeStyle = ["#825627","#dfac50","#ffe098","#cc9242","#936631"][j+2];
-      c.lineWidth = .64;
-      c.beginPath(); c.moveTo(j*.51,0); c.lineTo(j*.25,-1.6); c.lineTo(j*.47,-3.4); c.stroke();
-    }
-    c.strokeStyle = "#68401f";
-    c.beginPath(); c.moveTo(-.78,-1.7); c.lineTo(.78,-1.7); c.stroke();
-    c.restore();
-  }
-  c.restore();
-}

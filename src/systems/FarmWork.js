@@ -38,15 +38,30 @@ function rowPoint(row) {
   return a.map((x,i) => mix(x,b[i],row.done/row.cells.length));
 }
 
+export const RECOVERY_TARGET = 50;
+
+// Once sowing starts, finish that crop before resting the soil. Plowing
+// can pause mid-row, and grain can still be collected during recovery.
+export function isResting(field) {
+  return field.autoFallow && field.fertility < RECOVERY_TARGET &&
+    ["Unplowed","Plowing","Plowed","Stubble"].includes(field.stage);
+}
+
 export function initFarm(field) {
-  field.rows = farmRows(field);
-  field.tasks = new Set();
+  field.autoFallow = false;
+  field.sowAt = field.ripeAt = Infinity;
   field.produce = 0;
   field.delivered = 0;
+  resetRows(field);
+}
+
+export function resetRows(field) {
+  field.rows = farmRows(field);
+  field.tasks = new Set();
+  field.bin = null;
   // Keep the stacks inside the hedge and on real cells of irregular plots.
   const stackRow = field.rows[Math.floor(field.rows.length*.75)].cells;
   field.pile = centre(stackRow[Math.floor(stackRow.length/2)]);
-  field.sowAt = field.ripeAt = Infinity;
 }
 
 export function cancelFieldWork(field) {
@@ -101,6 +116,10 @@ export function prepareField(field, crop, tick, village, path) {
   if (field.stage === "Sown" && tick >= field.sowAt+14) field.stage = "Growing";
   if (field.stage === "Growing" && tick >= field.ripeAt) field.stage = "Ripe";
   field.bin = field.produce && village ? granary(village.sites,field,path) : null;
+  if (isResting(field)) {
+    for (const task of field.tasks) if (task.row) task.cancel();
+    return;
+  }
   if (field.pass || field.produce || !field.farmhouse?.workerCount) return;
   if (field.stage === "Ripe") startPass(field,"Harvesting");
   else if (field.stage === "Plowed" && crop.sow?.includes(Math.floor(tick/DAYS_PER_MONTH)%12+1))
@@ -113,7 +132,7 @@ export function prepareField(field, crop, tick, village, path) {
 // plot until arrival, so interrupted trips and competing deliveries are safe.
 function claim(worker, fields, from, path) {
   for (const field of fields) {
-    const row = field.pass && field.rows.find(r => !r.busy && r.done < r.cells.length);
+    const row = field.pass && !isResting(field) && field.rows.find(r => !r.busy && r.done < r.cells.length);
     const bin = field.bin;
     if (!row && (!bin || field.tasks.size || !field.produce || available(bin)<=0)) continue;
     const target = row ? rowPoint(row) : field.pile;

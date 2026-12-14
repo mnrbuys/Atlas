@@ -65,6 +65,11 @@ const cellKey = ([u, v]) => Math.round(u * PER_TILE) + "," + Math.round(v * PER_
 
 export function cellSet(field) { return new Set(fieldCells(field).map(cellKey)); }
 
+export function coversField(field,shape) {
+  const keys = cellSet(field);
+  return fieldCells(shape).every(cell => keys.has(cellKey(cell)));
+}
+
 export function fieldsOverlap(a, b) {
   if (a.u0 >= b.u1 || a.u1 <= b.u0 || a.v0 >= b.v1 || a.v1 <= b.v0) return false;
   const keys = cellSet(a);
