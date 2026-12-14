@@ -78,17 +78,17 @@ Each named town starts with nine peasants. The smaller, selectable buildings amo
 - **Needs**. Housing, a daily portion of food and a local church contribute 30, 50 and 20 morale points. One unit of bread, fish, smoked fish, game, cheese, meat or raw milk supplies 24 portions from local output inventories. Missing meals costs 10 points per day up to 50. After 21 consecutive days without food, a peasant dies. Natural lifespans range from 65 to 85 years.
 - **Families**. Every 30 days, morale of at least 85% attracts newcomers if housing permits. Below 75%, a household leaves. Unrelated adults can marry and have children if there is room. Family records retain deceased and departed relatives. Select a relative to follow their branch through four generations.
 
-Walking routes favour roads, avoid buildings and use bridges at waterways. Journeys illustrate village life. Production, education and meals use the calendar independently of a figure’s position.
+Walking routes favour roads, avoid buildings and use bridges at waterways. Farm work includes travel time to rows and granaries. Workshop production, education and meals use the calendar independently of a figure’s position.
 
 Run the simulation and routing checks with `node --test` on Node.js 22 or later.
 
 ## Cropland
 
-Choose **Designate Field** and click opposite grid corners or drag over the map. Each map tile has an 8 × 8 placement grid shared with construction. Use at least 2 × 2 small cells and up to 10 map tiles per side and avoid water, dense woodland, buildings, existing plots, and roads. Press Escape or Cancel to leave the tool.
+Build a **Small Farmhouse** or **Farmhouse** under **Construct → Farming & Food**. Assign adults there, then open **Pastures/Fields → Field**. Drag a rectangle or mark corners on open ground in the same village. The nearest local farmhouse takes responsibility for the plot. The field inspector shows its number, workforce and progress.
 
-Designating a field clears natural vegetation from the plot. Constructed fields use the same zoom bands and atlas fade as the remnant fields. As you zoom in, broad furrows and simple hedges resolve into layered soil, individual crop clusters, and biome-matched vegetation. Demolishing the field restores the original vegetation.
+New fields start **unplowed** and fallow. Select a crop to queue plowing, or use **Plow field** to prepare bare soil before deciding what to grow. Farmers work separate rows along the longer axis, turning at the ends. They sow barley and flax in March–April and wheat and rye in October–November. Growth continues without labour after sowing. Crops ripen in August and remain standing until harvested. Without workers, unfinished rows wait for someone to resume them.
 
-Select a designated field on the map to rename it, choose a crop, re-plow, or confirm removal. Crops wait for their calendar sowing window, then progress toward the August harvest window. Fallow soil gradually regains fertility. Designated fields survive pan, zoom, and chunk streaming in the current session.
+Harvested crops wait in bundles on the field. Farmers carry up to six units per trip to a local **Small Granary** or **Granary**. If storage is absent or full, the remaining crop stays on the plot for later collection. Once the crop is stored, farmers prepare the field again 15 days before its next sowing season. Choose fallow to restore fertility. Demolishing a plot removes any produce still on it.
 
 ## Construction
 

@@ -161,7 +161,10 @@ export class Village {
     this.rehouse();
     const service = this.sites.some(church);
     for (const p of this.residents) {
-      if (!this.sites.includes(p.work)) p.work = null;
+      if (p.work && !this.sites.includes(p.work)) {
+        p.farmTask?.cancel();
+        p.farmPosition = p.work = null;
+      }
       if (!this.sites.includes(p.school) || !isChild(p)) p.school = null;
       p.service = service;
       p.morale = (p.home ? 30 : 0) + (service ? 20 : 0) + Math.max(0, 50 - p.hunger*10);
@@ -191,6 +194,8 @@ export class Village {
     if (child) p.school = site;
     else {
       this.learnTrade(p);
+      p.farmTask?.cancel();
+      p.farmPosition = null;
       p.work = site;
       p.lastPractice = site?.activeDays ?? 0;
     }
@@ -227,6 +232,7 @@ export class Village {
 
   remove(p, status) {
     this.residents.splice(this.residents.indexOf(p), 1);
+    p.farmTask?.cancel();
     p.status = status;
     p.work = p.home = p.school = null;
     this.note(fullName(p) + " " + status.toLowerCase() + ".");
@@ -307,6 +313,7 @@ export class Villagers {
       village.arrive(1);
       return village;
     });
+    manager.fieldManager.population = this;
     manager.addEventListener("footprintchange", ({detail:site}) => {
       let village = this.forSite(site);
       if (village) {
@@ -347,6 +354,7 @@ export class Villagers {
     // affect the next day's production even at 10×.
     while (this.manager.tick < tick) {
       const midnight = Math.floor(this.manager.tick)+1;
+      this.manager.fieldManager.advance?.(Math.min(midnight,tick));
       this.manager.advance(Math.min(midnight,tick));
       if (tick >= midnight) for (const village of this.villages) village.nextDay();
     }

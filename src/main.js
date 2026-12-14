@@ -221,7 +221,6 @@ async function start() {
 
     if (!document.hidden && !villagers.paused) calendar.advance(elapsed);
     weather.update(calendar.tick, calendar.month);
-    fields.advance(calendar.tick);
     population.advance(calendar.tick);
     const recipe = seasonalLayers(calendar);
     const seasonKey = recipe.map(({style, alpha}) => style + "/" + alpha).join(",");

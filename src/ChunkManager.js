@@ -155,6 +155,7 @@ export class ChunkManager {
     // BuildingRenderer creates selection, depth-sorted objects, then placement preview.
     this.drawDepthFoliage = makeDepthFoliage(pixi, structureWorld.children[1]);
     const paths = makeFootpaths(buildingManager, roadManager, roadLayer, waterways, landAt, settlements);
+    fieldManager.path = paths;
     this.villagers = createVillagerRenderer(pixi, structureWorld.children[1], paths);
     buildingManager.addEventListener("footprintchange", this.villagers.clear);
     roadManager.addEventListener("roadplaced", this.villagers.clear);

@@ -1,0 +1,176 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { BuildingManager, BUILDINGS } from "../src/systems/BuildingManager.js";
+import { FieldManager } from "../src/systems/FieldManager.js";
+import { Villagers } from "../src/systems/Villagers.js";
+import { farmRows } from "../src/systems/FarmWork.js";
+import { fieldCells } from "../src/systems/field-shape.js";
+import { project } from "../src/world/grid.js";
+
+function setup() {
+  const terrain = {index:()=>0,land:[true],estuary:[],channel:[],biomeAt:()=>0};
+  const fields = new FieldManager(terrain,60);
+  fields.fields = [];
+  // One step per trip to keep the test independent of generated terrain.
+  const point = a => project(...(Array.isArray(a) ? a : [a.u0,a.v0]));
+  fields.path = (from,to)=>[point(from),point(to)];
+  const land = new BuildingManager(terrain,fields,60);
+  land.buildings = [];
+  const sites = ["hovel-3x3","hovel-2x3-stone","hovel-2x2","hunters-lodge",
+    "market-stall","small-storehouse","timber-church"].map((type,i) => land.create(type,i,0));
+  sites[5].inventory.output.Bread = 6;
+  const sim = new Villagers(land,[{name:"Winchester",sites}]);
+  const [v] = sim.villages;
+  const farm = land.create("small-farmhouse",7,0);
+  const [worker] = v.workers(farm);
+  const field = fields.create({u0:7,v0:1,u1:8,v1:2});
+  return {land,fields,sim,v,farm,worker,field};
+}
+
+test("unplowed fallow ground stays idle and missing staff halts plowing",()=>{
+  const {sim,v,fields,field,farm,worker} = setup();
+  sim.advance(64);
+  assert.equal(field.stage,"Unplowed");
+  assert.equal(worker.practice.Farmer,0);
+  fields.changeCrop(field,"barley");
+  sim.advance(65);
+  assert.equal(worker.farmTask.action,"Plowing");
+  const done = field.pass.done;
+  assert.ok(done>0 && done<8);
+  assert.equal(field.rows[1].done,0);
+  v.assign(worker,null);
+  sim.advance(70);
+  assert.equal(field.pass.done,done);
+  v.assign(worker,farm);
+  sim.advance(71);
+  assert.ok(field.pass.done>done);
+  sim.advance(90.5);
+  assert.equal(worker.farmTask.action,"Sowing");
+  sim.advance(105);
+  assert.equal(field.stage,"Sown");
+  sim.advance(150);
+  assert.equal(field.stage,"Growing");
+  v.assign(worker,null);
+  sim.advance(255);
+  assert.equal(field.stage,"Ripe");
+  assert.equal(field.produce,0);
+  v.assign(worker,farm);
+  sim.advance(257);
+  assert.equal(worker.farmTask.action,"Harvesting");
+  sim.advance(280);
+  assert.equal(field.stage,"Stubble");
+  assert.ok(field.produce>0);
+});
+
+test("workers own separate rows, share time across plots and respect trade skill",()=>{
+  const {sim,v,fields,field,farm,worker} = setup();
+  const other = fields.create({u0:8,v0:1,u1:9,v1:2});
+  const second = v.residents.find(p=>p.work?.type==="market-stall");
+  assert.ok(v.assign(second,farm));
+  worker.practice.Farmer = 180;
+  for (const plot of [field,other]) fields.changeCrop(plot,"wheat");
+  sim.advance(61);
+  assert.notEqual(second.farmTask.row,worker.farmTask.row);
+  assert.equal(worker.farmTask.row.done,1.5*second.farmTask.row.done);
+  assert.equal(other.pass.done,0);
+  fields.demolish(field);
+  assert.equal(worker.farmTask,null);
+  sim.advance(80);
+  assert.equal(other.stage,"Plowed");
+  sim.advance(273);
+  assert.equal(other.stage,"Sowing");
+  sim.advance(560);
+  assert.equal(other.stage,"Growing");
+});
+
+test("field inventory survives a missing or full granary and later delivery conserves units",()=>{
+  const {sim,land,fields,field,worker} = setup();
+  fields.changeCrop(field,"barley");
+  sim.advance(245);
+  const amount = field.produce;
+  assert.ok(amount>1);
+  assert.equal(field.product,"Barley");
+  fields.changeCrop(field,"flax");
+  fields.replow(field);
+  sim.advance(300);
+  assert.equal(field.produce,amount);
+  assert.equal(field.crop,"barley");
+  const bin = land.create("small-granary",9,1);
+  bin.inventory.output.Flax = BUILDINGS[bin.type].capacity-1;
+  sim.advance(300.18);
+  assert.equal(worker.farmTask.action,"Carrying");
+  sim.advance(306);
+  assert.equal(bin.inventory.output.Barley,1);
+  assert.equal(field.produce,amount-1);
+  const large = land.create("granary",10,1);
+  sim.advance(310);
+  assert.equal(large.inventory.output.Barley,amount-1);
+  assert.equal(field.delivered,amount);
+  assert.equal(field.produce,0);
+  sim.advance(330);
+  assert.equal(large.inventory.output.Barley,amount-1);
+});
+
+test("farm demolition frees the worker, a replacement can finish the field",()=>{
+  const {sim,land,fields,field,worker,farm} = setup();
+  fields.changeCrop(field,"flax");
+  sim.advance(62);
+  const done = field.pass.done;
+  land.demolish(farm);
+  assert.equal(worker.farmTask,null);
+  sim.advance(66);
+  assert.equal(field.pass.done,done);
+  const next = land.create("farmhouse",7,0);
+  sim.advance(70);
+  assert.equal(field.farmhouse,next);
+  assert.ok(field.pass.done>done);
+});
+
+test("concave fields split interrupted rows, working each covered cell once",()=>{
+  const plot = {u0:0,v0:0,u1:2,v1:1,poly:[[0,0],[2,0],[2,1],[1.5,1],[1.5,.5],[.5,.5],[.5,1],[0,1]]};
+  const rows = farmRows(plot);
+  assert.equal(rows.length,12);
+  assert.deepEqual(rows.flatMap(r=>r.cells).sort(),[...fieldCells(plot)].sort());
+  for (const {cells} of rows) for(let i=1;i<cells.length;i++)
+    assert.equal(Math.abs(cells[i][0]-cells[i-1][0]),1/8);
+});
+
+test("farmers bypass unreachable storage and retry an interrupted delivery",()=>{
+  const {sim,land,fields,field,worker} = setup();
+  fields.changeCrop(field,"barley");
+  sim.advance(245);
+  const amount = field.produce;
+  const blocked = land.create("small-granary",9,1);
+  const open = land.create("granary",10,1);
+  const route = fields.path;
+  fields.path = (from,to)=>to===blocked ? [] : route(from,to);
+  sim.advance(245.18);
+  assert.equal(worker.farmTask.bin,open);
+  assert.equal(worker.farmTask.action,"Carrying");
+  land.demolish(open);
+  sim.advance(250);
+  assert.equal(field.produce,amount);
+  assert.deepEqual(blocked.inventory.output,{});
+  fields.path = route;
+  sim.advance(260);
+  assert.equal(blocked.inventory.output.Barley,amount);
+  assert.equal(field.produce,0);
+});
+
+test("a cleared spring plot is prepared and harvested again the next year",()=>{
+  const {sim,land,fields,field} = setup();
+  const bin = land.create("granary",9,1);
+  fields.changeCrop(field,"barley");
+  sim.advance(250);
+  const firstHarvest = bin.inventory.output.Barley;
+  assert.ok(firstHarvest>0);
+  sim.advance(404);
+  assert.equal(field.stage,"Stubble");
+  sim.advance(410);
+  assert.equal(field.stage,"Plowing");
+  sim.advance(460);
+  assert.equal(field.stage,"Growing");
+  sim.advance(600);
+  assert.ok(bin.inventory.output.Barley>firstHarvest);
+  assert.equal(field.produce,0);
+});

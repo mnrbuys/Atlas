@@ -20,10 +20,10 @@ function itinerary(p, village) {
 export function createVillagerRenderer(pixi, layer, findPath) {
   const figures = new Map(), textures = new Map();
   let lastTick = null;
-  function texture(p, frame, lod) {
+  function texture(p, frame, lod, action) {
     const female = p.gender === "Female", colour = p.key % 6;
-    const key = [female,colour,frame,lod].join("/");
-    if (!textures.has(key)) textures.set(key,pixi.Texture.from(paintWalker(female,colour,frame,lod),true));
+    const key = [female,colour,frame,lod,action].join("/");
+    if (!textures.has(key)) textures.set(key,pixi.Texture.from(paintWalker(female,colour,frame,lod,action),true));
     return textures.get(key);
   }
 
@@ -45,15 +45,48 @@ export function createVillagerRenderer(pixi, layer, findPath) {
     state.path = findPath(state.at,state.at);
   }
 
-  function walk(p,village,days,zoom,reduced) {
+  function move(p,village,days,zoom,reduced,tick) {
     let state = figures.get(p);
     if (!state) {
       const sprite = layer.addChild(new pixi.Sprite());
       sprite.anchor.set(.5, .92);
+      state = {sprite,stride:0};
+      figures.set(p,state);
+    }
+    const {sprite} = state, task = p.farmTask;
+    if (task) {
+      sprite.visible = true;
+      sprite.position.set(...task.position);
+      state.left = task.left;
+      state.onFarm = true;
+      state.path = null;
+      state.stride = tick*5+p.id;
+    } else walk(state,p,village,days);
+    if (!sprite.visible) return;
+    sprite.zIndex = foliageDepth(sprite.x,sprite.y,village.sites);
+    const height = PEASANT_HEIGHT * (isChild(p) ? .74 : 1);
+    const lod = peasantLOD(height * zoom);
+    const frame = reduced || (!task && state.resting) || lod < 2 ? 0 : Math.floor(state.stride*4) % 8;
+    sprite.texture = texture(p,frame,lod,lod >= 2 ? task?.action : null);
+    sprite.alpha = Math.min(1, (zoom - DETAIL_THRESHOLD) * 2);
+    const scale = height / sprite.texture.height;
+    sprite.scale.set(state.left ? -scale : scale,scale);
+  }
+
+  function walk(state,p,village,days) {
+    // When a row or delivery was the last job, walk back from the field
+    // before resuming ordinary errands.
+    if (state.onFarm && p.work) {
+      state.path = findPath(unproject(state.sprite.x,state.sprite.y),p.work);
+      state.to = p.work;
+      state.distance = state.index = 0;
+    }
+    state.onFarm = false;
+    if (!state.path) {
       const stops = itinerary(p,village);
       const index = Math.floor(hash(p.key,5)*stops.length);
-      state = {sprite,index,at:stops[index],distance:0,stride:0};
-      figures.set(p,state);
+      state.index = index;
+      state.at = stops[index];
       nextLeg(state,p,village);
       state.distance = hash(p.key,6)*Math.max(0,state.path.length-1);
     }
@@ -74,15 +107,8 @@ export function createVillagerRenderer(pixi, layer, findPath) {
     const [x,y] = path[i], [tx,ty] = path[i+1] ?? path[i];
     const t = state.distance-i;
     sprite.position.set(mix(x,tx,t),mix(y,ty,t));
-    sprite.zIndex = foliageDepth(sprite.x,sprite.y,village.sites);
-    const height = PEASANT_HEIGHT * (isChild(p) ? .74 : 1);
-    const lod = peasantLOD(height * zoom);
-    const frame = reduced || !path[i+1] || lod < 2 ? 0 : Math.floor(state.stride*4) % 8;
-    sprite.texture = texture(p,frame,lod);
-    sprite.alpha = Math.min(1, (zoom - DETAIL_THRESHOLD) * 2);
+    state.resting = !path[i+1];
     if (tx !== x) state.left = tx < x;
-    const scale = height / sprite.texture.height;
-    sprite.scale.set(state.left ? -scale : scale,scale);
   }
 
   function clear() {
@@ -105,7 +131,7 @@ export function createVillagerRenderer(pixi, layer, findPath) {
       if (Math.hypot(u-village.u,v-village.v) > 18 + (camera.width+camera.height)/camera.zoom/32) continue;
       for (const p of village.residents) {
         visible.add(p);
-        walk(p,village,days,camera.zoom,camera.reducedMotion);
+        move(p,village,days,camera.zoom,camera.reducedMotion,tick);
       }
     }
     let changed = !!visible.size;

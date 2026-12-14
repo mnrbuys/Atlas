@@ -43,7 +43,8 @@ export function route(start, end, cost) {
 
 export function makeFootpaths(buildings, roadManager, roads, water, landAt, scenery) {
   const costs = new Map(), routes = new Map(), doors = new Map();
-  function clear() { costs.clear(); routes.clear(); doors.clear(); }
+  const fieldRoutes = new Map();
+  function clear() { costs.clear(); routes.clear(); doors.clear(); fieldRoutes.clear(); }
   buildings.addEventListener("footprintchange", clear);
   roadManager.addEventListener("roadplaced", clear);
   roadManager.addEventListener("roaddemolished", clear);
@@ -67,7 +68,21 @@ export function makeFootpaths(buildings, roadManager, roads, water, landAt, scen
     }
     return doors.get(site);
   }
+  // Field endpoints are world grid positions, not building IDs. Reuse the
+  // same costs and door locations without retaining every individual row.
+  const endpoint = site => Array.isArray(site) ? site.map(x=>Math.floor(x*GRID)) : door(site);
   return (from,to) => {
+    if (Array.isArray(from) || Array.isArray(to)) {
+      const a = endpoint(from), b = endpoint(to);
+      if (!a || !b) return [];
+      const key = id(...a) + "/" + id(...b);
+      // Also cache unsuccessful approaches until an obstacle changes.
+      if (!fieldRoutes.has(key)) {
+        if (fieldRoutes.size >= 128) fieldRoutes.delete(fieldRoutes.keys().next().value);
+        fieldRoutes.set(key,route(a,b,cost));
+      }
+      return fieldRoutes.get(key);
+    }
     const key = from.id + "/" + to.id;
     if (!routes.has(key)) {
       const a = door(from), b = door(to);

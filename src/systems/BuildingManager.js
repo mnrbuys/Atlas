@@ -75,9 +75,9 @@ export const BUILDINGS=Object.freeze(Object.fromEntries(catalog.map(([id,name,ca
   workerCapacity:role==="Housing"?0:FARMHOUSE_WORKERS.get(id)??(outputs?2:1),
 }])));
 export const buildings=[];
-export function nearestFarmhouse({u0,v0,u1,v1}) {
+export function nearestFarmhouse({u0,v0,u1,v1}, sites=buildings) {
   let nearest=null,best=Infinity;
-  for(const building of buildings) {
+  for(const building of sites) {
     if(!FARMHOUSE_WORKERS.has(building.type))continue;
     const distance=(building.u0+building.u1-u0-u1)**2+(building.v0+building.v1-v0-v1)**2;
     if(distance<best||(distance===best&&building.id<nearest.id)){nearest=building;best=distance;}
@@ -315,7 +315,7 @@ export class BuildingManager extends EventTarget {
     if(tick<=this.tick)return;const days=tick-this.tick;this.tick=tick;
     for(const building of this.buildings){
       const {recipe,capacity}=BUILDINGS[building.type];if(!building.workRate)continue;
-      if(!recipe){building.activeDays+=days;continue;}
+      if(!recipe){if(!FARMHOUSE_WORKERS.has(building.type))building.activeDays+=days;continue;}
       const {input,output}=building.inventory,room=()=>total(output)+total(recipe.outputs)<=capacity;
       if(!room()||!hasInputs(input,recipe.inputs))continue;
       building.activeDays+=days;

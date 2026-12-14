@@ -106,6 +106,12 @@ export function createVillagerInspector(map, camera, population, renderer, focus
     portrait.setAttribute("aria-hidden","true");
     top.append(portrait,description,button("Family tree",() => showTree(v,p)));
     body.append(top);
+    if (p.farmTask) {
+      const {field,action,bin} = p.farmTask;
+      const activity = action === "Carrying" ? "Taking "+field.product+" to granary #"+bin.id :
+        (action ?? "Walking to")+" · "+field.name;
+      body.append(element("p",activity));
+    }
     const morale = element("div",null,"need-line");
     morale.append(element("h3","Morale"),element("strong",p.morale+"%"));
     const bar = element("meter");

@@ -79,6 +79,7 @@
 #building-canopy-style{width:100%;min-height:29px;padding:3px 5px;border:1px solid #a18451;border-radius:3px;background:#f7e9c5;color:#433220;font:inherit}
 #building-terrain,#building-state{font-weight:750}
 .building-buffers{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:9px}
+#building-buffers section[hidden]+section{grid-column:1/-1}
 .building-buffers section{border:1px solid #a68a5f80;padding:5px 6px;background:#f9ecc84a}
 .building-buffers h3,.building-buffers li{display:flex;justify-content:space-between;gap:4px}
 #building-inspector .building-buffers h3{margin:0 0 4px}

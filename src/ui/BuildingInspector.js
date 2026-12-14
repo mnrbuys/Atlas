@@ -41,11 +41,20 @@ export function createBuildingInspector(panel, manager) {
       return;
     }
     const {recipe, capacity} = BUILDINGS[selected.type];
-    const state = productionStatus(selected);
+    const farm = BUILDINGS[selected.type].role === "Agriculture";
+    const grain = selected.type === "granary" || selected.type === "small-granary";
+    const plots = farm && manager.fieldManager.fields.filter(f=>f.farmhouse===selected);
+    const state = farm ? plots.map(f=>f.name+" · "+f.stage).join(" / ") || "Designate a nearby field to start farming."
+      : grain ? "Farmers deliver harvested crops here." : productionStatus(selected);
     const {input, output} = selected.inventory;
     const key = JSON.stringify([selected.id, input, output, state, selected.workRate]);
     if (previous === key) return;
     previous = key;
+    el("buffers").hidden = farm;
+    el("input").closest("section").hidden = grain;
+    el("output-label").textContent = grain ? "Stored crops" : "Outputs";
+    el("production-title").textContent = farm ? "Assigned fields" : grain ? "Storage" : "Production";
+    el("recipe").hidden = farm || grain;
     el("state").textContent = recipe && selected.workRate ? state + " · " + selected.workRate + "× output rate" : state;
     el("input-capacity").textContent = used(input) + " / " + capacity;
     el("output-capacity").textContent = used(output) + " / " + capacity;

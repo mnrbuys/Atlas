@@ -142,17 +142,17 @@
     <select id="building-canopy-style"></select>
   </div>
   <div id="building-production">
-    <div class="building-buffers">
+    <div class="building-buffers" id="building-buffers">
       <section aria-label="Input buffer">
         <h3>Inputs <span id="building-input-capacity"></span></h3>
         <ul id="building-input"></ul>
       </section>
       <section aria-label="Output buffer">
-        <h3>Outputs <span id="building-output-capacity"></span></h3>
+        <h3><span id="building-output-label">Outputs</span> <span id="building-output-capacity"></span></h3>
         <ul id="building-output"></ul>
       </section>
     </div>
-    <h3>Production</h3>
+    <h3 id="building-production-title">Production</h3>
     <p id="building-recipe"></p>
     <p id="building-state"></p>
   </div>
@@ -214,10 +214,12 @@
   <select id="field-crop"></select>
   <p id="field-crop-season"></p>
   <dl class="field-data">
-    <div><dt>Growth stage</dt><dd id="field-growth"></dd></div>
+    <div><dt>Stage</dt><dd id="field-growth"></dd></div>
+    <div hidden><dt>Farmhouse</dt><dd id="field-farm"></dd></div>
     <div><dt>Soil fertility</dt><dd id="field-fertility-value"></dd></div>
   </dl>
   <progress id="field-fertility" max="100" value="100" aria-label="Soil fertility"></progress>
+  <p id="field-work"></p>
   <p id="field-message" role="status"></p>
   <div class="field-actions">
     <button id="field-replow" type="button">Re-plow Field</button>

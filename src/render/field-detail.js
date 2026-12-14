@@ -50,3 +50,73 @@ export function makeFieldSurface(field, frozen, soil, terrain, waterways, season
   ctx.restore();
   return surface;
 }
+
+// Both stage textures have identical bounds. Copy just the newly worked strip
+// of each row, retaining the expensive soil, stalk and hedge artwork.
+export function paintWork(field, before, after) {
+  const {canvas,left,top,width,height} = before;
+  const c = canvas.getContext("2d");
+  const sx = canvas.width/width, sy = canvas.height/height;
+  const cell = PLACEMENT_CELL_SIZE;
+  const alongU = field.u1-field.u0 >= field.v1-field.v0;
+  const painted = new Map();
+  return () => {
+    let changed = false;
+    c.save();
+    c.setTransform(sx,0,0,sy,-left*sx,-top*sy);
+    c.beginPath();
+    for (const row of field.rows) {
+      const done = Math.floor(row.done*4)/4, prev = painted.get(row) ?? 0;
+      if (done <= prev) continue;
+      const [u,v] = row.cells[0], last = row.cells.at(-1);
+      const reverse = last[0]<u || last[1]<v;
+      const point = (d,t) => {
+        const length = (reverse ? 1-d : d)*cell;
+        return alongU ? project(u+length,v+t*cell) : project(u+t*cell,v+length);
+      };
+      // A little overlap prevents fine seams between antialiased edges.
+      const start = prev > 0 ? prev-.12 : prev;
+      c.moveTo(...point(start,-.04));
+      c.lineTo(...point(done,-.04));
+      c.lineTo(...point(done,1.04));
+      c.lineTo(...point(start,1.04));
+      c.closePath();
+      painted.set(row,done);
+      changed = true;
+    }
+    if (changed) {
+      c.clip();
+      c.resetTransform();
+      c.clearRect(0,0,canvas.width,canvas.height);
+      c.drawImage(after.canvas,0,0);
+    }
+    c.restore();
+    return changed;
+  };
+}
+
+export function paintHarvest(field,surface) {
+  const {canvas,left,top,width,height} = surface;
+  const c = canvas.getContext("2d");
+  const [x,y] = project(...field.pile);
+  c.save();
+  c.setTransform(canvas.width/width,0,0,canvas.height/height,0,0);
+  c.translate(x-left,y-top);
+  const piles = Math.min(6,Math.ceil(field.produce/2));
+  for (let i=0;i<piles;i++) {
+    c.save();
+    c.translate((i%3-1)*2.2,Math.floor(i/3)*1.4);
+    c.fillStyle = "#39281399";
+    c.beginPath(); c.ellipse(.6,0,2,.7,0,0,Math.PI*2); c.fill();
+    c.lineCap = "round";
+    for (let j=-2;j<=2;j++) {
+      c.strokeStyle = ["#825627","#dfac50","#ffe098","#cc9242","#936631"][j+2];
+      c.lineWidth = .64;
+      c.beginPath(); c.moveTo(j*.51,0); c.lineTo(j*.25,-1.6); c.lineTo(j*.47,-3.4); c.stroke();
+    }
+    c.strokeStyle = "#68401f";
+    c.beginPath(); c.moveTo(-.78,-1.7); c.lineTo(.78,-1.7); c.stroke();
+    c.restore();
+  }
+  c.restore();
+}

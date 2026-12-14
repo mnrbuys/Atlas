@@ -1,15 +1,14 @@
 import { clamp } from "../math.js";
 import { WOODLAND_BIOMES, MAP_HEIGHT, MAP_WIDTH } from "../config.js";
-import { DAYS_PER_MONTH, MONTHS_PER_YEAR } from "./Calendar.js";
+import { initFarm, prepareField, workFields, cancelFieldWork } from "./FarmWork.js";
 import { buildings, nearestFarmhouse } from "./BuildingManager.js";
 import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE, project, unproject } from "../world/grid.js";
 import { constrain, fieldArea, fieldCells, fieldContains, fieldOverlapsRect, fieldsOverlap,
   isSimple, joinPath, projectedPoly, shapeFromPoly, sideAllowed } from "./field-shape.js";
 
-const YEAR_DAYS = DAYS_PER_MONTH * MONTHS_PER_YEAR;
 const MIN_CELLS = 4;
 const MAX_SIDE = 10;
-const FARMHOUSE_REQUIRED = "Build a Small Farmhouse or Farmhouse under Construct → Farming & Food before assigning a field.";
+const FARMHOUSE_REQUIRED = "Build a nearby Small Farmhouse or Farmhouse under Construct → Farming & Food before assigning a field.";
 const BARN_REQUIRED = "Build a Barn under Construct → Livestock before designating a pasture.";
 export const PASTURE_TYPES = Object.freeze({pasture:"Unassigned", "cow-pasture":"Cattle", "horse-pasture":"Horses", "sheep-pasture":"Sheep"});
 // Prototype balance: one animal per map tile (64 placement cells), minimum one.
@@ -31,7 +30,8 @@ export function fieldRectangle(a, b) {
 }
 
 export function fieldGrowthPercent(field, tick) {
-  if (field.stage === "Plowed") return 0;
+  if (field.pass) return Math.floor(100*field.pass.done/field.pass.total);
+  if (field.stage === "Unplowed" || field.stage === "Plowed") return 0;
   if (field.stage === "Ripe" || field.stage === "Stubble") return 100;
   const span = field.ripeAt - field.sowAt;
   return span > 0 ? Math.round(clamp((tick - field.sowAt) / span, 0, 1) * 100) : 0;
@@ -40,15 +40,6 @@ export function fieldGrowthPercent(field, tick) {
 // Projected outline: four corners for rectangles, every vertex for shaped plots.
 export function fieldCorners(field) {
   return projectedPoly(field);
-}
-
-function nextSowing(crop, tick) {
-  const startOfYear = Math.floor(tick / YEAR_DAYS) * YEAR_DAYS;
-  const start = startOfYear + (crop.sow[0] - 1) * DAYS_PER_MONTH;
-  const end = startOfYear + crop.sow.at(-1) * DAYS_PER_MONTH;
-  if (tick < start) return start;
-  if (tick < end) return tick;
-  return start + YEAR_DAYS;
 }
 
 export class FieldManager extends EventTarget {
@@ -79,9 +70,14 @@ export class FieldManager extends EventTarget {
     return this.fields.some(field => fieldOverlapsRect(field, rect));
   }
 
+  farmhouse(shape) {
+    const village = this.population?.near((shape.u0+shape.u1)/2,(shape.v0+shape.v1)/2);
+    return nearestFarmhouse(shape, this.population ? village?.sites ?? [] : buildings);
+  }
+
   validate(shape, pastureType = null) {
     const {u0, v0, u1, v1} = shape;
-    if (!pastureType && !nearestFarmhouse(shape)) return FARMHOUSE_REQUIRED;
+    if (!pastureType && !this.farmhouse(shape)) return FARMHOUSE_REQUIRED;
     // Livestock need a barn for shelter and fodder before any pasture is laid out.
     if (pastureType && !buildings.some(building => building.type === "barn")) return BARN_REQUIRED;
     if (u0 < 0 || v0 < 0 || u1 > MAP_WIDTH || v1 > MAP_HEIGHT) return "The plot must stay inside the map.";
@@ -122,8 +118,9 @@ export class FieldManager extends EventTarget {
     const rectangular = poly?.length === 4 && poly.every(([u, v]) => (u === u0 || u === u1) && (v === v0 || v === v1));
     const field = {u0, v0, u1, v1, ...(poly && !rectangular ? {poly} : {}), id,
       name: (pastureType ? "Pasture #" : "Field #") + id,
-      crop: "fallow", stage: "Plowed", fertility: 100,
-      ...(pastureType ? {pastureType} : {farmhouseId: nearestFarmhouse(shape).id})};
+      crop: "fallow", stage: "Unplowed", fertility: 100,
+      ...(pastureType ? {pastureType} : {farmhouse: this.farmhouse(shape)})};
+    if (!pastureType) initFarm(field);
     this.fields.push(field);
     this.dispatchEvent(new CustomEvent("footprintchange", {detail: field}));
     this.select(field);
@@ -152,49 +149,48 @@ export class FieldManager extends EventTarget {
   }
 
   changeCrop(field, crop) {
-    if (field.pastureType || !Object.hasOwn(CROPS,crop) || field.crop === crop) return;
+    if (field.pastureType || field.produce || field.stage === "Harvesting" ||
+        !Object.hasOwn(CROPS,crop) || field.crop === crop) return;
     field.crop = crop;
-    this.schedule(field, this.tick);
+    if (field.stage === "Plowing" || field.stage === "Plowed") return;
+    cancelFieldWork(field);
+    field.stage = "Unplowed";
+    field.delivered = 0;
   }
 
   replow(field) {
-    if (!field.pastureType) this.schedule(field, Math.floor(this.tick) + 1);
-  }
-
-  schedule(field, earliestSowing) {
-    const crop = CROPS[field.crop];
-    field.stage = "Plowed";
-    field.sowAt = crop.sow ? nextSowing(crop, earliestSowing) : Infinity;
-    const year = Math.floor(field.sowAt / YEAR_DAYS);
-    field.ripeAt = crop.sow ? (year + (crop.harvest < crop.sow[0] ? 1 : 0)) * YEAR_DAYS
-      + (crop.harvest-1)*DAYS_PER_MONTH : Infinity;
-    this.updateStage(field, this.tick);
+    if (!field.pastureType && !field.pass && !field.produce && field.stage !== "Plowed")
+      field.plowRequested = true;
   }
 
   demolish(field) {
     const index = this.fields.indexOf(field);
     if (index < 0) return;
+    if (!field.pastureType) cancelFieldWork(field);
     this.fields.splice(index,1);
     this.dispatchEvent(new CustomEvent("footprintchange", {detail: field}));
     if (this.selected === field) this.select(null);
   }
 
-  updateStage(field, tick) {
-    if (field.crop === "fallow" || tick < field.sowAt) field.stage = "Plowed";
-    else if (tick >= field.ripeAt + DAYS_PER_MONTH) field.stage = "Stubble";
-    else if (tick >= field.ripeAt) field.stage = "Ripe";
-    else if (tick < field.sowAt + 14) field.stage = "Sown";
-    else field.stage = "Growing";
-  }
-
   advance(tick) {
     if (tick <= this.tick) return;
+    const jobs = new Map();
     for (const field of this.fields) {
       if (field.pastureType) continue;
-      const days = field.crop === "fallow" ? tick - this.tick
-        : -Math.max(0, Math.min(tick, field.ripeAt) - Math.max(this.tick, field.sowAt));
-      field.fertility = Math.max(0, Math.min(100, field.fertility + days * (field.crop === "fallow" ? .16 : .073)));
-      this.updateStage(field, tick);
+      const village = this.population?.near((field.u0+field.u1)/2,(field.v0+field.v1)/2);
+      if (!village?.sites.includes(field.farmhouse)) field.farmhouse = this.farmhouse(field);
+      const rate = field.crop === "fallow" ? .16 : ["Sown","Growing"].includes(field.stage) ? -.073 : 0;
+      field.fertility = clamp(field.fertility + (tick-this.tick)*rate,0,100);
+      prepareField(field,CROPS[field.crop],this.tick,village,this.path);
+      if (!village || !field.farmhouse) continue;
+      if (!jobs.has(field.farmhouse)) jobs.set(field.farmhouse,{village,plots:[]});
+      jobs.get(field.farmhouse).plots.push(field);
+    }
+    for (const [farm,{village,plots}] of jobs) {
+      // A worker has one time budget shared across all of the farm's plots.
+      plots.sort((a,b)=>Number(b.stage==="Harvesting")-Number(a.stage==="Harvesting"));
+      for (const worker of village.workers(farm))
+        workFields(worker,plots,CROPS,this.path,this.tick,tick);
     }
     this.tick = tick;
   }

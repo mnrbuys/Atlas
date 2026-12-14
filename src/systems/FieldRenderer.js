@@ -1,6 +1,6 @@
 import { fieldCorners, fieldGrowthPercent } from "./FieldManager.js";
 import { buildings } from "./BuildingManager.js";
-import { makeFieldSurface } from "../render/field-detail.js";
+import { makeFieldSurface, paintWork, paintHarvest } from "../render/field-detail.js";
 import { makeHedgePieces, pastureGates, pastureRoadRevision, isPasture } from "../render/pasture-art.js";
 import { hedgeDepth } from "./hedge-depth.js";
 import { project, terrainDetailTier } from "../world/grid.js";
@@ -40,16 +40,30 @@ function hedgePieces(pixi, field, frost, lod, gates) {
 
 function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, growth, wind, gates, pasture) {
   let view;
-  if (pasture) {
-    // The pasture interior is the untouched terrain; only the hedge is drawn.
-    view = new pixi.Container();
-  } else {
-    let base = (lod === 0 ? CLOSE_SOIL : SOIL_COLORS)[field.stage] ?? SOIL_COLORS.Plowed;
-    if (autumn && field.stage !== "Growing" && field.stage !== "Sown") base = blend(base,0xb19b72,.24);
+  function surfaceFor(stage) {
+    const plot = {...field,stage};
+    let base = (lod === 0 ? CLOSE_SOIL : SOIL_COLORS)[stage];
+    if (autumn && stage !== "Growing" && stage !== "Sown") base = blend(base,0xb19b72,.24);
     if (frost && lod === 0) base = blend(base,0xe5edf1,.18);
-    const highlight = field.stage === "Ripe" && field.crop === "flax" ? 0x969ec1 : blend(base,0xd7ba7a,.64);
+    const highlight = stage === "Ripe" && field.crop === "flax" ? 0x969ec1 : blend(base,0xd7ba7a,.64);
     const soil = [base,highlight,blend(base,0x2e271b,.50)].map(color => "#"+color.toString(16).padStart(6,"0"));
-    const surface = makeFieldSurface(field,frost,soil,terrain,waterways,season,lod,growth,wind);
+    return makeFieldSurface(plot,frost,soil,terrain,waterways,season,lod,
+      stage === "Ripe" ? 1 : growth,wind && !field.pass);
+  }
+  if (pasture || field.stage === "Unplowed") {
+    view = new pixi.Container();
+  } else if (field.pass) {
+    const after = surfaceFor(field.pass.to);
+    let before;
+    if (field.pass.from === "Unplowed") {
+      const canvas = after.canvas.cloneNode();
+      before = {...after,canvas};
+    } else before = surfaceFor(field.pass.from);
+    view = spriteOf(pixi,before);
+    view.paintWork = paintWork(field,before,after);
+  } else {
+    const surface = surfaceFor(field.stage);
+    if (field.produce) paintHarvest(field,surface);
     view = spriteOf(pixi,surface);
     view.crops = surface.crops;
   }
@@ -113,20 +127,24 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
         if (east+19<left || west-14>right || south+7<top || north-25>bottom) continue;
         wanted.add(field.id);
         const pasture=isPasture(field.pastureType), plan=gatePlan(field);
-        const growth = !pasture && lod === 0 ? Math.floor(fieldGrowthPercent(field,manager.tick)/10)/10 : 0;
+        const growth = !pasture && !field.pass && lod === 0 ? Math.floor(fieldGrowthPercent(field,manager.tick)/10)/10 : 0;
         const wind = !pasture && lod === 0 && camera.zoom >= 3 && !camera.reducedMotion;
-        const key = (pasture ? [field.pastureType,frost,plan.key] : [field.crop,field.stage,frost,autumn,lod === 0 ? season : null,growth,wind,plan.key]).join("/");
+        const key = (pasture ? [field.pastureType,frost,plan.key] : [field.crop,field.stage,field.produce,frost,autumn,lod === 0 ? season : null,growth,wind,plan.key]).join("/");
         const entry = plots.get(field.id) ?? {views:new Map(), shown:null};
         plots.delete(field.id);
         plots.set(field.id,entry);
         let cached = entry.views.get(lod);
-        if (cached?.key !== key) {
+        if (cached?.key !== key || cached.pass !== field.pass) {
           if (cached) {
             if (entry.shown === cached.view) entry.shown = null;
             release(cached.view);
           }
-          cached = {key,view:buildView(pixi,field,lod,frost,autumn,season,terrain,waterways,growth,wind,plan.gates,pasture)};
+          cached = {key,pass:field.pass,view:buildView(pixi,field,lod,frost,autumn,season,terrain,waterways,growth,wind,plan.gates,pasture)};
           entry.views.set(lod,cached);
+        }
+        if (cached.view.paintWork?.()) {
+          cached.view.texture.source.update();
+          changed = true;
         }
         if (entry.shown !== cached.view) {
           if (entry.shown) detach(entry.shown);

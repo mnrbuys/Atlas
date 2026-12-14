@@ -36,6 +36,8 @@ export function createFieldInspector(panel, manager, signs) {
   const nameLabel = panel.querySelector('label[for="field-name"]');
   const season = panel.querySelector("#field-crop-season");
   const stage = panel.querySelector("#field-growth");
+  const farm = panel.querySelector("#field-farm");
+  const work = panel.querySelector("#field-work");
   const bar = panel.querySelector("#field-fertility");
   const fertility = panel.querySelector("#field-fertility-value");
   const replow = panel.querySelector("#field-replow");
@@ -81,6 +83,9 @@ export function createFieldInspector(panel, manager, signs) {
     bar.hidden = pasture;
     fertility.parentElement.hidden = pasture;
     stage.parentElement.hidden = pasture;
+    farm.parentElement.hidden = pasture;
+    work.hidden = pasture;
+    crop.disabled = false;
     demolition.textContent = "Demolish " + kind;
     keep.textContent = "Keep " + kind;
     confirmation.querySelector("p").textContent = `Remove this ${kind.toLowerCase()} and restore the original ground?`;
@@ -115,7 +120,7 @@ export function createFieldInspector(panel, manager, signs) {
   replow.addEventListener("click", () => {
     if (!current || current.pastureType) return;
     manager.replow(current);
-    messages.textContent = current.crop==="fallow" ? "Field re-plowed." : "Field re-plowed. Sowing follows the crop’s season.";
+    previous = "";
   });
   panel.querySelector("#field-close").addEventListener("click", () => manager.select(null));
   demolition.addEventListener("click", () => {
@@ -130,9 +135,30 @@ export function createFieldInspector(panel, manager, signs) {
     update(camera, lod) {
       if (current && !current.pastureType) {
         const percent = Math.round(current.fertility);
-        const snapshot = [current.crop,current.stage,percent].join("/");
+        const {farmhouse,stage:phase,pass,produce,delivered,product,bin,plowRequested} = current;
+        const progress = fieldGrowthPercent(current,manager.tick);
+        const count = farmhouse?.workerCount ?? 0;
+        const snapshot = [current.crop,phase,percent,progress,farmhouse?.id,count,produce,delivered,
+          bin?.id,current.tasks.size,plowRequested].join("/");
         if (snapshot !== previous) {
-          stage.textContent = current.stage;
+          stage.textContent = phase + (pass || phase==="Growing" ? " · "+progress+"%" : "");
+          farm.textContent = farmhouse ? "#"+farmhouse.id+" · "+count+(count===1 ? " worker" : " workers") : "Missing";
+          crop.disabled = !!produce || phase==="Harvesting";
+          replow.disabled = !!(pass || produce || plowRequested || phase==="Plowed");
+          replow.textContent = phase==="Unplowed" ? "Plow field" : "Re-plow field";
+          const info = [];
+          if (produce) info.push(produce+" "+product+" on field. "+(bin ? "Delivery to granary #"+bin.id+"." : "No reachable granary with space."));
+          if (delivered) info.push(delivered+" "+product+" stored.");
+          if (!farmhouse) info.push("Build a nearby farmhouse.");
+          else if (!count) info.push("Assign workers to this farmhouse.");
+          else if (pass) {
+            const done = current.rows.filter(r=>r.done===r.cells.length).length;
+            info.push(done+" of "+current.rows.length+" rows complete.");
+            if (!current.tasks.size) info.push("Waiting for an available farmer and a clear route.");
+          } else if (plowRequested) info.push("Plowing requested.");
+          else if (current.crop==="fallow") info.push("Choose a crop to start farming.");
+          else if (phase==="Plowed") info.push("Waiting for sowing season.");
+          work.textContent = info.join(" ");
           season.textContent = CROPS[current.crop].label;
           bar.value = percent;
           fertility.textContent = percent+"%";
@@ -167,7 +193,8 @@ export function createFieldInspector(panel, manager, signs) {
         }
         marker.hidden=false;
         const pasture = pastureName(field);
-        const growth = pasture ? "" : fieldGrowthPercent(field,manager.tick) + "%";
+        const growth = pasture ? "" : field.stage + (field.pass || field.stage==="Growing"
+          ? " "+fieldGrowthPercent(field,manager.tick)+"%" : "");
         const text = pasture ? (lod===0 && field.name !== pasture ? field.name + " · " + pasture : pasture)
           : lod === 0 ? field.name + " · " + growth : "\uD83C\uDF3E " + CROPS[field.crop].name + " · " + growth;
         if (marker.textContent !== text) marker.textContent = text;
