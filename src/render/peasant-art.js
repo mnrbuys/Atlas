@@ -57,9 +57,8 @@ export function paintPeasant(female, colour, frame = 0, lod = 3) {
   return canvas;
 }
 
-// The painted figure fills 42 of the 48 rows, from hood to soles. At 2.8
-// world units it clears even the smallest hovel's 2.95-unit lintel.
-export const PEASANT_HEIGHT = 3.2;
+// The painted figure fills 42 of 48 rows, giving adults 3.64 world units.
+export const PEASANT_HEIGHT = 4.16;
 const textureHeights = [3, 6, 9, 12];
 
 export function peasantLOD(screenHeight) {
