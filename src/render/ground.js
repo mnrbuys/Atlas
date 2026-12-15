@@ -3,7 +3,7 @@ import { BIOME_PALETTES, Biome, TERRAIN_HEIGHT, TERRAIN_SCALE, TERRAIN_WIDTH, TE
 import { clamp, fade, hash, mix, perlin } from "../math.js";
 import { tintSeasonalLand } from "./seasonal.js";
 import { groundKind, varyGround, wearAt } from "./ground-variation.js";
-import { lakeDepth, OPEN_WATER, paintWater, seaDepth, WATER_SURFACE } from "../world/water-material.js";
+import { lakeDepth, OPEN_WATER, paintWater, seaDepth, SHORE_UNITS, WATER_SURFACE } from "../world/water-material.js";
 
 // The overview keeps the cartographic swatches. The close view uses these
 // lower-saturation ground colours underneath the vegetation and rock scatter.
@@ -161,8 +161,12 @@ export function makeGroundPainter(terrain, shoreline, waterways) {
         else paintBaseMaterial(terrain, i, biome, u, v, base, offset);
         if (tinted === base) continue;
         for (let k = 0; k < 3; k++) tinted[offset + k] = base[offset + k];
-        if (terrain.land[i] && !terrain.estuary[i] && !terrain.lake[i]) {
-          const coverage = clamp(shoreline.coastDistance[i] * 1.45, 0, 1);
+        if (season === "winter" ? i >= 0 && terrain.land[i]
+          : terrain.land[i] && !terrain.estuary[i] && !terrain.lake[i]) {
+          // Winter snow covers every land cell here; the snow line along water
+          // is cut per pixel from smooth water-edge distances instead of
+          // following the terrain grid, which left stepped diamonds.
+          const coverage = season === "winter" ? 1 : clamp(shoreline.coastDistance[i] * 1.45, 0, 1);
           tintSeasonalLand(tinted, offset, season, biome, terrain.hillshade[i], coverage);
         }
       }
@@ -173,6 +177,29 @@ export function makeGroundPainter(terrain, shoreline, waterways) {
   const texture = document.createElement("canvas");
   const texels = texture.getContext("2d");
   let waterGrid;
+  const coastSample = {};
+  // Fraction of the four surrounding terrain cells that are dry land.
+  function dryFraction(cu, cv) {
+    const x = Math.floor(cu), y = Math.floor(cv), a = cu - x, b = cv - y;
+    const dry = (u, v) => {
+      const i = terrain.sampleIndex(u, v);
+      return terrain.land[i] && !terrain.estuary[i] && !terrain.lake[i] ? 1 : 0;
+    };
+    return mix(mix(dry(x, y), dry(x + 1, y), a), mix(dry(x, y + 1), dry(x + 1, y + 1), a), b);
+  }
+  // 0 = bare bank, 1 = full snow. Smooth in every direction, with a ragged
+  // drift line so the edge does not read as an offset copy of the water line.
+  function snowCover(px, py, cu, cv, riverEdge) {
+    const ragged = perlin(px / 9, py / 6, 611) * .65 + perlin(px / 3.2, py / 2.4, 612) * .35;
+    const dry = dryFraction(cu, cv);
+    const inland = fade(clamp((dry - .06 + ragged * .1) / .22, 0, 1));
+    if (!inland) return 0;
+    shoreline.sampleWorld(px, py, coastSample);
+    const shore = Math.min(coastSample.distance, shoreline.freshwaterWorld(px, py)) * SHORE_UNITS;
+    const edge = Math.min(shore, riverEdge ?? Infinity);
+    const margin = 1.2 + (ragged + .5) * 3.2;
+    return inland * fade(clamp((edge - margin) / 4.5, 0, 1));
+  }
   // `worn` lists building footprints ({u0, v0, u1, v1} in map tiles) near the
   // chunk; the ground around them is trampled to bare earth.
   return (context, [left, top, right, bottom], step, season, close, worn = []) => {
@@ -206,12 +233,26 @@ export function makeGroundPainter(terrain, shoreline, waterways) {
         const coastU = px / TERRAIN_TILE_WIDTH + py / TERRAIN_TILE_HEIGHT - .5;
         const coastV = py / TERRAIN_TILE_HEIGHT - px / TERRAIN_TILE_WIDTH - .5;
         const nearest = terrain.sampleIndex(Math.round(coastU), Math.round(coastV));
-        // Let the original coastal and river materials show through under flowing water.
-        const liquid = !terrain.land[nearest] || terrain.estuary[nearest] || terrain.lake[nearest]
-          || (winter && (channels?.edge[pixel] < .3 || shoreline.freshwaterWorld(px, py) < 0));
         const grain = hash(Math.floor(px / step), Math.floor(py / step), 52) - .5;
-        const brightness = sampleMaterial(liquid ? base : tinted, pigments, width, u + mottle * .45, v + warp * .48,
-          mottle, warp, grain, image.data, index);
+        const su = u + mottle * .45, sv = v + warp * .48;
+        let liquid, brightness;
+        if (winter) {
+          const snow = snowCover(px, py, coastU, coastV, channels?.edge[pixel]);
+          liquid = snow < .5;
+          brightness = sampleMaterial(base, pigments, width, su, sv, mottle, warp, grain, image.data, index);
+          if (snow > 0) {
+            const r = image.data[index], g = image.data[index + 1], b = image.data[index + 2];
+            sampleMaterial(tinted, pigments, width, su, sv, mottle, warp, grain, image.data, index);
+            image.data[index] = mix(r, image.data[index], snow);
+            image.data[index + 1] = mix(g, image.data[index + 1], snow);
+            image.data[index + 2] = mix(b, image.data[index + 2], snow);
+          }
+        } else {
+          // Let the original coastal and river materials show through under flowing water.
+          liquid = !terrain.land[nearest] || terrain.estuary[nearest] || terrain.lake[nearest];
+          brightness = sampleMaterial(liquid ? base : tinted, pigments, width, su, sv,
+            mottle, warp, grain, image.data, index);
+        }
         // River channels and their banks are left to the shoreline painter.
         const inChannel = channels ? channels.edge[pixel] < .5 : false;
         if (!liquid && !inChannel) {
