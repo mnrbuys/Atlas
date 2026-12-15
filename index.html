@@ -9,9 +9,10 @@
 <link rel="modulepreload" href="./vendor/pixi.min.mjs">
 <link rel="stylesheet" href="./styles/atlas.css">
 <link rel="stylesheet" href="./styles.css">
+<link rel="stylesheet" href="./styles/start.css">
 <script type="module" src="./src/main.js"></script>
 </head>
-<body data-view="regional">
+<body data-view="regional" class="pre-founding">
 <div id="map" role="region" aria-label="Interactive map of Great Britain"></div>
 <div id="paper" aria-hidden="true"></div>
 <div id="atmosphere" aria-hidden="true"></div>
@@ -41,10 +42,15 @@
     </div>
     <div class="time-controls" role="group" aria-label="Time speed"></div>
   </section>
+  <div class="game-controls" id="game-controls" role="group" aria-label="Game" hidden>
+    <button id="game-save" type="button" title="Save this game in your browser">Save</button>
+    <button id="game-menu" type="button" title="Return to the start page">Main menu</button>
+  </div>
   <button id="help-toggle" class="help-toggle" type="button" aria-label="Map controls" aria-expanded="false" aria-controls="controls">
     <canvas class="icon" data-icon="keyboard" aria-hidden="true"></canvas><span class="help-label">Controls</span>
   </button>
 </header>
+<p id="game-toast" class="build-paper" role="status" hidden></p>
 
 <aside class="sidebar panel directory" aria-label="Map directory">
   <dl class="hud" aria-label="Camera statistics">
@@ -109,6 +115,15 @@
 </div>
 <div class="scale" aria-label="Map scale"><span id="scale-label">10 tiles</span><span class="scale-bar" id="scale-bar"></span></div>
 
+<section class="build-paper" id="founding" aria-labelledby="founding-title" hidden>
+  <h2 id="founding-title"></h2>
+  <p id="founding-status" role="status"></p>
+  <div class="build-actions">
+    <button id="founding-back" type="button" hidden>Choose another district</button>
+    <button id="founding-workshop" type="button" hidden>Place free Builders’ Workshop</button>
+  </div>
+</section>
+
 <div class="build-toolbar" aria-label="Construction tools">
   <section class="build-paper build-drawer" id="build-drawer" aria-labelledby="build-title" hidden>
     <div class="build-heading">
@@ -123,7 +138,7 @@
     <button id="build-rotate" type="button" title="Rotate (Q)">↻ Rotate</button>
     <button id="build-cancel" type="button">Cancel</button>
   </div>
-  <button id="build-toggle" type="button" aria-expanded="false" aria-controls="build-drawer">🏛️ Construct</button>
+  <button id="build-toggle" type="button" aria-expanded="false" aria-controls="build-drawer">\uD83C\uDFDB️ Construct</button>
 </div>
 
 <section class="build-paper" id="building-inspector" aria-labelledby="building-title" hidden>
@@ -269,6 +284,24 @@
   <p><a href="./assets/habitat-and-history-credits.txt" style="color:inherit">Habitat and 1066 map sources</a></p>
 </section>
 <div class="panel" id="notice" role="status">Opening the atlas…</div>
-<noscript><div class="panel" style="position:fixed;z-index:5;inset:45% auto auto 25%;padding:16px">Enable JavaScript to open the atlas.</div></noscript>
+
+<section id="title-screen" aria-labelledby="title-heading">
+  <div class="title-card build-paper">
+    <p class="title-kicker">England · 1066</p>
+    <h1 id="title-heading">Marches Atlas</h1>
+    <p class="title-lede">Found a hamlet in a historic district and grow it into a settlement.</p>
+    <div id="title-actions" class="title-actions">
+      <button id="title-new" type="button" disabled>New Game</button>
+      <button id="title-load" type="button" disabled>Load Game</button>
+    </div>
+    <div id="title-saves" hidden>
+      <h2>Saved games</h2>
+      <ul id="title-save-list" class="title-save-list"></ul>
+      <button id="title-back" type="button">Back</button>
+    </div>
+    <p id="title-status" class="title-status" role="status">Opening the atlas…</p>
+  </div>
+</section>
+<noscript><div class="panel" style="position:fixed;z-index:60;inset:45% auto auto 25%;padding:16px">Enable JavaScript to open the atlas.</div></noscript>
 </body>
 </html>
