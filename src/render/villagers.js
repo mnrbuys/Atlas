@@ -11,6 +11,31 @@ import { PEASANT_HEIGHT, paintWalker, peasantLOD } from "./peasant-art.js";
 // speed-ups. Halved from 4 to 5.5 so figures stroll rather than hurry.
 const ERRAND_SPEED = 2, ERRAND_SPREAD = .75;
 
+// Game days spent indoors after arriving somewhere with an interior, as a
+// [shortest, longest] range. People without a field or building task now
+// spend most of their time inside, so streets carry a few passers-by
+// instead of the whole village. Outdoor stops (stalls, pastures, the
+// settlers' camp) still have no stay.
+const STAY = {
+  home: [20, 40],
+  church: [10, 20],
+  work: [6, 12],
+  other: [3, 6],
+};
+// Share of villagers who begin the session indoors rather than on the street.
+const START_INDOORS = .7;
+
+function stayDays(p, site, seed) {
+  if (!hasInterior(site)) return 0;
+  const def = BUILDINGS[site.type];
+  // Ambient town walkers have no home of their own; any dwelling will do.
+  const home = site === p.home || (p.home === undefined && def?.beds);
+  const [lo, hi] = home ? STAY.home
+    : def?.role === "Worship" ? STAY.church
+      : site === (p.work ?? p.school) ? STAY.work : STAY.other;
+  return mix(lo, hi, hash(p.key, seed, 91));
+}
+
 function itinerary(p, village) {
   if (village.npc) return village.sites;
   const visit = roles => village.sites.filter(b => roles.includes(BUILDINGS[b.type].role));
@@ -82,7 +107,7 @@ export function createVillagerRenderer(pixi, layer, findPath) {
     if (!state) {
       const sprite = layer.addChild(new pixi.Sprite());
       sprite.anchor.set(.5, .92);
-      state = {sprite,stride:0,visits:0};
+      state = {sprite,stride:0,visits:0,stays:0,stay:0};
       if (village.npc) state.walker = p;
       figures.set(key,state);
     }
@@ -93,6 +118,7 @@ export function createVillagerRenderer(pixi, layer, findPath) {
       sprite.position.set(...task.position);
       state.left = task.left;
       state.onJob = true;
+      state.stay = 0;
       state.path = null;
       state.blocked = false;
       // On the way to (or from) the job the legs follow the distance
@@ -126,6 +152,7 @@ export function createVillagerRenderer(pixi, layer, findPath) {
   }
 
   function walk(state,p,village,days) {
+    const {sprite} = state;
     // Walk back from the last field or construction site to resume errands.
     if (state.onJob) {
       state.at = state.inside ?? unproject(state.sprite.x,state.sprite.y);
@@ -141,10 +168,27 @@ export function createVillagerRenderer(pixi, layer, findPath) {
       state.index = index;
       state.at = stops[index];
       nextLeg(state,p,village);
-      state.distance = hash(p.key,6)*Math.max(0,state.path.length-1);
+      // Most people start indoors part-way through a stay; the rest are
+      // already somewhere along their route.
+      const stay = hash(p.key,8) < START_INDOORS ? stayDays(p,state.at,0)*hash(p.key,9) : 0;
+      state.stay = stay;
+      state.distance = stay > 0 ? 0 : hash(p.key,6)*Math.max(0,state.path.length-1);
     }
-    const {sprite} = state;
-    if (revision !== findPath.revision && state.path.length) {
+    // Indoors: wait out the stay, then set off on a freshly checked route
+    // in case roads or buildings changed while they were inside.
+    if (state.stay > 0) {
+      state.stay -= days;
+      if (state.stay > 0) {
+        sprite.visible = false;
+        state.resting = true;
+        return;
+      }
+      state.stay = 0;
+      state.distance = 0;
+      const path = state.to && state.to !== state.at ? findPath(state.at,state.to) : [];
+      if (path.length >= 2) state.path = path;
+      else nextLeg(state,p,village);
+    } else if (revision !== findPath.revision && state.path.length) {
       const path = findPath.repair(state.path,state.distance,state.at,state.to);
       state.blocked = !path;
       if (path) state.path = path;
@@ -153,11 +197,18 @@ export function createVillagerRenderer(pixi, layer, findPath) {
     const step = walkPath(state.path,state.distance,travel,findPath.speedAt);
     state.stride += step.distance-state.distance;
     state.distance = step.distance+step.remaining;
-    // The final step of each visit is spent inside, or beside an open stall.
+    // On arrival, go inside for a stay before planning the next errand.
     if (!state.path.length || state.distance >= state.path.length) {
+      const arrived = state.to;
       state.distance = 0;
       state.at = state.to;
       nextLeg(state,p,village);
+      state.stay = arrived ? stayDays(p,arrived,++state.stays) : 0;
+      if (state.stay > 0) {
+        sprite.visible = false;
+        state.resting = true;
+        return;
+      }
     }
     const path = state.path;
     state.resting = state.distance >= path.length-1;
