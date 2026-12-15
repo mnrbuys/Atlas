@@ -16,6 +16,7 @@ import { buildSubregions } from "../world/subregions.js";
 import { makeRealmBorders } from "./realm-borders.js";
 import { makeWaterways } from "./waterways.js";
 import { makeAtlasCanvas } from "./atlas.js";
+import { applyPaletteGrade } from "./palette-grade.js";
 
 export async function createMapRenderer(map, terrain, fieldManager, buildingManager, roadManager) {
   const pixi = await import("../../vendor/pixi.min.mjs");
@@ -42,6 +43,8 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
   app.stage.addChild(world);
   map.appendChild(app.canvas);
   app.canvas.setAttribute("aria-hidden", "true");
+  // Step 6: one colour grade over the atlas, ground, fields and buildings.
+  applyPaletteGrade(pixi, app, world);
 
   const shoreline = makeShoreline(terrain);
   const waterways = makeWaterways(terrain, shoreline);
