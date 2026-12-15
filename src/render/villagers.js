@@ -7,6 +7,10 @@ import { project, unproject } from "../world/grid.js";
 import { foliageDepth } from "./depth-foliage.js";
 import { PEASANT_HEIGHT, paintWalker, peasantLOD } from "./peasant-art.js";
 
+// Placement cells per day for villagers running errands, before road
+// speed-ups. Halved from 4 to 5.5 so figures stroll rather than hurry.
+const ERRAND_SPEED = 2, ERRAND_SPREAD = .75;
+
 function itinerary(p, village) {
   if (village.npc) return village.sites;
   const visit = roles => village.sites.filter(b => roles.includes(BUILDINGS[b.type].role));
@@ -91,7 +95,11 @@ export function createVillagerRenderer(pixi, layer, findPath) {
       state.onJob = true;
       state.path = null;
       state.blocked = false;
-      state.stride = tick*5+p.id;
+      // On the way to (or from) the job the legs follow the distance
+      // walked, as they do on errands, so the slower pace does not leave
+      // them pedalling. Work actions keep their steady rhythm.
+      const walking = !task.action || task.action === "Carrying";
+      state.stride = walking ? (task.travel ?? 0)+(task.approach ?? 0)+p.id : tick*5+p.id;
     } else {
       walk(state,p,village,days);
       // Dispatch from the current step, including visits indoors.
@@ -141,7 +149,7 @@ export function createVillagerRenderer(pixi, layer, findPath) {
       state.blocked = !path;
       if (path) state.path = path;
     }
-    const travel = state.blocked ? 0 : days*(4+hash(p.key,7)*1.5);
+    const travel = state.blocked ? 0 : days*(ERRAND_SPEED+hash(p.key,7)*ERRAND_SPREAD);
     const step = walkPath(state.path,state.distance,travel,findPath.speedAt);
     state.stride += step.distance-state.distance;
     state.distance = step.distance+step.remaining;
