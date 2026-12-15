@@ -6,11 +6,12 @@ import { mix, up, poly, line, oval, shadow, layout, barrel } from './brewing-art
 // Timber quay (1 × 1) and wooden jetty (2 × 4).
 //
 // A quay is drawn in an unturned frame (s along u, t along v) so its sides
-// match the model edges recorded in `joins`. Each joined side runs its deck
-// right to the cell edge with no fascia, so neighbouring quays read as one
-// continuous platform; open sides get a fascia and, over water, the odd
-// mooring post. Over water the deck stands on piles; on dry ground it sits
-// on short timber stumps.
+// match the model edges recorded in `joins`. All quays share one deck level
+// and their planks are laid in world coordinates, so joined quays continue
+// the same boards with no fascia, seam or shadow between them. Open edges
+// facing the viewer get a fascia and a regular line of piles in front of
+// it; over water the piles run down into the water, on the bank they are
+// short stumps.
 // The jetty's frame is turned so t = 0 is its landward end and t = 1 points
 // out over the water. During construction (`stage` 1–3) both show piles,
 // then a part-laid deck, then the finished deck without its fittings.
@@ -41,6 +42,33 @@ function piles(k, points, {z, bottom, slope = 0, width = .45}) {
     const foot = bottom - t * slope;
     line(c, up([p[0] + lean, p[1]], foot), up(p, z), PILE, width);
     if (lod === 0 && !frozen && k.wet) oval(c, up(p, foot), .5, .16, '#c8d6d455');
+  }
+}
+
+// Piles that stand in front of a deck edge the viewer can see: drawn after
+// the deck, from the deck surface down past the fascia into the water (or
+// onto the bank), with a lit face, a waterline ring and cross-bracing
+// between neighbours. `at` lists positions along the edge (0..1).
+function edgePiles(k, a, b, at, {z, bottom, ground = bottom * .45, brace: braced = k.wet}) {
+  const {c, lod, frozen, seed} = k;
+  const feet = at.map((f, n) => {
+    const p = mix(a, b, f), lean = (hash(seed, n, 880) - .5) * .18;
+    return {p, foot: [p[0] + lean, p[1]], n};
+  });
+  if (braced && lod < 2 && feet.length > 1) for (let n = 1; n < feet.length; n++) {
+    const p = feet[n - 1].p, q = feet[n].p;
+    line(c, up(p, z - .35), up(q, bottom * .55), '#4a3828', .16);
+    line(c, up(q, z - .35), up(p, bottom * .55), '#4a3828', .16);
+  }
+  for (const {p, foot, n} of feet) {
+    const w = .44 + hash(seed, n, 881) * .1;
+    line(c, up(foot, bottom), up(p, z + .08), frozen ? '#4a4038' : PILE, w);
+    if (lod < 2) line(c, up([foot[0] + w * .22, foot[1]], bottom), up([p[0] + w * .22, p[1]], z + .08), '#6b5340', w * .35);
+    if (lod < 2 && !frozen) oval(c, up(p, z + .1), w * .55, w * .25, '#7d6248');
+    if (lod === 0 && !frozen && k.wet) {
+      oval(c, up(foot, ground), .55, .17, '#2c3b3a55');
+      oval(c, up(foot, ground + .05), .48, .13, '#d4e2df66');
+    }
   }
 }
 
@@ -80,6 +108,40 @@ function deck(k, S0, S1, T0, T1, {z, laid = 1, rough = .2, fascia = .3, faces = 
   return g;
 }
 
+// Quay planking laid in world coordinates, so neighbouring quays continue
+// the same boards: QUAY_BOARDS rows per cell across t, each plank running
+// three cells along s with butt joints staggered from row to row. Joined
+// sides run exactly to the cell edge (a hair over, to hide seams).
+const QUAY_BOARDS = 6;
+function quayDeck(k, z, laid, open) {
+  const {c, lod, frozen, cell: [ci, cj]} = k;
+  const S0 = open(3) ? .03 : -.01, S1 = open(1) ? .97 : 1.01;
+  const T0 = open(0) ? .03 : -.01, T1 = open(2) ? .97 : 1.01;
+  const rows = Math.ceil(QUAY_BOARDS * laid);
+  for (let i = 0; i < rows; i++) {
+    const a = i === 0 ? T0 : Math.max(T0, i / QUAY_BOARDS);
+    const b = i + 1 === QUAY_BOARDS ? T1 : Math.min(T1, (i + 1) / QUAY_BOARDS + .004);
+    if (b <= a) continue;
+    const row = cj * QUAY_BOARDS + i, shift = Math.floor(hash(row, 3, 891) * 3);
+    const plank = Math.floor((ci + shift) / 3), joint = (ci + shift) % 3 === 0;
+    const tone = frozen ? SNOW : DECK_TONES[Math.floor(hash(row, plank, 892) * DECK_TONES.length)];
+    const g = k.quad(S0, a, S1, b).map(p => up(p, z));
+    poly(c, g, tone);
+    if (lod > 1 || frozen) continue;
+    // Board edge and, at a plank end, the butt joint with its two nails.
+    if (i + 1 < QUAY_BOARDS || !open(2)) line(c, g[3], g[2], '#4a3626aa', .1);
+    if (joint && !open(3)) {
+      line(c, g[0], g[3], '#3f2e20', .12);
+      if (lod === 0) for (const f of [.3, .7]) oval(c, mix(mix(g[0], g[1], .06), mix(g[3], g[2], .06), f), .07, .04, '#2d241c');
+    }
+    if (lod === 0) {
+      const f = .3 + hash(row, ci, 893) * .4;
+      line(c, mix(g[0], g[3], f), mix(mix(g[0], g[3], f), mix(g[1], g[2], f), .25 + hash(row, ci, 894) * .5), '#6e523566', .07);
+    }
+  }
+  return k.quad(S0, T0, S1, T1).map(p => up(p, z));
+}
+
 function bollard(k, s, t, z, coil = true) {
   const {c, lod, frozen} = k, p = k.point(s, t);
   line(c, up(p, z), up(p, z + 1.05), TIMBER, .42);
@@ -110,51 +172,72 @@ function crate(k, s, t, z, size = .14) {
   line(c, mix(top[0], top[1], .5), mix(top[3], top[2], .5), '#5d4430', .08);
 }
 
-// At most one small item per quay, on roughly a third of them.
+// At most one small item per quay, on about one in five of them.
 function oddment(k, z) {
   const n = hash(k.seed, 830, 1);
-  if (k.lod > 1 || n > .34) return;
+  if (k.lod > 1 || n > .2) return;
   const s = .3 + hash(k.seed, 831, 1) * .4, t = .3 + hash(k.seed, 832, 1) * .4;
-  if (n < .1) barrel(k.c, up(k.point(s, t), z), 1.3, .55);
-  else if (n < .2) sack(k, s, t, z);
-  else if (n < .27) crate(k, s, t, z);
+  if (n < .06) barrel(k.c, up(k.point(s, t), z), 1.3, .55);
+  else if (n < .11) sack(k, s, t, z);
+  else if (n < .16) crate(k, s, t, z);
   else ropeCoil(k, s, t, z);
 }
 
 const PAINT = {
   'timber-quay'(k, stage) {
+    // Every quay shares one deck level, wet or dry, so joined quays form one
+    // flat platform. Over water the piles reach down into it; on the bank
+    // they are short stumps into the ground.
     const open = side => !(k.joins & (1 << side));
-    const wet = k.wet, z = wet ? .7 : .4, bottom = wet ? -(1.2 + (k.depth ?? 1) * .3) : -.1;
-    // Open sides stop a whisker short so a lone quay has a crisp edge; joined
-    // sides run to the cell edge and meet the neighbouring deck.
-    const S0 = open(3) ? .02 : 0, S1 = open(1) ? .98 : 1, T0 = open(0) ? .02 : 0, T1 = open(2) ? .98 : 1;
-    if (stage !== 1) castShadow(k.c, k.quad(S0, T0, S1, T1), z);
-    const posts = [[.18, .18], [.82, .18], [.18, .82], [.82, .82]];
-    piles(k, posts, {z, bottom, width: wet ? .5 : .55});
-    if (wet && k.lod < 2) for (const side of [0, 1, 2, 3]) if (open(side)) {
-      const [a, b] = [[0, 1], [1, 3], [3, 2], [2, 0]][side];
-      brace(k, posts[a], posts[b], z, bottom);
+    const wet = k.wet, z = .75, bottom = wet ? -(1.3 + (k.depth ?? 1) * .35) : -.15;
+    const fascia = .35;
+    // Only an unjoined quay casts its own shadow; a joined platform would
+    // otherwise darken its neighbours cell by cell.
+    if (stage !== 1 && !k.joins) castShadow(k.c, k.quad(0, 0, 1, 1), z);
+    const g = k.quad(0, 0, 1, 1).map(p => up(p, z));
+    const front = frontEdges(g).filter(open);
+    if (stage === 1) {
+      // Piles driven, no deck yet: a pile at each corner and mid-edge.
+      piles(k, [[.06, .06], [.94, .06], [.06, .94], [.94, .94], [.5, .06], [.5, .94]], {z, bottom, width: .5});
+      return;
     }
-    if (stage === 1) return;
-    deck(k, S0, S1, T0, T1, {z, laid: stage === 2 ? .5 : 1, fascia: wet ? .3 : .4, faces: open});
+    const top = quayDeck(k, z, stage === 2 ? .5 : 1, open);
+    for (const i of front) {
+      const a = top[i], b = top[(i + 1) & 3];
+      poly(k.c, [a, b, up(b, -fascia), up(a, -fascia)], k.frozen ? SNOW_SIDE : i % 2 ? '#5f4630' : '#6e5236');
+      if (k.lod < 2 && !k.frozen) line(k.c, up(a, -fascia), up(b, -fascia), '#3d2e21', .12);
+    }
+    // Piles along every open edge facing the viewer, evenly spaced so a run
+    // of quays reads as one continuous pile line.
+    for (const i of front) edgePiles(k, top[i], top[(i + 1) & 3], [.25, .75], {z: 0, bottom: bottom - z, ground: -z});
     if (stage) return;
     if (wet) for (const side of [0, 1, 2, 3]) {
-      if (!open(side) || hash(k.seed, side, 860) > .45) continue;
+      if (!open(side) || hash(k.seed, side, 860) > .4) continue;
       const [s, t] = [[.5, .07], [.93, .5], [.5, .93], [.07, .5]][side];
       bollard(k, s, t, z, hash(k.seed, side, 861) > .5);
     }
     oddment(k, z);
   },
   'wooden-jetty'(k, stage) {
-    const z = .7, bottom = -(.9 + (k.depth ?? 1) * .3);
+    const z = .75, bottom = -(1 + (k.depth ?? 1) * .35), fascia = .35;
     k.span = 4;
-    if (stage !== 1) castShadow(k.c, k.quad(.05, 0, .95, 1), z);
-    const posts = [];
-    for (let t = .12; t < 1; t += .25) posts.push([.12, t], [.88, t]);
-    piles(k, posts, {z, bottom, slope: .6});
-    if (k.lod < 2) for (let t = .12; t < .9; t += .25) brace(k, [.12, t], [.88, t], z, bottom - t * .6);
-    if (stage === 1) return;
-    deck(k, .05, .95, 0, 1, {z, laid: stage === 2 ? .45 : 1, rough: .5});
+    if (stage !== 1) castShadow(k.c, k.quad(.04, 0, .96, 1), z);
+    // Hidden back row of piles first; the front-facing ones go after the deck.
+    const g = k.quad(.04, 0, .96, 1).map(p => up(p, z));
+    const front = frontEdges(g);
+    const along = [.1, .35, .6, .85];
+    if (stage === 1) {
+      piles(k, along.flatMap(t => [[.06, t], [.94, t]]), {z, bottom, slope: .6, width: .5});
+      return;
+    }
+    piles(k, along.flatMap(t => [[.06, t], [.94, t]]), {z, bottom, slope: .6, width: .45});
+    deck(k, .04, .96, 0, 1, {z, laid: stage === 2 ? .45 : 1, rough: .3, fascia, faces: i => i !== 0});
+    for (const i of front) {
+      if (i === 0) continue;
+      const a = g[i], b = g[(i + 1) & 3];
+      // Long sides get four piles; the far end gets its two corner piles.
+      edgePiles(k, a, b, i === 2 ? [.03, .97] : [.1, .35, .6, .85], {z: 0, bottom: bottom - z - .4, ground: -z});
+    }
     if (stage) return;
     // Mooring posts down both long sides and a pair at the far end.
     for (const s of [.08, .92]) for (const t of [.38, .7, .96]) bollard(k, s, t, z, t > .9);
@@ -167,7 +250,8 @@ export function makeHarbourSurface(building, frozen, lod = 0, seed = 0) {
   const paint = PAINT[building.type];
   const surface = structureSurface(buildingBounds(building), c => {
     const k = {c, point: L.point, quad: L.quad, turn: L.turn, frozen, lod, seed,
-      depth: building.waterDepth, wet: building.wet ?? true, joins: building.joins ?? 0};
+      depth: building.waterDepth, wet: building.wet ?? true, joins: building.joins ?? 0,
+      cell: building.cell ?? [0, 0]};
     paint?.(k, building.stage ?? 0);
   }, [4, 2, 1][lod] ?? 1);
   return {...surface, effects: {}};
