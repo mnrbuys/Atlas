@@ -58,7 +58,7 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
   const detail = world.addChild(new pixi.Container());
   const chunks = new ChunkManager(pixi, detail, terrain, shoreline, roads, fieldManager, buildingManager, roadManager, waterways);
   // Harbour works need to know where the water is navigable and how deep.
-  buildingManager.setWaterProbe(makeWaterProbe(terrain, shoreline, waterways));
+  buildingManager.setWaterProbe(makeWaterProbe(terrain, waterways));
   // The building renderer's container is the last thing ChunkManager adds.
   const structureLayer = detail.children.at(-1);
 

@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { makeWaterways } from "../src/render/waterways.js";
 import { makePlacementObstacles } from "../src/render/cropland.js";
 import { collectWaterMotion, drawWaterMotion, waterPhase } from "../src/render/water-motion.js";
+import { BuildingManager } from "../src/systems/BuildingManager.js";
+import { DEPTH } from "../src/systems/harbour.js";
+import { makeWaterProbe } from "../src/world/navigable-water.js";
 import { makeFootpaths } from "../src/systems/Footpaths.js";
 import { makeRoadPainter } from "../src/render/roads.js";
 import { Road } from "../src/world/roads.js";
@@ -144,4 +147,31 @@ test("zooming out thins the ripple grid without moving the remaining crests", ()
   for (const point of shared) {
     assert.deepEqual(close.find(({x, y}) => x === point.x && y === point.y), point);
   }
+});
+
+test("a harbour survey follows the visible shoreline within a coarse ocean tile", () => {
+  const terrain = {index: () => 0, land: [0], channel: [0], estuary: [0]};
+  const coast = x => -x;
+  const probe = makeWaterProbe(terrain, water({coast}));
+  assert.equal(probe(...unproject(-2, 0)), DEPTH.LAND);
+  assert.equal(probe(...unproject(2, 0)), DEPTH.SHALLOW);
+  assert.equal(probe(...unproject(30, 0)), DEPTH.MEDIUM);
+  assert.equal(probe(...unproject(80, 0)), DEPTH.DEEP);
+  const tidal = makeWaterProbe(terrain, water({coast, tide: .9}));
+  assert.equal(tidal(...unproject(80, 0)), DEPTH.MEDIUM);
+  const lake = makeWaterProbe(terrain, water({lake: coast}));
+  assert.equal(lake(...unproject(80, 0)), DEPTH.SHALLOW);
+});
+
+test("waterfront previews allow wet cells while still blocking roads on the water", () => {
+  const terrain = {index: () => 0, land: [0], channel: [0], estuary: [0]};
+  const manager = new BuildingManager(terrain, {fields: []});
+  manager.setWaterProbe((u, v) => v < 10 ? DEPTH.LAND : DEPTH.SHALLOW);
+  manager.setObstacles(() => "That area reaches coastal water.");
+  assert.equal(manager.cellReason("timber-wharf", 5, 10), "");
+  assert.match(manager.cellReason("hovel-2x2", 5, 10), /dry land/);
+  assert.equal(manager.validate("timber-wharf", 5, 9.875).reason, "");
+  manager.setObstacles((u, v) => v >= 10 ? "Leave roads and tracks clear." : "");
+  assert.match(manager.cellReason("timber-wharf", 5, 10), /roads/);
+  assert.match(manager.validate("timber-wharf", 5, 9.875).reason, /roads/);
 });

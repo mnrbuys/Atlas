@@ -3,7 +3,7 @@ import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE } from "../world/grid.js"
 import { hovelAppearance } from "../render/hovel-art.js";
 import { STALL_CANOPIES, randomStallAppearance } from "../world/market-stall.js";
 import { fieldCells, fieldContains, fieldOverlapsRect, fieldsOverlap } from "./field-shape.js";
-import { DEPTH, assessWaterfront, footprintsTouch, isHarbourStructure } from "./harbour.js";
+import { assessWaterfront, footprintsTouch, isHarbourStructure } from "./harbour.js";
 
 export const BUILD_CATEGORIES = Object.freeze([
   {id:"housing",name:"Housing",icon:"\uD83C\uDFE0"},
@@ -264,6 +264,7 @@ export class BuildingManager extends EventTarget {
   #terrainReason(type,index,x,y){
     const {terrain}=this;
     if(index<0)return "Build inside the map bounds.";
+    if(isHarbourStructure(type))return "";
     if(!terrain.land[index]||terrain.estuary[index]||terrain.lake?.[index]||(!this.#occupiedCell&&terrain.channel[index]))return "The footprint must be on dry land.";
     if(BUILDINGS[type].constraint==="rock"&&!ROCK.has(terrain.biomeAt(x,y)))return placementHint(type);
     return "";
@@ -272,9 +273,11 @@ export class BuildingManager extends EventTarget {
   // Only mark obstacles that rule out this individual cell.
   cellReason(type,u,v){
     const x=Math.floor(u),y=Math.floor(v),index=this.terrain.index(x,y);
-    return this.#terrainReason(type,index,x,y)
-      || this.#overlapReason({u0:u,v0:v,u1:u+PLACEMENT_CELL_SIZE,v1:v+PLACEMENT_CELL_SIZE})
-      || this.#occupiedCell?.(u,v,index,PLACEMENT_CELL_SIZE) || "";
+    const blocked=this.#terrainReason(type,index,x,y)
+      || this.#overlapReason({u0:u,v0:v,u1:u+PLACEMENT_CELL_SIZE,v1:v+PLACEMENT_CELL_SIZE});
+    if(blocked)return blocked;
+    const reason=this.#occupiedCell?.(u,v,index,PLACEMENT_CELL_SIZE) || "";
+    return isHarbourStructure(type)&&WATER_REASON.test(reason)?"":reason;
   }
   validate(type,u,v,rotation=0,diagonal=false){
     if(!Object.hasOwn(BUILDINGS,type)||!Number.isInteger(rotation)||rotation<0||rotation>3)return {reason:"Choose a building and orientation."};
@@ -344,8 +347,6 @@ export class BuildingManager extends EventTarget {
     const result=assessWaterfront(type,rect,cells,probe,adjoins);
     if(result.reason)return blocked(result.reason);
     if(this.#occupiedCell)for(const [x,y] of cells){
-      const h=PLACEMENT_CELL_SIZE/2;
-      if(probe(x+h,y+h)!==DEPTH.LAND)continue;
       const index=this.terrain.index(Math.floor(x),Math.floor(y));
       const reason=this.#occupiedCell(x,y,index,PLACEMENT_CELL_SIZE);
       if(reason&&!WATER_REASON.test(reason))return blocked(reason);
