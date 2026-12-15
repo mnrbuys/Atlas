@@ -3,7 +3,7 @@ import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE } from "../world/grid.js"
 import { hovelAppearance } from "../render/hovel-art.js";
 import { STALL_CANOPIES, randomStallAppearance } from "../world/market-stall.js";
 import { fieldCells, fieldContains, fieldOverlapsRect, fieldsOverlap } from "./field-shape.js";
-import { QUAY, assessJetty, assessQuay, harbourLayout, isHarbourStructure } from "./harbour.js";
+import { DEPTH, QUAY, assessJetty, assessQuay, harbourLayout, isHarbourStructure } from "./harbour.js";
 
 export const BUILD_CATEGORIES = Object.freeze([
   {id:"housing",name:"Housing",icon:"\uD83C\uDFE0"},
@@ -269,7 +269,9 @@ export class BuildingManager extends EventTarget {
   #terrainReason(type,index,x,y){
     const {terrain}=this;
     if(index<0)return "Build inside the map bounds.";
-    if(isHarbourStructure(type))return "";
+    // Waterfront works, and the fishery once the waterline survey exists,
+    // judge wet ground cell by cell with the survey instead.
+    if(isHarbourStructure(type)||(type==="fishery"&&this.#waterProbe))return "";
     if(!terrain.land[index]||terrain.estuary[index]||terrain.lake?.[index]||(!this.#occupiedCell&&terrain.channel[index]))return "The footprint must be on dry land.";
     if(BUILDINGS[type].constraint==="rock"&&!ROCK.has(terrain.biomeAt(x,y)))return placementHint(type);
     return "";
@@ -282,7 +284,8 @@ export class BuildingManager extends EventTarget {
       || this.#overlapReason({u0:u,v0:v,u1:u+PLACEMENT_CELL_SIZE,v1:v+PLACEMENT_CELL_SIZE});
     if(blocked)return blocked;
     const reason=this.#occupiedCell?.(u,v,index,PLACEMENT_CELL_SIZE) || "";
-    return isHarbourStructure(type)&&WATER_REASON.test(reason)?"":reason;
+    const wetOk=isHarbourStructure(type)||(type==="fishery"&&this.#waterProbe);
+    return wetOk&&WATER_REASON.test(reason)?"":reason;
   }
   validate(type,u,v,rotation=0,diagonal=false){
     if(!Object.hasOwn(BUILDINGS,type)||!Number.isInteger(rotation)||rotation<0||rotation>3)return {reason:"Choose a building and orientation."};
@@ -295,6 +298,7 @@ export class BuildingManager extends EventTarget {
     const overlap=this.#overlapReason(rect);
     if(overlap)return blocked(overlap);
     if(constraint==="waterfront")return this.#validateWaterfront(type,rect,blocked);
+    if(type==="fishery"&&this.#waterProbe)return this.#validateFishery(type,rect,blocked);
     const cells=buildingCells(rect);
     // Map tiles under the footprint; a diagonal site only claims the tiles its cells touch.
     const tileKey=(x,y)=>x+","+y,tiles=new Map();
@@ -358,6 +362,44 @@ export class BuildingManager extends EventTarget {
     }
     const {status,waterEdge,landEdge,waterDepth,wet,joins,berths}=result;
     return {reason:"",rect,status,waterEdge,landEdge,waterDepth,wet,joins,berths};
+  }
+  // The fishery's jetty row may stand out in the water. Using the cell-level
+  // waterline survey, the row of cells along the jetty side may be wet;
+  // every other cell must be dry ground. Roads, plots and other works
+  // still block every cell.
+  #validateFishery(type,rect,blocked){
+    const probe=this.#waterProbe,cells=buildingCells(rect),h=PLACEMENT_CELL_SIZE/2;
+    const corners=rect.poly??[[rect.u0,rect.v0],[rect.u1,rect.v0],[rect.u1,rect.v1],[rect.u0,rect.v1]];
+    const cu=corners.reduce((n,p)=>n+p[0],0)/4,cv=corners.reduce((n,p)=>n+p[1],0)/4;
+    // Distance of a point inside the footprint from each edge, and a few
+    // points just outside each edge.
+    const inset=(edge,u,v)=>{
+      const [a,b]=[corners[edge],corners[(edge+1)&3]],dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy)||1;
+      return Math.abs((u-a[0])*dy-(v-a[1])*dx)/len;
+    };
+    const outside=edge=>{
+      const [a,b]=[corners[edge],corners[(edge+1)&3]],mid=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+      let nx=mid[0]-cu,ny=mid[1]-cv;const n=Math.hypot(nx,ny)||1;nx/=n;ny/=n;
+      return [.15,.38,.62,.85].map(t=>[a[0]+(b[0]-a[0])*t+nx*h,a[1]+(b[1]-a[1])*t+ny*h]);
+    };
+    const wet=d=>d>=DEPTH.SHALLOW;
+    const centres=cells.map(([u,v])=>[u+h,v+h]);
+    const strip=edge=>centres.filter(([u,v])=>inset(edge,u,v)<PLACEMENT_CELL_SIZE);
+    const score=edge=>outside(edge).filter(p=>wet(probe(...p))).length+strip(edge).filter(p=>wet(probe(...p))).length;
+    const edge=[0,1,2,3].reduce((best,e)=>score(e)>score(best)?e:best,0);
+    if(!outside(edge).some(p=>wet(probe(...p)))&&!strip(edge).some(p=>wet(probe(...p))))return blocked(placementHint(type));
+    for(const [u,v] of centres){
+      const depth=probe(u,v);
+      if(depth===DEPTH.UNUSABLE)return blocked("Marsh or broken ground — choose firmer bank.");
+      if(depth!==DEPTH.LAND&&inset(edge,u,v)>=PLACEMENT_CELL_SIZE)return blocked("Only the jetty row can stand in the water — move the fishery back onto the bank.");
+    }
+    if(this.#occupiedCell)for(const [x,y] of cells){
+      const index=this.terrain.index(Math.floor(x),Math.floor(y));
+      const reason=this.#occupiedCell(x,y,index,PLACEMENT_CELL_SIZE);
+      if(reason&&!WATER_REASON.test(reason))return blocked(reason);
+    }
+    const kind=this.#waterAccess?.(rect)?.kind;
+    return {reason:"",rect,status:"Adjacent to "+(kind??"water")+" · Fishing access · Jetty row may stand in the water",waterEdge:edge};
   }
   // Decks join and berths form across neighbouring harbour works, so every
   // change to one of them updates the others.

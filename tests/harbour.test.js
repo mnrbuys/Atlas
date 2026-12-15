@@ -103,3 +103,21 @@ test("BuildingManager places quays, forms berths and updates them on demolition"
   manager.setObstacles(() => "Leave roads and tracks clear.");
   assert.match(manager.validate(QUAY, 20 * C, (J - 1) * C).reason, /roads/);
 });
+
+test("a fishery's jetty row may stand in the water, but the rest must be on the bank", () => {
+  const terrain = {index: () => 0, land: [1], estuary: [0], channel: [0], biomeAt: () => 0};
+  const manager = new BuildingManager(terrain, {fields: []});
+  manager.buildings = [];
+  manager.setWaterProbe(shore);
+  manager.setObstacles((u, v) => v >= 10 - C / 2 ? "That area reaches coastal water." : "");
+  // 4 x 5 cells, last row (v = 10 .. 10 + C) out over the water.
+  const placed = manager.validate("fishery", 5, 10 + C - 5 * C);
+  assert.equal(placed.reason, "");
+  assert.equal(placed.waterEdge, 2);
+  // Two rows in the water is too far.
+  assert.match(manager.validate("fishery", 5, 10 + 2 * C - 5 * C).reason, /Only the jetty row/);
+  // Wet cells show as allowed in the placement grid; roads do not.
+  assert.equal(manager.cellReason("fishery", 5, 10), "");
+  manager.setObstacles(() => "Leave roads and tracks clear.");
+  assert.match(manager.validate("fishery", 5, 10 + C - 5 * C).reason, /roads/);
+});

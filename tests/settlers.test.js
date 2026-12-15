@@ -1,26 +1,38 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Villagers, SETTLER_GRACE_DAYS } from "../src/systems/Villagers.js";
+import { Villagers, SETTLER_PROVISION_DAYS } from "../src/systems/Villagers.js";
+import { BuildingManager } from "../src/systems/BuildingManager.js";
 import { DAYS_PER_MONTH } from "../src/systems/Calendar.js";
 
-const manager = () => Object.assign(new EventTarget(), {buildings: [], projects: new Set(), tick: 0, fieldManager: {}, advance() {}});
+const square = {u0: 10, v0: 10, u1: 10.5, v1: 10.5};
+const terrain = {index: () => 0, land: [1], estuary: [0], channel: [0], lake: [0], biomeAt: () => 0};
+function world() {
+  const manager = new BuildingManager(terrain, {fields: []});
+  manager.buildings = [];
+  return {manager, population: new Villagers(manager, [])};
+}
 
-test("founding settlers have a year's food and nobody starves in the first year", () => {
-  const village = new Villagers(manager(), []).found("Test", {u0: 10, v0: 10, u1: 10.5, v1: 10.5});
-  assert.equal(village.food, 8 * SETTLER_GRACE_DAYS);
-  // Through the last day of the year (homeless settlers may leave once it ends).
-  for (let d = 0; d < SETTLER_GRACE_DAYS - 1; d++) village.nextDay();
+test("founding settlers bring three months of food and can starve without hunting or fishing", () => {
+  const {population} = world();
+  const village = population.found("Test", square);
+  assert.equal(village.food, 8 * SETTLER_PROVISION_DAYS);
+  for (let d = 0; d < SETTLER_PROVISION_DAYS - 1; d++) village.nextDay();
   assert.equal(village.residents.length, 8);
-  assert.ok(village.residents.every(p => p.hunger === 0), "provisions last the whole first year");
+  for (let d = 0; d < DAYS_PER_MONTH; d++) village.nextDay();
+  assert.ok(village.records.some(p => p.status === "Died of starvation"));
 });
 
-test("if provisions run out early, foraging keeps settlers alive until the year ends", () => {
-  const village = new Villagers(manager(), []).found("Lean", {u0: 10, v0: 10, u1: 10.5, v1: 10.5});
-  village.portions = 8 * DAYS_PER_MONTH;
-  for (let d = 0; d < SETTLER_GRACE_DAYS - 1; d++) village.nextDay();
-  assert.equal(village.records.filter(p => p.status === "Died of starvation").length, 0);
-  assert.ok(village.residents.every(p => p.hunger > 0 && p.hunger < 21));
-  // With the year over and no food at all, hunger becomes deadly again.
-  for (let d = 0; d < 30; d++) village.nextDay();
-  assert.ok(village.records.some(p => p.status === "Died of starvation" || p.status === "Moved away"));
-});
+for (const [type, food] of [["hunters-lodge", "Game"], ["fishery", "Fish"]]) {
+  test(`a staffed ${type} keeps the settlers fed once provisions run out`, () => {
+    const {manager, population} = world();
+    const village = population.found("Fed", square);
+    if (type === "fishery") manager.setObstacles(() => "", () => ({kind: "river", distance: 0, edge: 2}));
+    const site = manager.create(type, 11, 10);
+    assert.ok(site, "site placed");
+    assert.ok(village.sites.includes(site));
+    assert.equal(village.workers(site).length, 2);
+    population.advance(SETTLER_PROVISION_DAYS + 3 * DAYS_PER_MONTH);
+    assert.equal(village.records.filter(p => p.status === "Died of starvation").length, 0);
+    assert.ok(site.activeDays > 0, food + " produced");
+  });
+}
