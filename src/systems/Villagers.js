@@ -16,7 +16,8 @@ export const LOW_MORALE = 75;
 // starve if nothing is found.
 export const SETTLER_PROVISION_DAYS = 3 * DAYS_PER_MONTH;
 export const SETTLER_GRACE_DAYS = YEAR;
-const FOOD = ["Bread", "Fish", "Smoked Fish", "Game", "Cheese", "Meat", "Raw Milk"];
+// Vegetables come from house gardens and are kept in the house itself.
+const FOOD = ["Bread", "Fish", "Smoked Fish", "Game", "Cheese", "Meat", "Raw Milk", "Vegetables"];
 const SKILLS = ["Unskilled", "Skilled", "Highly skilled"];
 const TRADES = {
   "builders-workshop":"Builder",
