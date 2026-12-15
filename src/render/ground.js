@@ -2,6 +2,7 @@ import { paintWaterDetail } from "./water-detail.js";
 import { BIOME_PALETTES, Biome, TERRAIN_HEIGHT, TERRAIN_SCALE, TERRAIN_WIDTH, TERRAIN_TILE_HEIGHT, TERRAIN_TILE_WIDTH, TILE_HEIGHT, TILE_WIDTH } from "../config.js";
 import { clamp, fade, hash, mix, perlin } from "../math.js";
 import { tintSeasonalLand } from "./seasonal.js";
+import { groundKind, varyGround, wearAt } from "./ground-variation.js";
 import { lakeDepth, OPEN_WATER, paintWater, seaDepth, WATER_SURFACE } from "../world/water-material.js";
 
 // The overview keeps the cartographic swatches. The close view uses these
@@ -172,7 +173,9 @@ export function makeGroundPainter(terrain, shoreline, waterways) {
   const texture = document.createElement("canvas");
   const texels = texture.getContext("2d");
   let waterGrid;
-  return (context, [left, top, right, bottom], step, season, close) => {
+  // `worn` lists building footprints ({u0, v0, u1, v1} in map tiles) near the
+  // chunk; the ground around them is trampled to bare earth.
+  return (context, [left, top, right, bottom], step, season, close, worn = []) => {
     // Shared world-space texel origins keep noise and blending identical across chunk edges.
     const startX = Math.floor(left / step) * step;
     const startY = Math.floor(top / step) * step;
@@ -188,6 +191,7 @@ export function makeGroundPainter(terrain, shoreline, waterways) {
       }
       waterGrid.edges.fill(Infinity, 0, count);
     }
+    const winter = season === "winter";
     const channels = waterways.rasterChannels(startX, startY, texture.width, texture.height, step);
     for (let y = 0; y < texture.height; y++) {
       for (let x = 0; x < texture.width; x++) {
@@ -204,10 +208,18 @@ export function makeGroundPainter(terrain, shoreline, waterways) {
         const nearest = terrain.sampleIndex(Math.round(coastU), Math.round(coastV));
         // Let the original coastal and river materials show through under flowing water.
         const liquid = !terrain.land[nearest] || terrain.estuary[nearest] || terrain.lake[nearest]
-          || (season === "winter" && (channels?.edge[pixel] < .3 || shoreline.freshwaterWorld(px, py) < 0));
+          || (winter && (channels?.edge[pixel] < .3 || shoreline.freshwaterWorld(px, py) < 0));
         const grain = hash(Math.floor(px / step), Math.floor(py / step), 52) - .5;
         const brightness = sampleMaterial(liquid ? base : tinted, pigments, width, u + mottle * .45, v + warp * .48,
           mottle, warp, grain, image.data, index);
+        // River channels and their banks are left to the shoreline painter.
+        const inChannel = channels ? channels.edge[pixel] < .5 : false;
+        if (!liquid && !inChannel) {
+          const tu = u + leftTile + .5, tv = v + topTile + .5;
+          const kind = groundKind(terrain.biomeAt(Math.floor(tu), Math.floor(tv)));
+          const wear = worn.length ? wearAt(tu, tv, worn, px, py, close) : 0;
+          varyGround(image.data, index, px, py, kind, close, wear, winter);
+        }
         if (coastU >= 0 && coastV >= 0 && coastU < TERRAIN_WIDTH - 1 && coastV < TERRAIN_HEIGHT - 1) {
           shoreline.paint(coastU, coastV, image.data, index, step, channels, pixel, brightness, close ? waterGrid : null);
         }
