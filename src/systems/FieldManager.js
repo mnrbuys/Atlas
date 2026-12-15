@@ -4,7 +4,7 @@ import { clamp } from "../math.js";
 import { WOODLAND_BIOMES, MAP_HEIGHT, MAP_WIDTH } from "../config.js";
 import { initFarm, resetRows, isResting, RECOVERY_TARGET, prepareField, workFields, cancelFieldWork } from "./FarmWork.js";
 import { buildings, nearestFarmhouse } from "./BuildingManager.js";
-import { GARDEN, gardenReason, tendGarden } from "./Gardens.js";
+import { GARDEN, GARDEN_MAX_CELLS, gardenReason, tendGarden } from "./Gardens.js";
 import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE, project, unproject } from "../world/grid.js";
 import { coversField, fieldPoly, constrain, fieldArea, fieldCells, fieldContains, fieldOverlapsRect, fieldHasCell,
   isSimple, joinPath, projectedPoly, shapeFromPoly, sideAllowed } from "./field-shape.js";
@@ -359,7 +359,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
   window.addEventListener("atlas:plant-garden", ({detail}) => tool.garden(detail));
 
   const IDLE = `Drag for a rectangle, or click corners for any shape. Sides run straight or at 45°.`;
-  const GARDEN_IDLE = "Lay out the garden against the house: drag a rectangle or click corners. Up to 8 × 8 cells.";
+  const GARDEN_IDLE = `Draw the plot against the house: drag a rectangle or click corners. Up to ${GARDEN_MAX_CELLS} cells.`;
   const DRAWING = "Click the next corner. Double-click, click the first corner or press Enter to finish; right-click or Backspace removes the last corner.";
 
   // Nearest grid intersection: corners sit between cells.
@@ -420,7 +420,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
     previewKey = key;
     preview = shape;
     invalid = shape ? manager.validate(shape,pastureType,editing,undefined,house) : "";
-    if (house && shape && !draft) status.textContent = invalid || GARDEN_IDLE;
+    if (house && shape && !draft) status.textContent = invalid || (fieldCells(shape).length + " of " + GARDEN_MAX_CELLS + " cells · " + GARDEN_IDLE);
     if (editing) {
       save.disabled = !draft || !!invalid || sameLayout(editing,shape);
       if (draft) {
@@ -470,7 +470,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
       return;
     }
     const field = manager.create(shape,pastureType,undefined,house);
-    if (field) setMode(false, field.name + (field.pastureType === GARDEN ? " planted." : " designated."));
+    if (field) setMode(false, field.name + (field.pastureType === GARDEN ? " laid out." : " designated."));
     else fail(manager.validate(shape,pastureType,null,undefined,house));
   }
   function closePlot() {

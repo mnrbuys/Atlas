@@ -39,7 +39,7 @@ export function createBuildingInspector(panel, manager, options = {}) {
     if (manager.setStallCanopy(selected, canopySelect.value)) update();
   });
   const population = manager.fieldManager.population;
-  // Houses: plant a garden, or jump to the one they already have.
+  // Houses: draw a garden plot, or jump to the one they already have.
   const gardenButton = document.createElement("button");
   gardenButton.type = "button";
   gardenButton.id = "building-garden";
@@ -58,7 +58,7 @@ export function createBuildingInspector(panel, manager, options = {}) {
   function syncGardenButton() {
     const home = isHouse(selected);
     gardenButton.hidden = !home;
-    if (home) gardenButton.textContent = selected.garden ? "Show garden" : "Plant garden";
+    if (home) gardenButton.textContent = selected.garden ? "Show garden" : "Draw plot";
   }
 
   function updateConstruction() {
@@ -108,7 +108,7 @@ export function createBuildingInspector(panel, manager, options = {}) {
     const garden = home && selected.garden ? "Garden · " + gardenStatus(selected.garden, manager.fieldManager.tick, population).text : "";
     const state = farm ? [plots.map(f=>f.name+" · "+(isResting(f) ? "Fallow" : f.stage)).join(" / ") || "Designate a nearby field to start farming.", garden].filter(Boolean).join(" · ")
       : grain ? "Farmers deliver harvested crops here."
-      : home ? garden || "No garden yet. Plant one beside the house to grow Vegetables." : productionStatus(selected);
+      : home ? garden || "No garden yet. Use Draw plot to lay one out beside the house and grow Vegetables." : productionStatus(selected);
     const {input, output} = selected.inventory;
     const key = JSON.stringify([selected.id, input, output, state, selected.workRate, !!selected.garden]);
     if (previous === key) return;
