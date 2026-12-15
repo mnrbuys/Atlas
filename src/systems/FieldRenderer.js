@@ -1,6 +1,8 @@
 import { fieldCorners, fieldGrowthPercent } from "./FieldManager.js";
 import { buildings } from "./BuildingManager.js";
+import { GARDEN, gardenPhase } from "./Gardens.js";
 import { makeFieldSurface, paintWork } from "../render/field-detail.js";
+import { makeGardenArt } from "../render/garden-art.js";
 import { harvestCount, harvestSurface } from "../render/harvest-art.js";
 import { makeHedgePieces, pastureGates, pastureRoadRevision, isPasture } from "../render/pasture-art.js";
 import { hedgeDepth } from "./hedge-depth.js";
@@ -25,6 +27,12 @@ function spriteOf(pixi, surface, x=0, y=0) {
   return sprite;
 }
 
+// Map a plot (and anything else) into its own bounding-box coordinates.
+function localise(shape, u0, v0) {
+  return {...shape, u0:shape.u0-u0, v0:shape.v0-v0, u1:shape.u1-u0, v1:shape.v1-v0,
+    ...(shape.poly ? {poly:shape.poly.map(([u,v])=>[u-u0,v-v0])} : {})};
+}
+
 // The hedge and gates around a field or pasture, as short pieces in map
 // coordinates. Each piece is its own sprite so it can be depth-sorted with
 // the buildings: a single ring sprite in the field layer was always drawn
@@ -37,6 +45,22 @@ function hedgePieces(pixi, field, frost, lod, gates) {
     sprite:spriteOf(pixi,surface,x,y),
     a:[a[0]+u0,a[1]+v0], b:[b[0]+u0,b[1]+v0],
   }));
+}
+
+// A house garden: flat beds in the field layer, with the wooden fence and
+// the taller features (fruit tree, skeps, coop, sty…) as depth-sorted pieces.
+function gardenView(pixi, field, lod, frost, phase, gates) {
+  const {u0,v0} = field;
+  const [x,y] = project(u0,v0);
+  const art = makeGardenArt(localise(field,u0,v0), localise(field.house,u0,v0),
+    {frozen:frost, lod, phase, gates, seed:field.id*7919+(field.house?.id ?? 0)});
+  const view = spriteOf(pixi,art.ground,x,y);
+  view.pieces = art.pieces.map(({surface,a,b}) => ({
+    sprite:spriteOf(pixi,surface,x,y),
+    a:[a[0]+u0,a[1]+v0], b:[b[0]+u0,b[1]+v0],
+  }));
+  view.cropBounds = fieldCorners(field);
+  return view;
 }
 
 function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, growth, wind, gates, pasture) {
@@ -143,10 +167,13 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
         const [,south] = project(field.u1,field.v1);
         if (east+19<left || west-14>right || south+7<top || north-25>bottom) continue;
         wanted.add(field.id);
+        const garden = field.pastureType === GARDEN;
         const pasture=isPasture(field.pastureType), plan=gatePlan(field);
-        const growth = !pasture && !field.pass && lod === 0 ? Math.floor(fieldGrowthPercent(field,manager.tick)/10)/10 : 0;
-        const wind = !pasture && lod === 0 && camera.zoom >= 3 && !camera.reducedMotion;
-        const key = (pasture ? [field.pastureType,frost,plan.key] : [field.crop,field.stage,frost,autumn,lod === 0 ? season : null,growth,wind,plan.key]).join("/");
+        const phase = garden ? gardenPhase(manager.tick) : null;
+        const growth = !pasture && !garden && !field.pass && lod === 0 ? Math.floor(fieldGrowthPercent(field,manager.tick)/10)/10 : 0;
+        const wind = !pasture && !garden && lod === 0 && camera.zoom >= 3 && !camera.reducedMotion;
+        const key = (garden ? [GARDEN,phase,frost,plan.key]
+          : pasture ? [field.pastureType,frost,plan.key] : [field.crop,field.stage,frost,autumn,lod === 0 ? season : null,growth,wind,plan.key]).join("/");
         const entry = plots.get(field.id) ?? {views:new Map(), shown:null};
         plots.delete(field.id);
         plots.set(field.id,entry);
@@ -156,10 +183,12 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
             if (entry.shown === cached.view) entry.shown = null;
             release(cached.view);
           }
-          cached = {key,pass:field.pass,view:buildView(pixi,field,lod,frost,autumn,season,terrain,waterways,growth,wind,plan.gates,pasture)};
+          const view = garden ? gardenView(pixi,field,lod,frost,phase,plan.gates)
+            : buildView(pixi,field,lod,frost,autumn,season,terrain,waterways,growth,wind,plan.gates,pasture);
+          cached = {key,pass:field.pass,view};
           entry.views.set(lod,cached);
         }
-        if (!pasture && updateHarvest(pixi,cached.view,field,lod)) changed = true;
+        if (!pasture && !garden && updateHarvest(pixi,cached.view,field,lod)) changed = true;
         if (cached.view.paintWork?.()) {
           cached.view.texture.source.update();
           changed = true;

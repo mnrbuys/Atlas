@@ -1,9 +1,12 @@
 import { CROPS, PASTURE_TYPES, fieldGrowthPercent, pastureCapacity } from "../systems/FieldManager.js";
 import { isResting, RECOVERY_TARGET } from "../systems/FarmWork.js";
+import { GARDEN, gardenStatus } from "../systems/Gardens.js";
 import { fieldArea, fieldCells } from "../systems/field-shape.js";
 import { project, unproject } from "../world/grid.js";
 
 const pastureName = field => field.pastureType === "pasture" ? "Pasture" : PASTURE_TYPES[field.pastureType] ? PASTURE_TYPES[field.pastureType] + " pasture" : null;
+const isGarden = field => field?.pastureType === GARDEN;
+const GARDEN_SEASON = "Vegetables · Plant Mar–Apr · Harvest Jul–Oct";
 
 // Label position: the covered cell nearest the plot's centroid, so signs on
 // L-shaped or triangular plots never float over open ground.
@@ -72,7 +75,9 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
     messages.textContent = "";
     previous = "";
     if (!current) return;
-    const pasture = Boolean(current.pastureType), kind = pasture ? "Pasture" : "Field";
+    const garden = isGarden(current);
+    const pasture = Boolean(current.pastureType) && !garden;
+    const kind = garden ? "Garden" : pasture ? "Pasture" : "Field";
     const npc = Boolean(current.npcTown);
     heading.textContent = npc ? kind+" · "+current.npcTown : kind + " Inspector";
     panel.setAttribute("aria-label",heading.textContent);
@@ -84,13 +89,15 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
     name.readOnly = npc;
     name.value = current.name;
     crop.value = current.pastureType ?? current.crop;
-    autoFallow.parentElement.hidden = edit.hidden = pasture || npc;
+    // Gardens grow a mix of vegetables chosen by the household.
+    crop.hidden = cropLabel.hidden = garden;
+    autoFallow.parentElement.hidden = edit.hidden = pasture || garden || npc;
     autoFallow.checked = !!current.autoFallow;
-    replow.hidden = pasture || npc;
-    bar.hidden = pasture || npc;
-    fertility.parentElement.hidden = pasture || npc;
+    replow.hidden = pasture || garden || npc;
+    bar.hidden = pasture || garden || npc;
+    fertility.parentElement.hidden = pasture || garden || npc;
     stage.parentElement.hidden = pasture;
-    farm.parentElement.hidden = pasture || npc;
+    farm.parentElement.hidden = pasture || garden || npc;
     work.hidden = pasture || npc;
     crop.disabled = npc;
     demolition.textContent = "Demolish " + kind;
@@ -102,6 +109,7 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
     size.title = area + (area === 1 ? " map tile" : " map tiles");
     size.setAttribute("aria-label", size.textContent + ", " + size.title);
     if (pasture) showCapacity(current);
+    if (garden) season.textContent = GARDEN_SEASON;
   }
   function showCapacity(field) {
     const max = pastureCapacity(field);
@@ -119,7 +127,7 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
     if(event.key==="Enter") { event.preventDefault(); name.blur(); }
   });
   crop.addEventListener("change", () => {
-    if (!current) return;
+    if (!current || isGarden(current)) return;
     if (current.pastureType) {
       if (manager.assignPasture(current,crop.value)) messages.textContent = crop.value === "pasture" ? "Pasture unassigned." : PASTURE_TYPES[crop.value] + " designated.";
       showCapacity(current);
@@ -145,7 +153,16 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
 
   return {
     update(camera, lod) {
-      if (current?.npcTown && !current.pastureType) {
+      if (isGarden(current)) {
+        const status = gardenStatus(current,manager.tick,manager.population);
+        const snapshot = [status.phase,status.text,current.harvested ?? 0].join("/");
+        if (snapshot !== previous) {
+          stage.textContent = status.phase;
+          work.textContent = status.text + (current.harvested ? ` · ${current.harvested} gathered so far.` : ".");
+          season.textContent = GARDEN_SEASON;
+          previous = snapshot;
+        }
+      } else if (current?.npcTown && !current.pastureType) {
         stage.textContent = current.stage;
         season.textContent = CROPS[current.crop].label;
       } else if (current && !current.pastureType) {
@@ -210,11 +227,17 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
           markers.set(field,marker);
         }
         marker.hidden=false;
-        const pasture = pastureName(field);
-        const growth = pasture ? "" : isResting(field) ? "Fallow" : field.stage + (field.pass || field.stage==="Growing"
-          ? " "+fieldGrowthPercent(field,manager.tick)+"%" : "");
-        const text = pasture ? (lod===0 && field.name !== pasture ? field.name + " · " + pasture : pasture)
-          : lod === 0 ? field.name + " · " + growth : "\uD83C\uDF3E " + CROPS[field.crop].name + " · " + growth;
+        let text;
+        if (isGarden(field)) {
+          const {phase} = gardenStatus(field,manager.tick,manager.population);
+          text = lod === 0 ? field.name + " · " + phase : "\uD83E\uDD6C Garden · " + phase;
+        } else {
+          const pasture = pastureName(field);
+          const growth = pasture ? "" : isResting(field) ? "Fallow" : field.stage + (field.pass || field.stage==="Growing"
+            ? " "+fieldGrowthPercent(field,manager.tick)+"%" : "");
+          text = pasture ? (lod===0 && field.name !== pasture ? field.name + " · " + pasture : pasture)
+            : lod === 0 ? field.name + " · " + growth : "\uD83C\uDF3E " + CROPS[field.crop].name + " · " + growth;
+        }
         if (marker.textContent !== text) marker.textContent = text;
         marker.classList.toggle("town-field-sign",lod === 1);
         marker.style.transform="translate("+x+"px,"+y+"px) translate(-50%,-155%)";

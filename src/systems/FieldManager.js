@@ -4,6 +4,7 @@ import { clamp } from "../math.js";
 import { WOODLAND_BIOMES, MAP_HEIGHT, MAP_WIDTH } from "../config.js";
 import { initFarm, resetRows, isResting, RECOVERY_TARGET, prepareField, workFields, cancelFieldWork } from "./FarmWork.js";
 import { buildings, nearestFarmhouse } from "./BuildingManager.js";
+import { GARDEN, gardenReason, tendGarden } from "./Gardens.js";
 import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE, project, unproject } from "../world/grid.js";
 import { coversField, fieldPoly, constrain, fieldArea, fieldCells, fieldContains, fieldOverlapsRect, fieldHasCell,
   isSimple, joinPath, projectedPoly, shapeFromPoly, sideAllowed } from "./field-shape.js";
@@ -28,6 +29,7 @@ export const CROPS = Object.freeze({
 });
 
 const hasBarn = town => buildings.some(b => b.npcTown === town && !b.construction && b.type === "barn");
+const plotName = type => type === GARDEN ? "Garden #" : type ? "Pasture #" : "Field #";
 
 // Ambient town plots follow the crop calendar without dispatching workers.
 function townCrop(field,tick) {
@@ -112,11 +114,15 @@ export class FieldManager extends EventTarget {
     return nearestFarmhouse(shape, this.population ? village?.sites ?? [] : buildings);
   }
 
-  validate(shape, pastureType = null, editing = null, town) {
+  // `house` is only used for gardens, which must be laid against it.
+  validate(shape, pastureType = null, editing = null, town, house = null) {
     const {u0, v0, u1, v1} = shape;
-    if (!pastureType && !town && !this.farmhouse(shape)) return FARMHOUSE_REQUIRED;
-    // Livestock need a barn for shelter and fodder before any pasture is laid out.
-    if (pastureType && !hasBarn(town)) return BARN_REQUIRED;
+    const garden = pastureType === GARDEN;
+    if (!garden) {
+      if (!pastureType && !town && !this.farmhouse(shape)) return FARMHOUSE_REQUIRED;
+      // Livestock need a barn for shelter and fodder before any pasture is laid out.
+      if (pastureType && !hasBarn(town)) return BARN_REQUIRED;
+    }
     if (u0 < 0 || v0 < 0 || u1 > MAP_WIDTH || v1 > MAP_HEIGHT) return "The plot must stay inside the map.";
     if (shape.poly) {
       const {poly} = shape;
@@ -128,6 +134,10 @@ export class FieldManager extends EventTarget {
     const cells = fieldCells(shape);
     if (cells.length < MIN_CELLS || u1-u0 < 2*PLACEMENT_CELL_SIZE || v1-v0 < 2*PLACEMENT_CELL_SIZE)
       return "Use at least 2 × 2 cells.";
+    if (garden) {
+      const reason = gardenReason(shape, cells, house, this.fields, editing);
+      if (reason) return reason;
+    }
     for (const [u,v] of cells) {
       const reason = this.cellReason(u,v,editing,Boolean(town));
       if (reason) return reason;
@@ -140,7 +150,7 @@ export class FieldManager extends EventTarget {
   cellReason(u,v,editing = null, cleared = false) {
     if (u < 0 || v < 0 || u >= MAP_WIDTH || v >= MAP_HEIGHT) return "The plot must stay inside the map.";
     if (this.fields.some(field => field !== editing && fieldHasCell(field,u,v)))
-      return "That area overlaps a designated field or pasture.";
+      return "That area overlaps a designated field, pasture or garden.";
     if (this.#buildingOverlap({u0:u, v0:v, u1:u+PLACEMENT_CELL_SIZE, v1:v+PLACEMENT_CELL_SIZE}))
       return "That area overlaps a building.";
     const x = Math.floor(u), y = Math.floor(v);
@@ -158,16 +168,22 @@ export class FieldManager extends EventTarget {
     return this.#staticReasons.get(key);
   }
 
-  create(shape, pastureType = null, townPlot) {
-    if (pastureType !== null && !Object.hasOwn(PASTURE_TYPES,pastureType)) return null;
-    if (this.validate(shape,pastureType,null,townPlot?.npcTown)) return null;
+  create(shape, pastureType = null, townPlot, house = null) {
+    if (pastureType !== null && pastureType !== GARDEN && !Object.hasOwn(PASTURE_TYPES,pastureType)) return null;
+    if (this.validate(shape,pastureType,null,townPlot?.npcTown,house)) return null;
     while (this.fields.some(field => field.id === this.#nextId)) this.#nextId++;
     const id = this.#nextId++;
     const field = {...geometry(shape), id,
-      name: townPlot?.name ?? (pastureType ? "Pasture #" : "Field #") + id,
+      name: townPlot?.name ?? plotName(pastureType) + id,
       crop: townPlot?.crop ?? "fallow", stage: "Unplowed", fertility: 100};
     if (pastureType) field.pastureType = pastureType;
-    if (townPlot) {
+    if (pastureType === GARDEN) {
+      field.house = house;
+      field.stock = 0;
+      field.care = 0;
+      field.harvested = 0;
+      house.garden = field;
+    } else if (townPlot) {
       field.npcTown = townPlot.npcTown;
       if (!pastureType) townCrop(field,this.tick);
     } else if (!pastureType) {
@@ -213,11 +229,12 @@ export class FieldManager extends EventTarget {
   rename(field, name) {
     if (field.npcTown) return;
     const trimmed = name.trim().slice(0,48);
-    field.name = trimmed || (field.pastureType ? "Pasture #" : "Field #") + field.id;
+    field.name = trimmed || plotName(field.pastureType) + field.id;
   }
 
   assignPasture(field, type) {
-    if (field.npcTown || !this.fields.includes(field) || !field.pastureType || !Object.hasOwn(PASTURE_TYPES,type)) return false;
+    if (field.npcTown || !this.fields.includes(field) || !field.pastureType || !Object.hasOwn(PASTURE_TYPES,field.pastureType)
+      || !Object.hasOwn(PASTURE_TYPES,type)) return false;
     field.pastureType = type;
     return true;
   }
@@ -241,6 +258,7 @@ export class FieldManager extends EventTarget {
     const index = this.fields.indexOf(field);
     if (index < 0) return;
     if (!field.pastureType && !field.npcTown) cancelFieldWork(field);
+    if (field.house?.garden === field) delete field.house.garden;
     this.fields.splice(index,1);
     this.dispatchEvent(new CustomEvent("footprintchange", {detail: field}));
     if (this.selected === field) this.select(null);
@@ -248,8 +266,15 @@ export class FieldManager extends EventTarget {
 
   advance(tick) {
     if (tick <= this.tick) return;
+    // A garden goes with its house.
+    for (const field of this.fields.filter(f => f.pastureType === GARDEN && !buildings.includes(f.house)))
+      this.demolish(field);
     const jobs = new Map();
     for (const field of this.fields) {
+      if (field.pastureType === GARDEN) {
+        tendGarden(field,tick-this.tick,this.tick,this.population);
+        continue;
+      }
       if (field.pastureType) continue;
       if (field.npcTown) {
         if (Math.floor(tick)!==Math.floor(this.tick)) townCrop(field,tick);
@@ -291,6 +316,8 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
   let vertices = [], dragStart = null, dragging = false;
   let flashUntil = 0, dirty = true, ratio = 1;
   let invalid = "", preview = null, previewKey = "", pastureType = null;
+  // The house a garden is being laid out for.
+  let house = null;
 
   button.setAttribute("aria-label","Pastures/Fields");
   button.title = "Pastures/Fields";
@@ -314,6 +341,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
     option.addEventListener("click", event => {
       chooser.close();
       pastureType = type;
+      house = null;
       manager.select(null);
       focus();
       setMode(true, "", event.detail ? [event.clientX,event.clientY] : null);
@@ -326,8 +354,12 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
   dismiss.addEventListener("click", () => chooser.close());
   choices.append(dismiss);
   document.body.append(chooser);
+  // The building inspector asks for a garden through this event, so the
+  // two tools stay independent of each other.
+  window.addEventListener("atlas:plant-garden", ({detail}) => tool.garden(detail));
 
   const IDLE = `Drag for a rectangle, or click corners for any shape. Sides run straight or at 45°.`;
+  const GARDEN_IDLE = "Lay out the garden against the house: drag a rectangle or click corners. Up to 8 × 8 cells.";
   const DRAWING = "Click the next corner. Double-click, click the first corner or press Enter to finish; right-click or Backspace removes the last corner.";
 
   // Nearest grid intersection: corners sit between cells.
@@ -387,7 +419,8 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
     if (key === previewKey) return;
     previewKey = key;
     preview = shape;
-    invalid = shape ? manager.validate(shape,pastureType,editing) : "";
+    invalid = shape ? manager.validate(shape,pastureType,editing,undefined,house) : "";
+    if (house && shape && !draft) status.textContent = invalid || GARDEN_IDLE;
     if (editing) {
       save.disabled = !draft || !!invalid || sameLayout(editing,shape);
       if (draft) {
@@ -404,6 +437,10 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
       manager.select(editing);
       editing = draft = null;
     }
+    if (!active) {
+      house = null;
+      if (pastureType === GARDEN) pastureType = null;
+    }
     save.hidden = redraw.hidden = !editing;
     if (!active && pointer && map.hasPointerCapture(pointer.id)) map.releasePointerCapture(pointer.id);
     pointer = null;
@@ -416,9 +453,9 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
     cancel.hidden = !active;
     map.classList.toggle("placing-field",active);
     map.classList.toggle("field-corner-set",false);
-    status.textContent = message || (active ? IDLE : "");
+    status.textContent = message || (active ? (house ? GARDEN_IDLE : IDLE) : "");
     // Say up front when a pasture cannot be laid out yet.
-    if (active && !message && pastureType && !hasBarn()) status.textContent = BARN_REQUIRED;
+    if (active && !message && pastureType && pastureType !== GARDEN && !hasBarn()) status.textContent = BARN_REQUIRED;
   }
   function fail(reason) {
     flashUntil = performance.now()+620;
@@ -432,9 +469,9 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
       review(shape);
       return;
     }
-    const field = manager.create(shape,pastureType);
-    if (field) setMode(false, field.name + " designated.");
-    else fail(manager.validate(shape,pastureType));
+    const field = manager.create(shape,pastureType,undefined,house);
+    if (field) setMode(false, field.name + (field.pastureType === GARDEN ? " planted." : " designated."));
+    else fail(manager.validate(shape,pastureType,null,undefined,house));
   }
   function closePlot() {
     const ring = closedPoly(vertices);
@@ -444,7 +481,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
   function removeLastCorner() {
     if (!vertices.length) return;
     vertices.pop();
-    status.textContent = vertices.length ? DRAWING : IDLE;
+    status.textContent = vertices.length ? DRAWING : house ? GARDEN_IDLE : IDLE;
     map.classList.toggle("field-corner-set", vertices.length > 0);
     previewKey = "\u0000"; updatePreview();
     dirty = true;
@@ -630,7 +667,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
     context.restore();
   }
 
-  return {
+  const tool = {
     get placing() { return placing; },
     get editing() { return editing; },
     edit(field) {
@@ -638,9 +675,21 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
       focus();
       editing = field;
       pastureType = null;
+      house = null;
       manager.select(null);
       setMode(true);
       review(shapeFromPoly(fieldPoly(field)));
+    },
+    // Lay out a garden plot against a house, using the same drag/corner tool.
+    garden(target) {
+      if (!target) return;
+      if (chooser.open) chooser.close();
+      if (placing) setMode(false);
+      focus();
+      pastureType = GARDEN;
+      house = target;
+      manager.select(null);
+      setMode(true);
     },
     cancel() { if (chooser.open) chooser.close(); if (placing) setMode(false); },
     selectAt(x,y) {
@@ -675,6 +724,15 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
         context.strokeStyle = "#ffd76b"; context.lineWidth = 2; context.stroke();
       }
       if (!placing) return;
+      // Show which house the garden belongs to.
+      if (house) {
+        context.beginPath();
+        outline(house);
+        context.setLineDash([4,3]);
+        context.strokeStyle = "#362917"; context.lineWidth = 3.5; context.stroke();
+        context.strokeStyle = "#9fe07a"; context.lineWidth = 1.8; context.stroke();
+        context.setLineDash([]);
+      }
       const next = nextCorner();
       if (preview) {
         context.beginPath();
@@ -716,4 +774,5 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
       if (!closing && (!last || live)) marker(next,"#fff9d7",5,"#ffdf4b");
     },
   };
+  return tool;
 }

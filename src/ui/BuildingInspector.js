@@ -1,6 +1,7 @@
 import { constructionStages, waitingReason, WORKSHOP } from "../systems/Construction.js";
 import { fullName, centre } from "../systems/Villagers.js";
 import { isResting } from "../systems/FarmWork.js";
+import { gardenStatus, isHouse } from "../systems/Gardens.js";
 import { PLACEMENT_CELLS_PER_TILE } from "../world/grid.js";
 import { BUILD_CATEGORIES, BUILDINGS, constructionPhase, productionStatus } from "../systems/BuildingManager.js";
 import { DEFAULT_STALL_CANOPY, STALL_CANOPIES } from "../world/market-stall.js";
@@ -26,7 +27,9 @@ function renderBuffer(list, buffer, expected) {
   }
 }
 
-export function createBuildingInspector(panel, manager) {
+// `options.garden(house)` starts laying out a garden plot against a house.
+// Without it, the request goes out as an "atlas:plant-garden" window event.
+export function createBuildingInspector(panel, manager, options = {}) {
   const el = name => panel.querySelector("#building-" + name);
   let selected = null;
   let previous = "";
@@ -36,6 +39,28 @@ export function createBuildingInspector(panel, manager) {
     if (manager.setStallCanopy(selected, canopySelect.value)) update();
   });
   const population = manager.fieldManager.population;
+  // Houses: plant a garden, or jump to the one they already have.
+  const gardenButton = document.createElement("button");
+  gardenButton.type = "button";
+  gardenButton.id = "building-garden";
+  gardenButton.className = el("stock").className;
+  gardenButton.hidden = true;
+  el("demolish").before(gardenButton);
+  gardenButton.addEventListener("click", () => {
+    if (!selected) return;
+    const plot = selected.garden;
+    if (plot && manager.fieldManager.fields.includes(plot)) {
+      manager.select(null);
+      manager.fieldManager.select(plot);
+    } else if (options.garden) options.garden(selected);
+    else window.dispatchEvent(new CustomEvent("atlas:plant-garden", {detail: selected}));
+  });
+  function syncGardenButton() {
+    const home = isHouse(selected);
+    gardenButton.hidden = !home;
+    if (home) gardenButton.textContent = selected.garden ? "Show garden" : "Plant garden";
+  }
+
   function updateConstruction() {
     const job = selected.construction;
     const percent = Math.floor(selected.completion);
@@ -78,21 +103,27 @@ export function createBuildingInspector(panel, manager) {
     const {recipe, capacity} = BUILDINGS[selected.type];
     const farm = BUILDINGS[selected.type].role === "Agriculture";
     const grain = selected.type === "granary" || selected.type === "small-granary";
+    const home = isHouse(selected);
     const plots = farm && manager.fieldManager.fields.filter(f=>f.farmhouse===selected);
-    const state = farm ? plots.map(f=>f.name+" · "+(isResting(f) ? "Fallow" : f.stage)).join(" / ") || "Designate a nearby field to start farming."
-      : grain ? "Farmers deliver harvested crops here." : productionStatus(selected);
+    const garden = home && selected.garden ? "Garden · " + gardenStatus(selected.garden, manager.fieldManager.tick, population).text : "";
+    const state = farm ? [plots.map(f=>f.name+" · "+(isResting(f) ? "Fallow" : f.stage)).join(" / ") || "Designate a nearby field to start farming.", garden].filter(Boolean).join(" · ")
+      : grain ? "Farmers deliver harvested crops here."
+      : home ? garden || "No garden yet. Plant one beside the house to grow Vegetables." : productionStatus(selected);
     const {input, output} = selected.inventory;
-    const key = JSON.stringify([selected.id, input, output, state, selected.workRate]);
+    const key = JSON.stringify([selected.id, input, output, state, selected.workRate, !!selected.garden]);
     if (previous === key) return;
     previous = key;
-    el("buffers").hidden = farm;
-    el("input").closest("section").hidden = grain;
-    el("output-label").textContent = grain ? "Stored crops" : "Outputs";
-    el("production-title").textContent = farm ? "Assigned fields" : grain ? "Storage" : "Production";
-    el("recipe").hidden = farm || grain;
+    syncGardenButton();
+    // A house only shows its store once it has a garden or something in it.
+    if (home && !farm && !BUILDINGS[selected.type].seats) el("production").hidden = !Object.keys(output).length && !selected.garden;
+    el("buffers").hidden = farm || (home && !Object.keys(output).length);
+    el("input").closest("section").hidden = grain || home;
+    el("output-label").textContent = grain ? "Stored crops" : home ? "Household stores" : "Outputs";
+    el("production-title").textContent = farm ? "Assigned fields" : grain ? "Storage" : home ? "Household" : "Production";
+    el("recipe").hidden = farm || grain || home;
     el("state").textContent = recipe && selected.workRate ? state + " · " + selected.workRate + "× output rate" : state;
     el("input-capacity").textContent = used(input) + " / " + capacity;
-    el("output-capacity").textContent = used(output) + " / " + capacity;
+    el("output-capacity").textContent = home && !capacity ? String(used(output)) : used(output) + " / " + capacity;
     renderBuffer(el("input"), input, recipe?.inputs ?? {});
     renderBuffer(el("output"), output, recipe?.outputs ?? {});
     el("stock").hidden = !recipe || !Object.keys(recipe.inputs).length;
@@ -122,7 +153,8 @@ export function createBuildingInspector(panel, manager) {
     el("stock").hidden = true;
     const stall = !selected?.npcTown && !building && selected?.type === "market-stall";
     el("canopy").hidden = !stall;
-    el("production").hidden = !!selected?.npcTown || building || workshop || stall || !!BUILDINGS[selected?.type]?.seats || (!!BUILDINGS[selected?.type]?.beds && !Object.keys(selected.inventory.output).length);
+    el("production").hidden = !!selected?.npcTown || building || workshop || stall || !!BUILDINGS[selected?.type]?.seats || (!!BUILDINGS[selected?.type]?.beds && !Object.keys(selected.inventory.output).length && !selected.garden);
+    syncGardenButton();
     if (!selected) return;
     const {name, role, recipe, category} = BUILDINGS[selected.type];
     el("title").textContent = selected.npcTown ? name : name + " #" + selected.id;

@@ -25,7 +25,9 @@ export function captureBaseline({buildings, fields, roadManager}) {
 
 const PERSON_FIELDS = ["id","key","gender","age","name","surname","family","status","tier","birthday",
   "lifespan","education","hunger","morale","service","lastPractice"];
-const FIELD_STATE = ["name","crop","fertility","autoFallow","produce","product","delivered","plowRequested"];
+// Gardens also keep their care, part-grown produce and running harvest count.
+const FIELD_STATE = ["name","crop","fertility","autoFallow","produce","product","delivered","plowRequested",
+  "stock","care","harvested"];
 
 function saveVillage(village, ref) {
   const id = p => p?.id ?? null;
@@ -70,6 +72,8 @@ export function serializeGame({calendar, buildings, fields, roadManager, populat
     })),
     fields: fields.fields.filter(f => !baseline.fields.includes(f)).map(f => ({
       poly: fieldPoly(f), pastureType: f.pastureType ?? null,
+      // A garden belongs to one of the player's houses.
+      house: f.house ? ref(f.house) : null,
       ...Object.fromEntries(FIELD_STATE.map(k => [k, f[k] ?? null])),
       // A pass in progress restarts from the stage it began in.
       stage: f.pass?.from ?? f.stage,
@@ -143,7 +147,8 @@ export function applyGame(save, {calendar, buildings, fields, roadManager, popul
   for (const data of save.villages) population.villages.push(restoreVillage(data, sites));
 
   for (const plot of save.fields) {
-    const field = fields.create(shapeFromPoly(plot.poly), plot.pastureType);
+    const house = plot.house !== null && plot.house !== undefined ? sites[plot.house] ?? null : null;
+    const field = fields.create(shapeFromPoly(plot.poly), plot.pastureType, undefined, house);
     if (!field) { problems.push((plot.name ?? "A field") + " could not be laid out again."); continue; }
     for (const key of FIELD_STATE) if (plot[key] !== null && plot[key] !== undefined) field[key] = plot[key];
     field.stage = plot.stage;

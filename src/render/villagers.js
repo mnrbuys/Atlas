@@ -2,8 +2,10 @@ import { DETAIL_THRESHOLD } from "../config.js";
 import { hash, mix } from "../math.js";
 import { BUILDINGS, entranceSegment } from "../systems/BuildingManager.js";
 import { hasInterior, walkPath } from "../systems/Footpaths.js";
+import { gardenPhase } from "../systems/Gardens.js";
 import { isChild } from "../systems/Villagers.js";
-import { project, unproject } from "../world/grid.js";
+import { fieldCells } from "../systems/field-shape.js";
+import { PLACEMENT_CELL_SIZE as CELL, project, unproject } from "../world/grid.js";
 import { foliageDepth } from "./depth-foliage.js";
 import { PEASANT_HEIGHT, paintWalker, peasantLOD } from "./peasant-art.js";
 
@@ -24,6 +26,9 @@ const STAY = {
 };
 // Share of villagers who begin the session indoors rather than on the street.
 const START_INDOORS = .7;
+// When a house has a garden and it is not winter, this share of home stays
+// is spent out in the garden instead, for this fraction of the stay.
+const GARDEN_VISITS = .5, GARDEN_TIME = .5;
 
 function stayDays(p, site, seed) {
   if (!hasInterior(site)) return 0;
@@ -34,6 +39,14 @@ function stayDays(p, site, seed) {
     : def?.role === "Worship" ? STAY.church
       : site === (p.work ?? p.school) ? STAY.work : STAY.other;
   return mix(lo, hi, hash(p.key, seed, 91));
+}
+
+// A spot among the beds to work at, as a grid position footpaths accept.
+function gardenSpot(garden, p, seed) {
+  const cells = fieldCells(garden);
+  if (!cells.length) return null;
+  const [u, v] = cells[Math.floor(hash(p.key, seed, 97) * cells.length)];
+  return [u + CELL / 2, v + CELL / 2];
 }
 
 function itinerary(p, village) {
@@ -107,7 +120,7 @@ export function createVillagerRenderer(pixi, layer, findPath) {
     if (!state) {
       const sprite = layer.addChild(new pixi.Sprite());
       sprite.anchor.set(.5, .92);
-      state = {sprite,stride:0,visits:0,stays:0,stay:0};
+      state = {sprite,stride:0,visits:0,stays:0,stay:0,gardening:0,outdoors:false,spot:null};
       if (village.npc) state.walker = p;
       figures.set(key,state);
     }
@@ -118,7 +131,8 @@ export function createVillagerRenderer(pixi, layer, findPath) {
       sprite.position.set(...task.position);
       state.left = task.left;
       state.onJob = true;
-      state.stay = 0;
+      state.stay = state.gardening = 0;
+      state.outdoors = false;
       state.path = null;
       state.blocked = false;
       // On the way to (or from) the job the legs follow the distance
@@ -127,7 +141,7 @@ export function createVillagerRenderer(pixi, layer, findPath) {
       const walking = !task.action || task.action === "Carrying";
       state.stride = walking ? (task.travel ?? 0)+(task.approach ?? 0)+p.id : tick*5+p.id;
     } else {
-      walk(state,p,village,days);
+      walk(state,p,village,days,tick);
       // Dispatch from the current step, including visits indoors.
       if (!village.npc) p.walkPosition = sprite.visible ? unproject(sprite.x,sprite.y) : state.to;
     }
@@ -135,7 +149,7 @@ export function createVillagerRenderer(pixi, layer, findPath) {
     sprite.zIndex = foliageDepth(sprite.x,sprite.y,village.sites);
     if (task?.spot?.front && task.action)
       sprite.zIndex = Math.max(sprite.zIndex,(task.site.u1+task.site.v1)*100+.001);
-    if (!task || !task.action || task.action === "Carrying") {
+    if (!state.outdoors && (!task || !task.action || task.action === "Carrying")) {
       const distance = task ? task.travel : state.distance;
       const remaining = (task ? task.path : state.path).length-1-distance;
       if (distance < 1) crossApron(sprite,task ? task.from : state.at,1-distance);
@@ -151,7 +165,7 @@ export function createVillagerRenderer(pixi, layer, findPath) {
     sprite.scale.set(state.left ? -scale : scale,scale);
   }
 
-  function walk(state,p,village,days) {
+  function walk(state,p,village,days,tick) {
     const {sprite} = state;
     // Walk back from the last field or construction site to resume errands.
     if (state.onJob) {
@@ -172,18 +186,21 @@ export function createVillagerRenderer(pixi, layer, findPath) {
       // already somewhere along their route.
       const stay = hash(p.key,8) < START_INDOORS ? stayDays(p,state.at,0)*hash(p.key,9) : 0;
       state.stay = stay;
+      state.outdoors = false;
       state.distance = stay > 0 ? 0 : hash(p.key,6)*Math.max(0,state.path.length-1);
     }
-    // Indoors: wait out the stay, then set off on a freshly checked route
-    // in case roads or buildings changed while they were inside.
+    // Staying put: indoors out of sight, or standing in the garden. Then set
+    // off on a freshly checked route in case roads or buildings changed.
     if (state.stay > 0) {
       state.stay -= days;
       if (state.stay > 0) {
-        sprite.visible = false;
         state.resting = true;
+        sprite.visible = state.outdoors && !!state.spot;
+        if (sprite.visible) sprite.position.set(...state.spot);
         return;
       }
       state.stay = 0;
+      state.outdoors = false;
       state.distance = 0;
       const path = state.to && state.to !== state.at ? findPath(state.at,state.to) : [];
       if (path.length >= 2) state.path = path;
@@ -199,12 +216,42 @@ export function createVillagerRenderer(pixi, layer, findPath) {
     state.distance = step.distance+step.remaining;
     // On arrival, go inside for a stay before planning the next errand.
     if (!state.path.length || state.distance >= state.path.length) {
-      const arrived = state.to;
+      const arrived = state.to, end = state.path.at(-1);
       state.distance = 0;
       state.at = state.to;
-      nextLeg(state,p,village);
-      state.stay = arrived ? stayDays(p,arrived,++state.stays) : 0;
+      // Out at the garden beds: stand and work there for the stay.
+      if (state.gardening > 0) {
+        state.stay = state.gardening;
+        state.gardening = 0;
+        state.outdoors = true;
+        state.spot = end ?? null;
+        nextLeg(state,p,village);
+        state.resting = true;
+        sprite.visible = !!state.spot;
+        if (sprite.visible) sprite.position.set(...state.spot);
+        return;
+      }
+      const stay = arrived ? stayDays(p,arrived,++state.stays) : 0;
+      // Some spells at home are spent tending the garden instead.
+      const garden = arrived && arrived === p.home ? arrived.garden : null;
+      if (garden && tick !== undefined && gardenPhase(tick) !== "Dormant" && hash(p.key,state.stays,95) < GARDEN_VISITS) {
+        const spot = gardenSpot(garden,p,state.stays);
+        const path = spot ? findPath(arrived,spot) : [];
+        if (path.length >= 2) {
+          state.path = path;
+          state.to = spot;
+          state.gardening = stay*GARDEN_TIME;
+          state.stay = 0;
+        } else {
+          nextLeg(state,p,village);
+          state.stay = stay;
+        }
+      } else {
+        nextLeg(state,p,village);
+        state.stay = stay;
+      }
       if (state.stay > 0) {
+        state.outdoors = false;
         sprite.visible = false;
         state.resting = true;
         return;
