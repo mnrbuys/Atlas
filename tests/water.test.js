@@ -107,6 +107,17 @@ test("pedestrians avoid a wet inlet between dry cells unless a bridge crosses it
   assert.ok(paths([0, 0], [.5, 0]).length > 0);
 });
 
+test("a finished quay is a walkway across water, but not while it is being built", () => {
+  const quay = {type: "timber-quay", u0: 0, v0: 0, u1: 1, v1: 1, construction: {}};
+  const buildings = Object.assign(new EventTarget(), {buildingAt: (u, v) => u >= 0 && u < 1 && v >= 0 && v < 1 ? quay : null});
+  const paths = makeFootpaths(buildings, new EventTarget(), {bridgeAt: () => false},
+    water({coast: x => Math.abs(x - 8) - 4}), () => true);
+  assert.deepEqual(paths([0, 0], [.5, 0]), []);
+  quay.construction = null;
+  buildings.dispatchEvent(new CustomEvent("completed", {detail: quay}));
+  assert.ok(paths([0, 0], [.5, 0]).length > 0);
+});
+
 test("flow follows channels, reverses with tides and stays clear of bridge decks", () => {
   const bounds = [-50, -26, 50, 26], bridge = x => Math.abs(x) < 4;
   const river = water({river: true});
@@ -163,15 +174,16 @@ test("a harbour survey follows the visible shoreline within a coarse ocean tile"
   assert.equal(lake(...unproject(80, 0)), DEPTH.SHALLOW);
 });
 
-test("waterfront previews allow wet cells while still blocking roads on the water", () => {
+test("quay previews allow wet cells while still blocking roads on the water", () => {
   const terrain = {index: () => 0, land: [0], channel: [0], estuary: [0]};
   const manager = new BuildingManager(terrain, {fields: []});
   manager.setWaterProbe((u, v) => v < 10 ? DEPTH.LAND : DEPTH.SHALLOW);
   manager.setObstacles(() => "That area reaches coastal water.");
-  assert.equal(manager.cellReason("timber-wharf", 5, 10), "");
+  assert.equal(manager.cellReason("timber-quay", 5, 10), "");
   assert.match(manager.cellReason("hovel-2x2", 5, 10), /dry land/);
-  assert.equal(manager.validate("timber-wharf", 5, 9.875).reason, "");
+  assert.equal(manager.validate("timber-quay", 5, 10).reason, "");
+  assert.equal(manager.validate("timber-quay", 5, 9.875).reason, "");
   manager.setObstacles((u, v) => v >= 10 ? "Leave roads and tracks clear." : "");
-  assert.match(manager.cellReason("timber-wharf", 5, 10), /roads/);
-  assert.match(manager.validate("timber-wharf", 5, 9.875).reason, /roads/);
+  assert.match(manager.cellReason("timber-quay", 5, 10), /roads/);
+  assert.match(manager.validate("timber-quay", 5, 10).reason, /roads/);
 });

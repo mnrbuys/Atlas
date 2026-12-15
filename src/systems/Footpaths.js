@@ -1,5 +1,6 @@
 import { mix } from "../math.js";
 import { entranceSegment } from "./BuildingManager.js";
+import { HARBOUR_TYPES, isHarbourStructure } from "./harbour.js";
 import { PLACEMENT_CELLS_PER_TILE as GRID, project, unproject } from "../world/grid.js";
 
 export const WALK_SPEED = 8; // placement cells per day
@@ -30,8 +31,10 @@ export function travel(task, days, speedAt) {
   return days-remaining/WALK_SPEED;
 }
 
-const outdoor = new Set(["market-stall","cow-pasture","horse-pasture","sheep-pasture","fish-pond","surface-mine"]);
+const outdoor = new Set(["market-stall","cow-pasture","horse-pasture","sheep-pasture","fish-pond","surface-mine",...HARBOUR_TYPES]);
 export const hasInterior = site => !!site?.type && !outdoor.has(site.type);
+// A finished quay or jetty is a walkway, even where it stands over water.
+const deck = site => !!site && !site.construction && isHarbourStructure(site.type);
 
 const world = (a,b) => project((a+.5)/GRID, (b+.5)/GRID);
 const id = (a,b) => a * 65536 + b;
@@ -82,6 +85,8 @@ export function makeFootpaths(buildings, roadManager, roads, water, landAt) {
     findPath.revision++;
   }
   buildings.addEventListener("footprintchange", clear);
+  // A quay opens as a walkway once its builders hand it over.
+  buildings.addEventListener("completed", ({detail}) => { if (isHarbourStructure(detail?.type)) clear(); });
   roadManager.addEventListener("roadplaced", clear);
   roadManager.addEventListener("roaddemolished", clear);
 
@@ -94,7 +99,8 @@ export function makeFootpaths(buildings, roadManager, roads, water, landAt) {
     const key = id(a,b);
     if (!costs.has(key)) {
       const [x,y] = world(a,b);
-      const blocked = buildings.buildingAt((a+.5)/GRID,(b+.5)/GRID)
+      const site = buildings.buildingAt((a+.5)/GRID,(b+.5)/GRID);
+      const blocked = deck(site) ? false : site
         || ((!landAt(x,y) || bankDistance(x,y) < .4) && !roads.bridgeAt(x,y));
       // Scale travel time so even stone costs at least one A* unit.
       costs.set(key, blocked ? 0 : 1.5/speed(a,b));

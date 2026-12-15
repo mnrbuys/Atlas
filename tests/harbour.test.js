@@ -1,97 +1,105 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEPTH, assessWaterfront, harbourSummary, harbourTier, vesselsFor, isHarbourStructure } from "../src/systems/harbour.js";
+import { DEPTH, QUAY, JETTY, assessJetty, assessQuay, harbourLayout, isHarbourStructure, quayBerths } from "../src/systems/harbour.js";
+import { BuildingManager, BUILDINGS, entranceEdge, productionStatus } from "../src/systems/BuildingManager.js";
 import { PLACEMENT_CELL_SIZE as C } from "../src/world/grid.js";
 
-// A straight bank: land where v < bank, then shallow, medium and deep bands.
-const shore = (bank = 10) => (u, v) => v < bank ? DEPTH.LAND : v < bank + .5 ? DEPTH.SHALLOW : v < bank + 1 ? DEPTH.MEDIUM : DEPTH.DEEP;
-const rect = (u, v, w, h) => ({u0: u, v0: v, u1: u + w * C, v1: v + h * C});
-const cells = r => {
-  const out = [];
-  for (let v = r.v0; v < r.v1 - 1e-9; v += C) for (let u = r.u0; u < r.u1 - 1e-9; u += C) out.push([u, v]);
-  return out;
-};
-const assess = (type, r, probe, adjoins) => assessWaterfront(type, r, cells(r), probe, adjoins);
+// Land where v < 10, then shallow, medium and deep bands.
+const shore = (u, v) => v < 10 ? DEPTH.LAND : v < 10.5 ? DEPTH.SHALLOW : v < 11 ? DEPTH.MEDIUM : DEPTH.DEEP;
+const cell = (i, j, type = QUAY) => ({type, u0: i * C, v0: j * C, u1: (i + 1) * C, v1: (j + 1) * C});
+const J = 80; // first water row: v = 10 is cell row 80
 
-test("a wharf straddling the bank faces the water and records berths", () => {
-  const r = rect(5, 10 - 2 * C, 4, 4);
-  const result = assess("timber-wharf", r, shore());
+test("only the quay and jetty remain in the harbour catalogue", () => {
+  const harbour = Object.values(BUILDINGS).filter(b => b.category === "harbour").map(b => [b.id, b.width, b.height]);
+  assert.deepEqual(harbour, [[QUAY, 1, 1], [JETTY, 2, 4]]);
+  for (const gone of ["landing-stage", "timber-wharf", "stone-quay"]) assert.ok(!BUILDINGS[gone] && !isHarbourStructure(gone));
+});
+
+test("a quay stands on dry ground or water, but not on marsh", () => {
+  assert.equal(assessQuay(cell(10, J - 1), shore).reason, "");
+  assert.equal(assessQuay(cell(10, J - 1), shore).wet, false);
+  assert.equal(assessQuay(cell(10, J + 2), shore).wet, true);
+  assert.match(assessQuay(cell(10, J), () => DEPTH.UNUSABLE).reason, /Marsh/);
+});
+
+test("three quays in a line beside open water make one berth; two do not", () => {
+  const two = [cell(10, J - 1), cell(11, J - 1)];
+  assert.equal(quayBerths(two, shore).length, 0);
+  const three = [...two, cell(12, J - 1)];
+  const berths = quayBerths(three, shore);
+  assert.equal(berths.length, 1);
+  assert.equal(berths[0].edge, 2);
+  assert.deepEqual(berths[0].out, [0, 1]);
+  assert.equal(berths[0].length, 3);
+  // Six in a line make two berths; a seventh is a spare.
+  const seven = Array.from({length: 7}, (_, n) => cell(10 + n, J - 1));
+  assert.equal(quayBerths(seven, shore).length, 2);
+});
+
+test("a quay pier with water on both sides gets a berth on each side", () => {
+  const pier = [0, 1, 2].map(n => cell(10, J + n));
+  const berths = quayBerths(pier, shore);
+  assert.deepEqual(berths.map(b => b.edge).sort(), [1, 3]);
+  // Bend the line: no straight run of three, no berth.
+  assert.equal(quayBerths([cell(10, J), cell(10, J + 1), cell(11, J + 1)], shore).length, 0);
+});
+
+test("neighbouring quays join into one deck and inner rows lose their berth", () => {
+  const block = [];
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 3; i++) block.push(cell(10 + i, J + j));
+  const {joins, berths} = harbourLayout(block, shore);
+  // Middle of the front row joins east, west and the row behind (edges 1, 2, 3).
+  assert.equal(joins.get(block[1]), 0b1110);
+  assert.equal(joins.get(block[0]), 0b0110);
+  // Only the outer side of the two-deep block faces water: one berth on the far row.
+  assert.deepEqual(berths.map(b => b.edge), [2]);
+});
+
+test("a jetty runs out from the bank with a berth along each long side", () => {
+  const jetty = {type: JETTY, u0: 10 * C, v0: (J - 1) * C, u1: 12 * C, v1: (J + 3) * C};
+  const result = assessJetty(jetty, shore);
   assert.equal(result.reason, "");
   assert.equal(result.landEdge, 0);
   assert.equal(result.waterEdge, 2);
-  assert.equal(result.berths.length, 1);
-  assert.equal(result.berths[0].edge, 2);
-  assert.match(result.status, /berth/);
+  assert.deepEqual(result.berths.map(b => b.edge).sort(), [1, 3]);
+  // Turned along u: bank to the west (u < 10).
+  const west = (u, v) => shore(v, u);
+  const turned = {type: JETTY, u0: (J - 1) * C, v0: 10 * C, u1: (J + 3) * C, v1: 12 * C};
+  const side = assessJetty(turned, west);
+  assert.equal(side.waterEdge, 1);
+  assert.deepEqual(side.berths.map(b => b.edge).sort(), [0, 2]);
 });
 
-test("the water side follows the bank whichever way it runs", () => {
-  // Bank along u instead: land where u < 10.
-  const probe = (u, v) => shore()(v, u);
-  const r = rect(10 - 2 * C, 5, 4, 4);
-  const result = assess("timber-wharf", r, probe);
-  assert.equal(result.reason, "");
-  assert.equal(result.landEdge, 3);
-  assert.equal(result.waterEdge, 1);
+test("a jetty must touch the bank or a quay and face open water", () => {
+  const offshore = {type: JETTY, u0: 10 * C, v0: (J + 4) * C, u1: 12 * C, v1: (J + 8) * C};
+  assert.match(assessJetty(offshore, shore).reason, /bank or a quay/);
+  const quays = [cell(10, J + 3), cell(11, J + 3)];
+  assert.equal(assessJetty(offshore, shore, quays).reason, "");
+  const inland = {type: JETTY, u0: 10 * C, v0: (J - 8) * C, u1: 12 * C, v1: (J - 4) * C};
+  assert.match(assessJetty(inland, shore).reason, /over the water/);
 });
 
-test("dry-land and open-water sites are refused unless joined to the harbour", () => {
-  assert.match(assess("timber-wharf", rect(5, 5, 4, 4), shore()).reason, /over navigable water/);
-  const offshore = rect(5, 10.25, 4, 4);
-  assert.match(assess("timber-wharf", offshore, shore()).reason, /bank or join/);
-  assert.equal(assess("timber-wharf", offshore, shore(), true).reason, "");
-});
-
-test("jetties offer berths along both flanks; quays need deeper water", () => {
-  const jetty = assess("wooden-jetty", rect(5, 10 - C, 2, 6), shore());
-  assert.equal(jetty.reason, "");
-  assert.deepEqual(jetty.berths.map(b => b.edge).sort(), [1, 2, 3]);
-  // A quay right at the bank only has shallow water alongside.
-  assert.match(assess("stone-quay", rect(5, 10 - 2 * C, 4, 4), shore()).reason, /shallow/);
-  assert.equal(assess("stone-quay", rect(5, 10.5 - 2 * C, 4, 4), shore(), true).reason, "");
-});
-
-test("marsh cells and blocked water sides are refused", () => {
-  const marsh = (u, v) => (u > 5.15 && u < 5.25 ? DEPTH.UNUSABLE : shore()(u, v));
-  assert.match(assess("timber-wharf", rect(5, 10 - 2 * C, 4, 4), marsh).reason, /Marsh/);
-  // A narrow creek: water only in a thin strip, land again beyond it.
-  const creek = (u, v) => (v >= 10 && v < 10 + 3 * C ? DEPTH.SHALLOW : DEPTH.LAND);
-  assert.match(assess("timber-wharf", rect(5, 10 - C, 4, 4), creek).reason, /water side is blocked|Too much/);
-});
-
-test("vessel classes respect draft and structure type", () => {
-  assert.deepEqual(vesselsFor("landing-stage", DEPTH.DEEP), ["river-boat"]);
-  assert.deepEqual(vesselsFor("timber-wharf", DEPTH.MEDIUM), ["river-boat", "coastal-trader"]);
-  assert.deepEqual(vesselsFor("stone-quay", DEPTH.DEEP), ["river-boat", "coastal-trader", "merchant-ship"]);
-  assert.ok(isHarbourStructure("wooden-jetty") && !isHarbourStructure("fishery"));
-});
-
-test("harbour tiers come from finished infrastructure only", () => {
-  const stage = {type: "landing-stage", berths: [{}]};
-  assert.equal(harbourTier(harbourSummary([])).tier, 0);
-  assert.equal(harbourTier(harbourSummary([{...stage, construction: {}}])).tier, 0);
-  const tier1 = harbourTier(harbourSummary([stage]));
-  assert.equal(tier1.tier, 1);
-  assert.ok(tier1.missing.includes("Harbourmaster's house"));
-  const town = [stage, {type: "timber-wharf"}, {type: "harbourmasters-house"}, {type: "dockside-warehouse"}];
-  assert.equal(harbourTier(harbourSummary(town, {road: true})).tier, 2);
-  assert.equal(harbourTier(harbourSummary(town)).tier, 1);
-});
-
-test("diagonal (45°) wharves pick the edge that faces the water", () => {
-  // Same construction as buildingFootprint(..., diagonal = true) for a 4 × 4 site.
-  const a = 3 * C, b = 3 * C, u = 5, v = 10 - 3 * C;
-  const poly = [[u, v + a], [u + a, v], [u + a + b, v + b], [u + b, v + a + b]];
-  const r = {u0: u, v0: v, u1: u + a + b, v1: v + a + b, poly};
-  // Land where u + v < 15.3: the bank runs along the diagonal.
-  const probe = (x, y) => x + y < 15.3 ? DEPTH.LAND : DEPTH.SHALLOW;
-  const inside = [];
-  for (let y = r.v0; y < r.v1; y += C) for (let x = r.u0; x < r.u1; x += C) {
-    const [cx, cy] = [x + C / 2, y + C / 2];
-    const s = (cx - poly[0][0]) - (cy - poly[0][1]), t = (cx - poly[0][0]) + (cy - poly[0][1]);
-    if (s > 0 && s < 2 * a && t > 0 && t < 2 * b) inside.push([x, y]);
-  }
-  const result = assessWaterfront("timber-wharf", r, inside, probe);
-  assert.equal(result.reason, "");
-  assert.equal(result.landEdge, 0);
-  assert.equal(result.waterEdge, 2);
+test("BuildingManager places quays, forms berths and updates them on demolition", () => {
+  const terrain = {index: () => 0, land: [1], estuary: [0], channel: [0], biomeAt: () => 0};
+  const manager = new BuildingManager(terrain, {fields: []});
+  manager.buildings = [];
+  manager.setWaterProbe(shore);
+  manager.setObstacles(() => "That area reaches coastal water.");
+  const placed = [10, 11, 12].map(i => manager.create(QUAY, i * C, (J - 1) * C));
+  assert.ok(placed.every(Boolean));
+  assert.equal(manager.berths.length, 1);
+  assert.ok(placed.every(q => q.berths.length === 1));
+  assert.equal(placed[1].joins, 0b1010);
+  assert.match(productionStatus(placed[0]), /1 berth/);
+  assert.equal(entranceEdge(placed[0]), 2);
+  // Preview of a fourth quay reports no new berth; removing one breaks the berth.
+  assert.equal(manager.validate(QUAY, 13 * C, (J - 1) * C).berths.length, 0);
+  manager.demolish(placed[2]);
+  assert.equal(manager.berths.length, 0);
+  assert.equal(placed[1].joins, 0b1000);
+  assert.match(manager.validate(QUAY, 12 * C, (J - 1) * C).status, /Completes 1 berth/);
+  // Diagonal placements are refused; roads still block.
+  assert.match(manager.validate(QUAY, 20 * C, (J - 1) * C, 0, true).reason, /square to the grid/);
+  manager.setObstacles(() => "Leave roads and tracks clear.");
+  assert.match(manager.validate(QUAY, 20 * C, (J - 1) * C).reason, /roads/);
 });

@@ -10,10 +10,13 @@ const STARVATION = 21;
 const PORTIONS = 24;
 export const HIGH_MORALE = 85;
 export const LOW_MORALE = 75;
-// New settlers bring three months of provisions and stay through their
-// first year, even while they are still sleeping in the open.
-export const SETTLER_PROVISION_DAYS = 3 * DAYS_PER_MONTH;
+// New settlers bring a full year of provisions and stay through their
+// first year, even while they are still sleeping in the open. If the
+// stores run short in that year they forage: they go hungry, but nobody
+// starves until the first year is over.
+export const SETTLER_PROVISION_DAYS = YEAR;
 export const SETTLER_GRACE_DAYS = YEAR;
+const FORAGE_LIMIT = 7;
 const FOOD = ["Bread", "Fish", "Smoked Fish", "Game", "Cheese", "Meat", "Raw Milk"];
 const SKILLS = ["Unskilled", "Skilled", "Highly skilled"];
 const TRADES = {
@@ -323,7 +326,8 @@ export class Village {
     for (const p of [...this.residents].sort((a,b) => b.hunger-a.hunger)) {
       if (this.elapsed % YEAR === p.birthday) p.age++;
       if (p.age >= p.lifespan) { this.remove(p,"Died of old age"); continue; }
-      p.hunger = this.eat() ? 0 : p.hunger+1;
+      // During the settlers' first year, foraging keeps hunger from turning deadly.
+      p.hunger = this.eat() ? 0 : this.grace > 0 ? Math.min(FORAGE_LIMIT, p.hunger+1) : p.hunger+1;
       if (p.hunger >= STARVATION) { this.remove(p,"Died of starvation"); continue; }
       if (p.school && isChild(p)) p.education = Math.min(180, p.education + (p.school.workRate || .5));
       this.learnTrade(p);
@@ -395,9 +399,9 @@ export class Villagers {
   }
 
   // A new game's first hamlet: a family of four, a family of three and a
-  // lone settler (eight people) gathered on the founding square with
-  // provisions. They have no buildings yet; the first ones they gain join
-  // this village because they stand within reach of its centre.
+  // lone settler (eight people) gathered on the founding square with a
+  // year's provisions. They have no buildings yet; the first ones they gain
+  // join this village because they stand within reach of its centre.
   found(name, square, seed = 7001 + this.villages.length) {
     const village = new Village(name, [], seed, square);
     village.square = {u0:square.u0, v0:square.v0, u1:square.u1, v1:square.v1};

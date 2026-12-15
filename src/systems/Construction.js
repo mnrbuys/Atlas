@@ -1,6 +1,7 @@
 import { fieldPoly, polyEdges } from "./field-shape.js";
 import { travel, WALK_SPEED } from "./Footpaths.js";
 import { centre, isChild, workRate } from "./Villagers.js";
+import { isHarbourStructure } from "./harbour.js";
 import { PLACEMENT_CELL_SIZE as CELL, project, snapPlacementCenter, unproject } from "../world/grid.js";
 
 export const WORKSHOP = "builders-workshop";
@@ -11,6 +12,7 @@ export function constructionStages(type) {
   if (type==="surface-mine") return ["Setting out","Excavation","Timber supports"];
   if (type==="bloomery") return ["Foundations","Clay furnace","Furnace shaft"];
   if (type==="market-stall") return ["Footings","Posts","Canopy frame"];
+  if (isHarbourStructure(type)) return ["Driving piles","Bearers","Decking"];
   return ["Foundations",type.includes("stone") || masonry.has(type) ? "Masonry" : "Framing","Roof timbers"];
 }
 
@@ -88,7 +90,9 @@ export function waitingReason(population,site) {
     return planned ? "Queued · Waiting for the first workshop to open." : "Place a Builders’ Workshop nearby under Construct → Civic.";
   }
   if (!workers.length) return founding ? "Free an adult to build the first workshop." : "Assign a worker at the Builders’ Workshop.";
-  if (site.construction.blocked) return "No clear path. Leave space alongside the site and workshop.";
+  if (site.construction.blocked) return isHarbourStructure(site.type)
+    ? "No clear path. Build out from the bank or from a finished quay so builders can reach it."
+    : "No clear path. Leave space alongside the site and workshop.";
   if (workers.every(p=>p.buildTask)) return "Queued · Builders are working elsewhere.";
   return "Waiting for a builder to set out.";
 }
