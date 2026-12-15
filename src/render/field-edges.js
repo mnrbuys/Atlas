@@ -59,14 +59,16 @@ export function paintFieldEdges(ctx, field, {frozen, season, lod, soil, stage}) 
     const outer = [], inner = [];
     for (let k = 0; k <= count; k++) {
       const t = k / count, d = travelled + length * t;
-      // Corners are where the plough turns least, so grass reaches further in.
+      // Corners are where the plough turns least, so grass reaches a little further in.
       const corner = Math.max(0, 1 - Math.min(t, 1 - t) * length / (margin * 3));
-      const reach = margin * (.35 + noise(seed, d, .55, 801) * .55 + noise(seed, d, .13, 802) * .3 + corner * .6);
+      // A thin, uneven margin: typically about a third of the half-cell
+      // boundary strip, never more than three quarters of it.
+      const reach = margin * (.12 + noise(seed, d, .55, 801) * .3 + noise(seed, d, .13, 802) * .12 + corner * .2);
       const u = a[0] + du * t, v = a[1] + dv * t;
       outer.push(project(u - nu * .01, v - nv * .01));
       inner.push(project(u + nu * reach, v + nv * reach));
       if (lod === 0 && hash(seed, k + e * 997, 803) < .32) {
-        const into = reach * (.6 + hash(seed, k + e * 997, 804) * .9);
+        const into = reach * (.4 + hash(seed, k + e * 997, 804) * .7);
         tufts.push([...project(u + nu * into, v + nv * into), hash(seed, k + e * 997, 805)]);
       }
     }
@@ -89,17 +91,18 @@ export function paintFieldEdges(ctx, field, {frozen, season, lod, soil, stage}) 
       headland.closePath();
     }
     if (lod === 0) {
-      // Stones turned up by the plough, and flowers along crop margins.
+      // Stones turned up by the plough, and flowers along crop margins,
+      // both kept close to the edge.
       const stones = Math.round(length * (worked ? 7 : 3));
       for (let k = 0; k < stones; k++) {
-        const t = hash(seed, k + e * 131, 811), into = margin * (.2 + hash(seed, k + e * 131, 812) * 2.2);
+        const t = hash(seed, k + e * 131, 811), into = margin * (.1 + hash(seed, k + e * 131, 812) * 1.1);
         flecks.push({kind: 'stone', at: project(a[0] + du * t + nu * into, a[1] + dv * t + nv * into),
           r: hash(seed, k + e * 131, 813)});
       }
       if (crop && !frozen && season !== 'autumn' && season !== 'winter') {
         const flowers = Math.round(length * 8);
         for (let k = 0; k < flowers; k++) {
-          const t = hash(seed, k + e * 173, 821), into = margin * (.7 + hash(seed, k + e * 173, 822) * 1.1);
+          const t = hash(seed, k + e * 173, 821), into = margin * (.25 + hash(seed, k + e * 173, 822) * .5);
           flecks.push({kind: 'flower', at: project(a[0] + du * t + nu * into, a[1] + dv * t + nv * into),
             r: hash(seed, k + e * 173, 823)});
         }
