@@ -87,6 +87,10 @@ export function fieldsOverlap(a, b) {
 }
 export function fieldOverlapsRect(field, rect) {
   if (field.u0 >= rect.u1 || field.u1 <= rect.u0 || field.v0 >= rect.v1 || field.v1 <= rect.v0) return false;
+  // Road and building guides query a whole patch of individual cells.
+  if (rect.u1-rect.u0 === CELL && rect.v1-rect.v0 === CELL &&
+      snapGrid(rect.u0) === rect.u0 && snapGrid(rect.v0) === rect.v0)
+    return fieldHasCell(field,rect.u0,rect.v0);
   return fieldCells(field).some(([u, v]) => u < rect.u1 && u + CELL > rect.u0 && v < rect.v1 && v + CELL > rect.v0);
 }
 

@@ -91,7 +91,8 @@ function drawEffects({active,wheel,light,ink,effects,phase},seconds){
 }
 export function createBuildingRenderer(pixi,world,manager,settlements){
   const selection=new pixi.Graphics(),layer=new pixi.Container({sortableChildren:true}),preview=new pixi.Container(),outline=new pixi.Graphics(),entranceMarker=new pixi.Graphics();
-  preview.addChild(outline,entranceMarker);world.addChild(selection,layer,preview);
+  const guide=new pixi.Graphics(),blocked=new pixi.Graphics();
+  preview.addChild(guide,outline,blocked,entranceMarker);world.addChild(selection,layer,preview);
   const entries=new Map(),textures=new Map(),sites=settlements.sites.map((site,i)=>({site,key:i,bounds:sceneryBounds(site)}));
   const pasturePlans=new WeakMap();
   let ghost=null,ghostKey="",previousPlacement=null,dirty=true,currentLOD=2,roadRevision=pastureRoadRevision;
@@ -168,19 +169,15 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
   }
   function drawFootprint(graphic,rect,color,fillAlpha,width){graphic.clear();if(!rect)return;
     graphic.poly(fieldCorners(rect).flat()).fill({color,alpha:fillAlpha}).stroke({color,width,alpha:.95});}
-  function drawPreviewGrid(rect,color,zoom){if(!rect||zoom<1.5)return;
-    if(rect.poly){
-      // Diagonal cells: lines parallel to the two 45° sides, one grid step apart.
-      const [p0,p1,,p3]=rect.poly,a=Math.round((p1[0]-p0[0])/PLACEMENT_CELL_SIZE),b=Math.round((p3[0]-p0[0])/PLACEMENT_CELL_SIZE);
-      const along=[PLACEMENT_CELL_SIZE,-PLACEMENT_CELL_SIZE],across=[PLACEMENT_CELL_SIZE,PLACEMENT_CELL_SIZE];
-      const at=(i,j)=>project(p0[0]+along[0]*i+across[0]*j,p0[1]+along[1]*i+across[1]*j);
-      for(let i=1;i<a;i++)outline.moveTo(...at(i,0)).lineTo(...at(i,b));
-      for(let j=1;j<b;j++)outline.moveTo(...at(0,j)).lineTo(...at(a,j));
-    }else{
-      for(let u=rect.u0+PLACEMENT_CELL_SIZE;u<rect.u1;u+=PLACEMENT_CELL_SIZE)outline.moveTo(...project(u,rect.v0)).lineTo(...project(u,rect.v1));
-      for(let v=rect.v0+PLACEMENT_CELL_SIZE;v<rect.v1;v+=PLACEMENT_CELL_SIZE)outline.moveTo(...project(rect.u0,v)).lineTo(...project(rect.u1,v));
-    }
-    outline.stroke({color,width:1/zoom,alpha:.35});}
+  function drawPreviewGrid(grid,zoom){
+    guide.clear();
+    blocked.clear();
+    if(!grid)return;
+    for(const [a,b] of grid.lines)guide.moveTo(...a).lineTo(...b);
+    guide.stroke({color:0xfff2bd,width:.9/zoom,alpha:.65});
+    for(const quad of grid.blocked)blocked.poly(quad.flat())
+      .fill({color:0xbc2825,alpha:.5}).stroke({color:0xff7569,width:1/zoom,alpha:.85});
+  }
   // Entrance marker: the door wall picked out in a bright band, with an arrow
   // on the ground outside it pointing in. Drawn above the ghost so walls and
   // roofs never hide it, and sized in map cells so it scales with the site.
@@ -212,12 +209,13 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
       const key=rect?[placement.type,placement.rotation,Boolean(rect.poly),placement.waterEdge,lod,frozen,plan?.key,siteSeed(rect),isPasture(placement.type)?null:plantingSeed(rect),placement.stallCanopy,placement.stallSeed].join('/'):'';
       if(ghostKey!==key){if(ghost)discard(ghost.sprite,ghost.asset);ghostKey=key;ghost=null;
         if(rect){const asset=buildingAsset({...rect,...placement},lod,frozen,plan,true);ghost={asset,sprite:add(asset,preview)};
+          preview.setChildIndex(blocked,preview.children.length-1);
           preview.setChildIndex(entranceMarker,preview.children.length-1);}}
       if(ghost){const [x,y]=project(...buildingOrigin(rect)),{left,top}=ghost.asset.surface;
         ghost.sprite.position.set(x+left,y+top);ghost.sprite.alpha=.66;ghost.sprite.tint=placement.reason?0xff9e92:0xb3f0b3;}
       for(const [key,asset] of textures){if(textures.size<=192)break;if(asset.users>0)continue;textures.delete(key);asset.texture.destroy(true);}
       const color=placement?.reason?0xff7669:0xace182;
-      drawFootprint(outline,rect,color,.32,2/camera.zoom);drawPreviewGrid(rect,color,camera.zoom);
+      drawFootprint(outline,rect,color,.32,2/camera.zoom);drawPreviewGrid(placement?.grid,camera.zoom);
       drawEntrance(placement,camera.zoom);return lod;
     },
     animate(now){if(!entries.size)return false;const seconds=now/1000;let updated=0;

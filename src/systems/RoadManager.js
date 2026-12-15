@@ -168,6 +168,10 @@ export class RoadManager extends EventTarget {
     this.dispatchEvent(new CustomEvent("roaddemolished",{detail:section}));
     return true;
   }
+  cellReason(u,v) {
+    const half = PLACEMENT_CELL_SIZE / 2;
+    return this.startReason([u+half,v+half]);
+  }
   startReason([u,v]) {
     const [x,y]=project(u,v);
     const {landAt,waterways,obstacle}=this.#site;

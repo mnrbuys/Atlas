@@ -1,3 +1,4 @@
+import { placementGrid } from "../render/placement-grid.js";
 import { buildingLOD } from "../systems/BuildingRenderer.js";
 import { BUILD_CATEGORIES, BUILDINGS, buildingFootprint, entranceSegment, placementHint } from "../systems/BuildingManager.js";
 import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE, project, snapPlacementCell, unproject } from "../world/grid.js";
@@ -174,7 +175,8 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
     if (!force && placement?.rect?.u0 === u && placement.rect.v0 === v
       && placement.rotation === rotation && placement.diagonal === diagonal) return;
     const result = manager.validate(blueprint.id, u, v, rotation, diagonal);
-    placement = {type: blueprint.id, rotation, diagonal, ...result, ...appearance};
+    const grid = placementGrid([u+size.u1/2,v+size.v1/2], (x,y)=>manager.cellReason(blueprint.id,x,y));
+    placement = {type: blueprint.id, rotation, diagonal, grid, ...result, ...appearance};
     const facing = entranceFacing(placement);
     message(blueprint.name + " · " + (result.reason || "Ready to build") + (facing ? " · Entrance faces " + facing : ""),
       Boolean(result.reason));

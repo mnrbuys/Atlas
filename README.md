@@ -86,7 +86,7 @@ Run the simulation and routing checks with `node --test` on Node.js 22 or later.
 
 Build a **Small Farmhouse** or **Farmhouse** under **Construct → Farming & Food**. Assign adults there, then open **Pastures/Fields → Field**. Drag a rectangle or mark corners on open ground in the same village. The nearest local farmhouse takes responsibility for the plot. The field inspector shows its number, workforce and progress.
 
-When placing a field or pasture, the ringed diamond marks the next snapped corner. Red cells show blocked ground. The solid yellow line follows the next corner from the first click, and the dashed line previews how the boundary will close. Click the green starting corner, double-click or press **Enter** to finish. Right-click or press **Backspace** to undo one corner.
+When placing a field or pasture, the ringed diamond marks the next snapped corner. A 9 × 9 guide follows the corner, with blocked cells in red. The solid yellow line follows the next corner from the first click, and the dashed line previews how the boundary will close. Click the green starting corner, double-click or press **Enter** to finish. Right-click or press **Backspace** to undo one corner.
 
 New fields start **unplowed** and fallow. Select a crop to queue plowing, or use **Plow field** to prepare bare soil before deciding what to grow. Farmers work separate rows along the longer axis, turning at the ends. They sow barley and flax in March–April and wheat and rye in October–November. Growth continues without labour after sowing. Crops ripen in August and remain standing until harvested. Without workers, unfinished rows wait for someone to resume them.
 
@@ -98,7 +98,7 @@ Harvested crops wait in bundles on the field. Farmers carry up to six units per 
 
 ## Construction
 
-Open **Construct** to browse 43 structures across eight categories. Choose a blueprint and place it with a click or tap. Each world tile has an 8 × 8 construction grid. Footprint sizes are shown in the menu. Green previews indicate a clear site and red previews give the blocking reason. Use **Rotate** or **Q** to turn the blueprint, and **Escape**, right-click, or **Cancel** to leave placement.
+Open **Construct** to browse 43 structures across eight categories. Choose a blueprint and place it with a click or tap. Each world tile has an 8 × 8 construction grid. Footprint sizes are shown in the menu. The 9 × 9 guide around the blueprint marks individual blocked cells in red. Green previews indicate a clear site and red previews give the blocking reason. Use **Rotate** or **Q** to turn the blueprint, and **Escape**, right-click, or **Cancel** to leave placement.
 
 Each named town starts with one staffed **Builders’ Workshop**. Place more under **Construct → Civic**. Select a workshop to assign up to three adults. Builders walk to the oldest reachable project with room for them. Up to three builders can work together on one site. Their skill increases with time spent hammering and makes subsequent work faster. Larger buildings and stone structures take longer.
 
@@ -116,4 +116,4 @@ Building detail follows the zoom. Above 1.1×, structures show timber bracing, r
 
 Villagers walk at normal speed on open ground and farm tracks, 1.2× on gravel and 1.5× on stone. The bonuses apply to errands, trips to work and deliveries.
 
-Choose **Road**, select a surface, and click or tap to add points of intersection (PIs) to the draft. Grid mode snaps PIs to cell centres on the 8 × 8 grid and allows straight runs along either axis or at 45°. Freeform places each PI at the cursor and offers straight or curved corners. Right-click removes the latest PI. Double-click near the last PI or choose **Build Road** to construct the draft. Escape closes the tool. **Demolish** removes the road segment you click between PIs. Bridge decks and ramps are treated as one crossing.
+Choose **Road**, select a surface, and click or tap to add points of intersection (PIs) to the draft. Red cells in the 9 × 9 guide show where a road cannot start or end. Grid mode snaps PIs to cell centres on the 8 × 8 grid and allows straight runs along either axis or at 45°. Freeform places each PI at the cursor and offers straight or curved corners. Right-click removes the latest PI. Double-click near the last PI or choose **Build Road** to construct the draft. Escape closes the tool. **Demolish** removes the road segment you click between PIs. Bridge decks and ramps are treated as one crossing.

@@ -1,3 +1,4 @@
+import { drawPlacementGrid } from "../render/placement-grid.js";
 import { clamp } from "../math.js";
 import { WOODLAND_BIOMES, MAP_HEIGHT, MAP_WIDTH } from "../config.js";
 import { initFarm, resetRows, isResting, RECOVERY_TARGET, prepareField, workFields, cancelFieldWork } from "./FarmWork.js";
@@ -568,35 +569,6 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
     });
     context.closePath();
   }
-  function drawGrid(target) {
-    const step = PLACEMENT_CELL_SIZE;
-    const radius = clamp(Math.ceil(32/camera.zoom),10,16)*step;
-    const [u,v] = target;
-    let left=u-radius, top=v-radius, right=u+radius, bottom=v+radius;
-    // Keep the whole draft on the grid, even when the cursor moves away
-    // from the starting corner. Never scan an unbounded invalid draft.
-    const points = preview?.poly ?? vertices;
-    for (const [x,y] of points) {
-      if (Math.abs(x-u)>MAX_SIDE || Math.abs(y-v)>MAX_SIDE) continue;
-      left=Math.min(left,x-2*step); right=Math.max(right,x+2*step);
-      top=Math.min(top,y-2*step); bottom=Math.max(bottom,y+2*step);
-    }
-
-    context.beginPath();
-    for (let x=left;x<=right;x+=step) trace([[x,top],[x,bottom]],false);
-    for (let y=top;y<=bottom;y+=step) trace([[left,y],[right,y]],false);
-    context.strokeStyle="#27221360"; context.lineWidth=1.8; context.stroke();
-    context.strokeStyle="#fff2bd99"; context.lineWidth=.85; context.stroke();
-
-    context.beginPath();
-    for (let x=left;x<right;x+=step) for (let y=top;y<bottom;y+=step) {
-      if (manager.cellReason(x,y,editing))
-        trace([[x,y],[x+step,y],[x+step,y+step],[x,y+step]]);
-    }
-    context.fillStyle="#bc28257d"; context.fill();
-    context.strokeStyle="#ff7569da"; context.lineWidth=1; context.stroke();
-  }
-
   function boundary(points,closed=false) {
     context.beginPath();
     trace(points,closed);
@@ -684,7 +656,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
         context.fillStyle = flashUntil ? "#f1685170" : invalid ? "#d0a34e48" : "#cbd65d55";
         context.fill();
       }
-      drawGrid(next);
+      drawPlacementGrid(context,camera,next,(u,v)=>manager.cellReason(u,v,editing));
       if (editing) {
         context.beginPath();
         outline(editing);

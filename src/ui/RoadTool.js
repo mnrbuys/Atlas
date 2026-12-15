@@ -1,9 +1,10 @@
+import { drawPlacementGrid } from "../render/placement-grid.js";
 import { paintRoadSample, roadWidth } from "../render/roads.js";
 import { drawIcon } from "./decoration.js";
-import { MAP_HEIGHT, MAP_WIDTH, TERRAIN_FADE_END } from "../config.js";
+import { TERRAIN_FADE_END } from "../config.js";
 import { clamp } from "../math.js";
 import { ROAD_SURFACES } from "../world/roads.js";
-import { PLACEMENT_CELL_SIZE, project, snapPlacementCell, snapPlacementCenter, snapGridRun, unproject } from "../world/grid.js";
+import { project, snapPlacementCenter, snapGridRun, unproject } from "../world/grid.js";
 
 export function bindRoadTool(map, camera, roads, {focus,onStart}) {
   const button=document.getElementById("road-toggle");
@@ -145,18 +146,7 @@ export function bindRoadTool(map, camera, roads, {focus,onStart}) {
   function guide() {
     const focus=pointer?unproject(...camera.worldAt(...pointer)):pis.at(-1);
     if (!focus) return;
-    const [u,v]=focus.map(snapPlacementCell),step=PLACEMENT_CELL_SIZE;
-    const west=Math.max(0,u-4*step),east=Math.min(MAP_WIDTH,u+5*step);
-    const north=Math.max(0,v-4*step),south=Math.min(MAP_HEIGHT,v+5*step);
-    if (east<=west||south<=north) return;
-    ink.beginPath();
-    for (let col=west;col<=east;col+=step) {
-      ink.moveTo(...screen([col,north]));ink.lineTo(...screen([col,south]));
-    }
-    for (let row=north;row<=south;row+=step) {
-      ink.moveTo(...screen([west,row]));ink.lineTo(...screen([east,row]));
-    }
-    ink.lineWidth=.8;ink.strokeStyle="#f6ecc966";ink.stroke();
+    drawPlacementGrid(ink,camera,focus,(u,v)=>roads.cellReason(u,v));
   }
   function drawAlignment(color) {
     if (!preview?.points||preview.points.length<2) return;

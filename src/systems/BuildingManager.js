@@ -231,6 +231,29 @@ export class BuildingManager extends EventTarget {
   // Accepts a grid rectangle or another footprint (square or diagonal).
   overlaps(rect){return this.buildings.some(b=>rect.poly?footprintsOverlap(rect,b):footprintOverlapsRect(b,rect));}
   buildingAt(u,v){return this.buildings.find(b=>fieldContains(b,u,v))??null;}
+  #overlapReason(rect){
+    if(this.overlaps(rect))return "That site overlaps a building.";
+    // Shaped plots only block the cells they cover, not their bounding box.
+    const fields=this.fieldManager.fields??[];
+    const fieldOverlap=rect.poly?fields.some(field=>fieldsOverlap(field,rect))
+      :this.fieldManager.overlapsRect?this.fieldManager.overlapsRect(rect):fields.some(field=>intersects(field,rect));
+    return fieldOverlap?"That site overlaps a designated field.":"";
+  }
+  #terrainReason(type,index,x,y){
+    const {terrain}=this;
+    if(index<0)return "Build inside the map bounds.";
+    if(!terrain.land[index]||terrain.estuary[index]||terrain.lake?.[index]||(!this.#occupiedCell&&terrain.channel[index]))return "The footprint must be on dry land.";
+    if(BUILDINGS[type].constraint==="rock"&&!ROCK.has(terrain.biomeAt(x,y)))return placementHint(type);
+    return "";
+  }
+  // Water frontage and nearby woodland depend on the whole footprint.
+  // Only mark obstacles that rule out this individual cell.
+  cellReason(type,u,v){
+    const x=Math.floor(u),y=Math.floor(v),index=this.terrain.index(x,y);
+    return this.#terrainReason(type,index,x,y)
+      || this.#overlapReason({u0:u,v0:v,u1:u+PLACEMENT_CELL_SIZE,v1:v+PLACEMENT_CELL_SIZE})
+      || this.#occupiedCell?.(u,v,index,PLACEMENT_CELL_SIZE) || "";
+  }
   validate(type,u,v,rotation=0,diagonal=false){
     if(!Object.hasOwn(BUILDINGS,type)||!Number.isInteger(rotation)||rotation<0||rotation>3)return {reason:"Choose a building and orientation."};
     const rect=buildingFootprint(type,u,v,rotation,Boolean(diagonal)),{u0,v0,u1,v1}=rect,{terrain}=this,{constraint}=BUILDINGS[type];
@@ -238,12 +261,8 @@ export class BuildingManager extends EventTarget {
     if(![u,v].every(value=>Number.isInteger(value*PLACEMENT_CELLS_PER_TILE)))return blocked("Snap the footprint to the construction grid.");
     const firstU=Math.floor(u0),firstV=Math.floor(v0),lastU=Math.ceil(u1)-1,lastV=Math.ceil(v1)-1;
     if(terrain.index(firstU,firstV)<0||terrain.index(lastU,lastV)<0)return blocked("Build inside the map bounds.");
-    if(this.overlaps(rect))return blocked("That site overlaps a building.");
-    // Shaped plots only block the cells they cover, not their bounding box.
-    const fields=this.fieldManager.fields??[];
-    const fieldOverlap=rect.poly?fields.some(field=>fieldsOverlap(field,rect))
-      :this.fieldManager.overlapsRect?this.fieldManager.overlapsRect(rect):fields.some(field=>intersects(field,rect));
-    if(fieldOverlap)return blocked("That site overlaps a designated field.");
+    const overlap=this.#overlapReason(rect);
+    if(overlap)return blocked(overlap);
     const cells=buildingCells(rect);
     // Map tiles under the footprint; a diagonal site only claims the tiles its cells touch.
     const tileKey=(x,y)=>x+","+y,tiles=new Map();
@@ -252,11 +271,9 @@ export class BuildingManager extends EventTarget {
     let woodland=false;
     for(const [x,y] of tiles.values()){
       const index=terrain.index(x,y);
-      if(index<0)return blocked("Build inside the map bounds.");
-      if(!terrain.land[index]||terrain.estuary[index]||terrain.lake?.[index]||(!this.#occupiedCell&&terrain.channel[index]))return blocked("The footprint must be on dry land.");
-      const biome=terrain.biomeAt(x,y);
-      if(constraint==="rock"&&!ROCK.has(biome))return blocked(placementHint(type));
-      woodland ||= WOODLAND_BIOMES.has(biome);
+      const reason=this.#terrainReason(type,index,x,y);
+      if(reason)return blocked(reason);
+      if(constraint==="wood")woodland ||= WOODLAND_BIOMES.has(terrain.biomeAt(x,y));
     }
     const neighbors=[];
     if((constraint==="wood"&&!woodland)||(constraint==="water"&&!this.#waterAccess)){
