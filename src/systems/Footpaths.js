@@ -3,7 +3,9 @@ import { entranceSegment } from "./BuildingManager.js";
 import { HARBOUR_TYPES, isHarbourStructure } from "./harbour.js";
 import { PLACEMENT_CELLS_PER_TILE as GRID, project, unproject } from "../world/grid.js";
 
-export const WALK_SPEED = 8; // placement cells per day
+// Placement cells per day for workers walking to fields and building sites.
+// Halved from 8 so figures stroll rather than hurry across the map.
+export const WALK_SPEED = 4;
 // Each cell owns half of the step on either side of its centre. Spend
 // the time budget up to each boundary before changing speed. Extra time
 // at the destination is for visiting or working, at the normal rate.
