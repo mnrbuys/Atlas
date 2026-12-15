@@ -2,12 +2,13 @@ import { makeFieldSurface as originalFieldSurface } from './cropland.js';
 import { fieldCorners } from '../systems/FieldManager.js';
 import { project, PLACEMENT_CELL_SIZE } from '../world/grid.js';
 import { hash } from '../math.js';
+import { paintFieldEdges } from './field-edges.js';
 
 // Apply detail to the already-generated field texture without changing its
 // footprint, vegetation or crop growth simulation.
 export function makeFieldSurface(field, frozen, soil, terrain, waterways, season, lod, growth, wind) {
   const surface = originalFieldSurface(field, frozen, soil, terrain, waterways, season, lod, growth, wind);
-  if (lod !== 0 || field.stage !== 'Plowed') return surface;
+  if (lod >= 2) return surface;
   const ctx = surface.canvas.getContext('2d');
   const scaleX = surface.canvas.width / surface.width;
   const scaleY = surface.canvas.height / surface.height;
@@ -20,6 +21,14 @@ export function makeFieldSurface(field, frozen, soil, terrain, waterways, season
   ctx.clip();
   // Draw only where the soil was painted, preserving the feathered margin.
   ctx.globalCompositeOperation = 'source-atop';
+  if (lod === 0 && field.stage === 'Plowed') paintFurrows(ctx, field, frozen);
+  // Step 5: ragged grassy margins, headlands, stones and field flowers.
+  paintFieldEdges(ctx, field, {frozen, season, lod, soil, stage: field.stage});
+  ctx.restore();
+  return surface;
+}
+
+function paintFurrows(ctx, field, frozen) {
   const {u0,u1,v0,v1,id} = field;
   const alongU = u1-u0 >= v1-v0;
   const start = alongU ? u0 : v0, end = alongU ? u1 : v1;
@@ -47,8 +56,6 @@ export function makeFieldSurface(field, frozen, soil, terrain, waterways, season
       }
     }
   }
-  ctx.restore();
-  return surface;
 }
 
 // Both stage textures have identical bounds. Copy just the newly worked strip
