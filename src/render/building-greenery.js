@@ -1,5 +1,6 @@
 import { hash } from '../math.js';
 import { project } from '../world/grid.js';
+import { addBuildingYard } from './building-yard.js';
 
 const slots=[[.07,.08],[.93,.08],[.93,.93],[.07,.93]];
 const flowers=['#d7b661','#c98ca7','#e3d6b3','#aa98c2'];
@@ -8,6 +9,8 @@ function oval(c,x,y,rx,ry,color){c.beginPath();c.ellipse(x,y,rx,ry,0,0,Math.PI*2
 // Paint behind the existing artwork. Roots stay within the plot and off the
 // water-facing edge; silhouettes cannot cover doors, props, or windows.
 export function addBuildingGreenery(surface,building,seed,frozen,lod){
+  // Step 4: yard props, kitchen beds and trodden earth inside the footprint.
+  addBuildingYard(surface,building,seed,frozen,lod);
   const {context:c,canvas,left,top,width,height}=surface;
   const sx=canvas.width/width,sy=canvas.height/height;
   const {type,u1,v1,waterEdge}=building;
