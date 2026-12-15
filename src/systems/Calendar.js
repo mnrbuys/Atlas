@@ -57,6 +57,12 @@ export class Calendar {
     if (TIME_SPEEDS.includes(speed)) this.#speed = speed;
   }
 
+  // Loading a saved game resumes the clock exactly where it stopped.
+  restore(tick, speed = this.#speed) {
+    if (Number.isFinite(tick) && tick >= 0) this.#tick = tick;
+    this.setSpeed(speed);
+  }
+
   advance(seconds) {
     if (Number.isFinite(seconds) && seconds > 0) this.#tick += seconds * this.#speed / SECONDS_PER_DAY_AT_NORMAL_SPEED;
   }
