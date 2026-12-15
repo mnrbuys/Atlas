@@ -71,6 +71,8 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
   let cursor = null;
   let placement = null;
   let appearance = null;
+  // A founding grant: the next building is raised at once, without builders.
+  let grant = null;
   function showCategory(id, focusTab = false) {
     currentCategory = id;
     for (const [category, tab] of categories) {
@@ -136,19 +138,29 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
     if (status.textContent !== text) status.textContent = text;
     status.classList.toggle("blocked", invalid);
   }
+  // Dropping a grant (cancel, Escape or another tool) tells its owner, so
+  // the founding panel can offer it again.
+  function releaseGrant() {
+    const dropped = grant;
+    grant = null;
+    dropped?.onCancel?.();
+  }
   function finish(text = "") {
     blueprint = null;
     appearance = null;
     placement = null;
     cursor = null;
+    releaseGrant();
     map.classList.remove("placing-building");
     actions.hidden = true;
     message(text);
   }
-  function start(entry) {
+  function start(entry, options = null) {
     onStart();
     focus();
     open(false);
+    if (grant !== options) releaseGrant();
+    grant = options;
     blueprint = entry;
     appearance = entry.id === "market-stall" ? randomStallAppearance() : null;
     heading = 0;
@@ -156,7 +168,8 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
     placement = null;
     map.classList.add("placing-building");
     actions.hidden = false;
-    message(entry.name + " · " + PLACEMENT_CELLS_PER_TILE + " × " + PLACEMENT_CELLS_PER_TILE + " grid per tile. Q rotates clockwise in 45° steps; the arrow marks the entrance. " + placementHint(entry.id));
+    message(entry.name + (grant ? " · " + grant.label : "") + " · " + PLACEMENT_CELLS_PER_TILE + " × " + PLACEMENT_CELLS_PER_TILE
+      + " grid per tile. Q rotates clockwise in 45° steps; the arrow marks the entrance. " + placementHint(entry.id));
     rotate.focus();
   }
   function update(force = false) {
@@ -174,12 +187,14 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
     const v = snapPlacementCell(cv - size.v1 / 2 + PLACEMENT_CELL_SIZE / 2);
     if (!force && placement?.rect?.u0 === u && placement.rect.v0 === v
       && placement.rotation === rotation && placement.diagonal === diagonal) return;
-    const result = manager.validate(blueprint.id, u, v, rotation, diagonal);
+    let result = manager.validate(blueprint.id, u, v, rotation, diagonal);
+    const extra = !result.reason && grant?.check?.(result.rect);
+    if (extra) result = {...result, reason: extra};
     const grid = placementGrid([u+size.u1/2,v+size.v1/2], (x,y)=>manager.cellReason(blueprint.id,x,y));
     placement = {type: blueprint.id, rotation, diagonal, grid, ...result, ...appearance};
     const facing = entranceFacing(placement);
-    message(blueprint.name + " · " + (result.reason || "Ready to build") + (facing ? " · Entrance faces " + facing : ""),
-      Boolean(result.reason));
+    message(blueprint.name + " · " + (result.reason || (grant ? "Ready · " + grant.label : "Ready to build"))
+      + (facing ? " · Entrance faces " + facing : ""), Boolean(result.reason));
   }
   function rotatePlan() {
     if (!blueprint) return;
@@ -225,13 +240,31 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
     get placement() { return placement; },
     update,
     cancel() { finish(); open(false); },
+    // Place one building of this type straight away, with no construction
+    // site. `check(rect)` may add a placement rule; `onPlaced` and
+    // `onCancel` report the outcome.
+    grant(type, options = {}) {
+      const entry = BUILDINGS[type];
+      if (!entry) return false;
+      start(entry, {label: "Raised at once", ...options});
+      return true;
+    },
     placeAt(x, y) {
       if (!blueprint) return false;
       cursor = [x, y];
       update(true);
       if (!placement || placement.reason) return true;
-      const building = manager.place(blueprint.id, placement.rect.u0, placement.rect.v0,
-        headingRotation(heading), appearance, headingDiagonal(heading));
+      const args = [blueprint.id, placement.rect.u0, placement.rect.v0, headingRotation(heading), appearance, headingDiagonal(heading)];
+      if (grant) {
+        const building = manager.create(...args);
+        if (!building) return true;
+        const done = grant;
+        grant = null;
+        finish(blueprint.name + " · Built and ready for work.");
+        done.onPlaced?.(building);
+        return true;
+      }
+      const building = manager.place(...args);
       if (building) finish(blueprint.name + " · Construction site placed.");
       return true;
     },
