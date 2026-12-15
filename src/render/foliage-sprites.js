@@ -27,14 +27,16 @@ const AUTUMN = [
 ];
 const FROST = ["#4c5e50", "#87988a", "#bac7bb", "#e5edf1"];
 
+// Step 3 redraw: crowns sit higher so more trunk shows, broadleaf crowns are
+// lopsided with notches, and every crown is shaded darker underneath.
 const TREE_SHAPES = {
-  oak: { bark: "#837158", trunk: 5.8, forks: [[24,52],[59,42],[77,50]], center: [48, 46, 22, .81], spread: [27, 16], lobes: 12 },
-  beech: { bark: "#9a9580", trunk: 4.6, forks: [[34,43],[60,40]], center: [48, 35, 19, 1.2], spread: [16, 24], lobes: 11 },
-  birch: { bark: "#c6c4ad", trunk: 3.8, forks: [[29,49],[57,30],[63,59]], center: [46, 33, 13, 1.08], spread: [22, 23], lobes: 11 },
-  pine: { bark: "#998164", trunk: 4.2, forks: [[29,42],[68,39],[66,55]], center: [52, 31, 19, .79], spread: [20, 19], lobes: 11 },
-  willow: { bark: "#7b7650", trunk: 5.2, forks: [[24,52],[68,48],[41,34]], center: [48, 45, 21, .9], spread: [25, 18], lobes: 13 },
-  alder: {bark: "#716758", trunk: 4.4, forks: [[31,45],[61,47],[47,28]], center: [49,39,17,1.18], spread: [18,22], lobes: 10},
-  rowan: {bark: "#a2987d", trunk: 3.9, forks: [[30,57],[66,48],[49,27]], center: [49,44,13,1.02], spread: [23,18], lobes: 11, buds: ["#9e4e3c","#c66d48"]},
+  oak: { bark: "#837158", trunk: 6.2, forks: [[24,49],[59,39],[77,47]], center: [48, 42, 22, .81], spread: [27, 16], lobes: 13 },
+  beech: { bark: "#9a9580", trunk: 4.9, forks: [[34,40],[60,37]], center: [48, 32, 19, 1.2], spread: [16, 24], lobes: 12 },
+  birch: { bark: "#c6c4ad", trunk: 3.8, forks: [[29,47],[57,28],[63,56]], center: [46, 31, 13, 1.08], spread: [22, 23], lobes: 11 },
+  pine: { bark: "#998164", trunk: 4.2, forks: [[29,40],[68,37],[66,52]], center: [52, 29, 19, .79], spread: [20, 19], lobes: 11 },
+  willow: { bark: "#7b7650", trunk: 5.6, forks: [[24,50],[68,46],[41,32]], center: [48, 43, 21, .9], spread: [25, 18], lobes: 14 },
+  alder: {bark: "#716758", trunk: 4.6, forks: [[31,42],[61,44],[47,26]], center: [49,36,17,1.18], spread: [18,22], lobes: 11},
+  rowan: {bark: "#a2987d", trunk: 3.9, forks: [[30,54],[66,45],[49,25]], center: [49,41,13,1.02], spread: [23,18], lobes: 11, buds: ["#9e4e3c","#c66d48"]},
 };
 
 const SHRUB_SHAPES = {
@@ -66,7 +68,7 @@ function lobe(context, x, y, radius, stretch, seed, colors, detail) {
   const points = [];
   for (let i = 0; i < 12; i++) {
     const angle = i * Math.PI / 6;
-    const size = radius * (.84 + hash(seed, i, 77) * .30);
+    const size = radius * (.80 + hash(seed, i, 77) * .38);
     points.push([x + Math.cos(angle) * size, y + Math.sin(angle) * size * stretch]);
   }
   context.beginPath();
@@ -105,19 +107,29 @@ function lobe(context, x, y, radius, stretch, seed, colors, detail) {
   context.globalAlpha = 1;
 }
 
-function paintTrunk(context, species, shape, variant, detail) {
+function trunkJoint(species, variant) {
   const lean = (hash(variant, 5, 26) - .5) * 6;
+  return [48 + lean, species === "oak" ? 68 : 59];
+}
+
+function paintTrunk(context, species, shape, variant, detail) {
   const root = [48, ROOT_Y];
-  const joint = [48 + lean, species === "oak" ? 70 : 61];
+  const joint = trunkJoint(species, variant);
   const tip = [shape.center[0], shape.center[1]];
+  const t = shape.trunk;
   context.lineCap = "round";
+  // Root flare so the trunk meets the ground rather than standing on it.
+  context.fillStyle = "#302e25";
+  path(context, [[root[0] - t * 1.15, root[1] + .6], [root[0] - t * .42, root[1] - 7],
+    [root[0] + t * .42, root[1] - 7], [root[0] + t * 1.2, root[1] + .6], [root[0], root[1] + 1.4]]);
+  context.fill();
   context.strokeStyle = "#302e25";
-  context.lineWidth = shape.trunk;
+  context.lineWidth = t;
   path(context, [root, joint, tip]);
   context.stroke();
   for (const [x, y] of shape.forks) {
     const fork = [mix(joint[0], x, .42), mix(joint[1], y, .61)];
-    context.lineWidth = .90 + shape.trunk * .32;
+    context.lineWidth = .90 + t * .32;
     path(context, [joint, fork, [x, y]]);
     context.stroke();
     if (detail) {
@@ -128,18 +140,36 @@ function paintTrunk(context, species, shape, variant, detail) {
       context.strokeStyle = "#302e25";
     }
   }
+  // Sunlit left flank of the bole.
   context.strokeStyle = shape.bark;
-  context.lineWidth = shape.trunk * (species === "birch" ? .68 : .37);
-  path(context, [[root[0] - .91, root[1] - 1], [joint[0] - .78, joint[1]], [tip[0] - .57, tip[1]]]);
+  context.lineWidth = t * (species === "birch" ? .68 : .40);
+  path(context, [[root[0] - t * .2, root[1] - 1], [joint[0] - t * .16, joint[1]], [tip[0] - .57, tip[1]]]);
   context.stroke();
   if (!detail) return;
-  for (let j = 0; j < 12; j++) {
-    const t = j / 12;
-    const x = mix(root[0], joint[0], t) - shape.trunk * .24;
-    const y = mix(root[1] - 1, joint[1], t);
+  for (let j = 0; j < 14; j++) {
+    const s = j / 14;
+    const x = mix(root[0], joint[0], s) - t * .24;
+    const y = mix(root[1] - 1, joint[1], s);
     context.fillStyle = species === "birch" ? "#5d6259" : "#4e3d2c9d";
-    context.fillRect(x, y, shape.trunk * (.13 + hash(variant, j, 6) * .30), .56);
+    context.fillRect(x, y, t * (.13 + hash(variant, j, 6) * .30), .56);
   }
+}
+
+// Limbs seen through gaps low in the crown.
+function paintVisibleLimbs(context, species, shape, variant) {
+  const joint = trunkJoint(species, variant);
+  context.save();
+  context.lineCap = "round";
+  context.globalAlpha = .62;
+  context.strokeStyle = "#302e25";
+  shape.forks.forEach(([x, y], i) => {
+    if (hash(variant, i, 705) < .35) return;
+    const fork = [mix(joint[0], x, .42), mix(joint[1], y, .61)];
+    context.lineWidth = .7 + shape.trunk * .22;
+    path(context, [fork, [mix(fork[0], x, .55), mix(fork[1], y, .55)]]);
+    context.stroke();
+  });
+  context.restore();
 }
 
 function drawWillowTwigs(context, seed, colors) {
@@ -147,7 +177,7 @@ function drawWillowTwigs(context, seed, colors) {
   for (let i = 0; i < 14; i++) {
     const x = 23 + i * 3.75;
     const height = 7 + hash(seed, i, 420) * 10;
-    const y = 51 + Math.sin(i / 13 * Math.PI) * 6;
+    const y = 49 + Math.sin(i / 13 * Math.PI) * 6;
     const dx = (hash(seed, i, 421) - .5) * 7;
     context.strokeStyle = i % 3 ? colors[1] : colors[2];
     context.lineWidth = .63 + hash(seed, i, 422) * .58;
@@ -185,13 +215,52 @@ function paintBareBranches(context, shape, variant, snow, detail) {
   }
 }
 
+const withAlpha = (rgb, alpha) => rgb.replace(")", " / " + alpha + ")");
+
+// Darken the underside and add a few deep pockets, applied to the crown only.
+function shadeCrown(context, shape, tones, variant, tree, detail) {
+  const [cx, cy, radius, stretch] = shape.center;
+  const [sx, sy] = shape.spread;
+  context.globalCompositeOperation = "source-atop";
+  const top = cy - sy * .15, bottom = cy + sy + radius * stretch * .9;
+  const under = context.createLinearGradient(0, top, 0, bottom);
+  under.addColorStop(0, withAlpha(tones[0], 0));
+  under.addColorStop(.55, withAlpha(tones[0], tree ? .32 : .22));
+  under.addColorStop(1, withAlpha(tones[0], tree ? .7 : .5));
+  context.fillStyle = under;
+  context.fillRect(0, top, SPRITE_WIDTH, SPRITE_HEIGHT - top);
+  // Shade falls away from the light on the right-hand side as well.
+  const side = context.createLinearGradient(cx - sx * .2, 0, cx + sx + radius * .8, 0);
+  side.addColorStop(0, withAlpha(tones[0], 0));
+  side.addColorStop(1, withAlpha(tones[0], .28));
+  context.fillStyle = side;
+  context.fillRect(cx - sx * .2, 0, SPRITE_WIDTH, SPRITE_HEIGHT);
+  if (tree) {
+    for (let i = 0; i < (detail ? 6 : 3); i++) {
+      const px = cx + (hash(variant, i, 711) - .5) * sx * 1.5;
+      const py = cy + (hash(variant, i, 712) - .3) * sy * 1.2;
+      const r = radius * (.22 + hash(variant, i, 713) * .22);
+      const pocket = context.createRadialGradient(px, py, 0, px, py, r);
+      pocket.addColorStop(0, withAlpha(tones[0], .55));
+      pocket.addColorStop(1, withAlpha(tones[0], 0));
+      context.fillStyle = pocket;
+      context.fillRect(px - r, py - r, r * 2, r * 2);
+    }
+  }
+  context.globalCompositeOperation = "source-over";
+}
+
 function makeSprite(species, variant, detail, season) {
-  const canvas = document.createElement("canvas");
   const resolution = detail ? 2 : 1;
-  canvas.width = SPRITE_WIDTH * resolution;
-  canvas.height = SPRITE_HEIGHT * resolution;
-  const context = canvas.getContext("2d");
-  context.scale(resolution, resolution);
+  const makeCanvas = () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = SPRITE_WIDTH * resolution;
+    canvas.height = SPRITE_HEIGHT * resolution;
+    const context = canvas.getContext("2d");
+    context.scale(resolution, resolution);
+    return [canvas, context];
+  };
+  const [canvas, context] = makeCanvas();
   const frozen = season === "winter";
   const autumn = season === "autumn" && !EVERGREEN.has(species);
   const tone = autumn ? mix(-24, 10, variant / 16) : mix(-28, 23, variant / 16);
@@ -217,33 +286,44 @@ function makeSprite(species, variant, detail, season) {
     paintBareBranches(context, shape, variant, frozen, detail);
     return canvas;
   }
+  const [crownCanvas, crown] = makeCanvas();
   const [cx, cy, radius, stretch] = shape.center;
   const [sx, sy] = shape.spread;
-  lobe(context, cx, cy + 4, radius, stretch, variant * 17, tones, detail);
+  // Per-tree asymmetry: the crown leans to one side and reaches further there.
+  const uneven = tree && species !== "pine";
+  const shift = uneven ? (hash(variant, species.length, 701) - .5) * sx * .3 : 0;
+  const heavy = hash(variant, 7, 702) * Math.PI * 2;
+  lobe(crown, cx + shift * .5, cy + 4, radius * (uneven ? .9 : 1), stretch, variant * 17, tones, detail);
   const lobes = [];
   for (let i = 0; i < shape.lobes; i++) {
+    // Notches: a few lobes left out so the outline is not a smooth blob.
+    if (uneven && hash(variant, i, 703) < .15) continue;
     const theta = i / shape.lobes * Math.PI * 2 + hash(variant, i, 73) * .48;
-    const reach = .43 + hash(variant, i, 95) * .55;
-    const x = cx + Math.cos(theta) * reach * sx;
-    const y = cy + Math.sin(theta) * reach * sy;
-    const width = radius * (species === "birch" ? .49 : .34) + hash(variant, i, 329) * 6.9;
+    const reach = (.43 + hash(variant, i, 95) * .55) * (uneven ? 1 + Math.cos(theta - heavy) * .16 : 1);
+    let width = radius * (species === "birch" ? .49 : .34) + hash(variant, i, 329) * 6.9;
+    if (uneven) width *= .8 + hash(variant, i, 704) * .42;
     const vertical = .64 + hash(variant, i, 328) * .32;
+    const x = clamp(cx + shift + Math.cos(theta) * reach * sx, 3 + width, SPRITE_WIDTH - 3 - width);
+    const y = Math.max(2 + width * vertical, cy + Math.sin(theta) * reach * sy);
     lobes.push([x, y, width, vertical, variant * 53 + i]);
   }
   if (species === "pine") {
-    lobes.push([29, 48, 14, .54, variant + 503], [64, 49, 15, .53, variant + 504], [53, 18, 10, .80, variant + 505]);
+    lobes.push([29, 46, 14, .54, variant + 503], [64, 47, 15, .53, variant + 504], [53, 16, 10, .80, variant + 505]);
   }
   lobes.sort((a, b) => b[1] - a[1] || b[0] - a[0]);
-  for (const [x, y, r, stretch, seed] of lobes) {
-    lobe(context, x, y, r, stretch, seed, tones, detail);
+  for (const [x, y, r, vertical, seed] of lobes) {
+    lobe(crown, x, y, r, vertical, seed, tones, detail);
     if (!frozen) continue;
     for (let j = 0; j < (detail ? 19 : 8); j++) {
       const spread = hash(seed, j, 655);
-      context.fillStyle = spread > .61 ? "#e5edf1e0" : "#c4d4d6da";
-      context.fillRect(x + (spread - .5) * r * 1.55, y - r * .34 - hash(seed,j,656) * r * .28,
+      crown.fillStyle = spread > .61 ? "#e5edf1e0" : "#c4d4d6da";
+      crown.fillRect(x + (spread - .5) * r * 1.55, y - r * .34 - hash(seed,j,656) * r * .28,
         .8 + spread * 2.9, .55 + spread * 1.25);
     }
   }
+  shadeCrown(crown, shape, tones, variant, Boolean(tree), detail);
+  context.drawImage(crownCanvas, 0, 0, SPRITE_WIDTH, SPRITE_HEIGHT);
+  if (tree && detail && species !== "pine") paintVisibleLimbs(context, species, shape, variant);
 
   if (species === "willow") drawWillowTwigs(context, variant, tones);
   if (shape.buds) {
