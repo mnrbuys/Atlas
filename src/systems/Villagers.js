@@ -1,6 +1,7 @@
 import { advanceConstruction, WORKSHOP } from "./Construction.js";
 import { BUILDINGS } from "./BuildingManager.js";
 import { DAYS_PER_MONTH, MONTHS_PER_YEAR } from "./Calendar.js";
+import { PLACEMENT_CELL_SIZE as CELL } from "../world/grid.js";
 import { hash } from "../math.js";
 
 const YEAR = DAYS_PER_MONTH * MONTHS_PER_YEAR;
@@ -9,6 +10,10 @@ const STARVATION = 21;
 const PORTIONS = 24;
 export const HIGH_MORALE = 85;
 export const LOW_MORALE = 75;
+// New settlers bring three months of provisions and stay through their
+// first year, even while they are still sleeping in the open.
+export const SETTLER_PROVISION_DAYS = 3 * DAYS_PER_MONTH;
+export const SETTLER_GRACE_DAYS = YEAR;
 const FOOD = ["Bread", "Fish", "Smoked Fish", "Game", "Cheese", "Meat", "Raw Milk"];
 const SKILLS = ["Unskilled", "Skilled", "Highly skilled"];
 const TRADES = {
@@ -62,6 +67,11 @@ export class Village {
   elapsed = 0;
   revision = 0;
   nextFamily = 1;
+  // Founding square (grid rectangle) and the days left before unsettled
+  // newcomers will consider leaving.
+  square = null;
+  grace = 0;
+  #yards = new Map();
 
   constructor(name, sites, seed, anchor = sites[0]) {
     this.name = name;
@@ -69,6 +79,22 @@ export class Village {
     this.seed = seed;
     [this.u,this.v] = centre(anchor);
     this.refresh();
+  }
+
+  // Two cells on the founding square for each homeless resident: where they
+  // camp and where they wander to between errands.
+  yard(p) {
+    if (!this.square) return null;
+    let spots = this.#yards.get(p.id);
+    if (!spots) {
+      const {u0,v0,u1} = this.square, n = Math.max(1, Math.round((u1-u0)/CELL));
+      const cell = i => [u0+(i%n+.5)*CELL, v0+(Math.floor(i/n)+.5)*CELL];
+      const first = Math.floor(hash(p.key,31)*n*n);
+      const second = (first + 1 + Math.floor(hash(p.key,32)*(n*n-1))) % (n*n);
+      spots = [cell(first), cell(second)];
+      this.#yards.set(p.id, spots);
+    }
+    return spots;
   }
 
   person(gender, age, surname, family, parents = [], status = "Resident") {
@@ -250,7 +276,7 @@ export class Village {
         this.occupants(b).every(p => !p.family));
       if (vacant) this.arrive(beds(vacant) >= 3 ? 3 : 1);
       else if (shared) this.arrive(1);
-    } else if (this.residents.length && this.morale < LOW_MORALE) {
+    } else if (this.residents.length && this.morale < LOW_MORALE && !(this.grace > 0)) {
       const first = this.residents.reduce((a,b) => a.morale <= b.morale ? a : b);
       for (const p of [...this.residents]) {
         if (p === first || (first.family && p.family === first.family)) this.remove(p,"Moved away");
@@ -292,6 +318,7 @@ export class Village {
 
   nextDay() {
     this.elapsed++;
+    if (this.grace > 0) this.grace--;
     // Give first claim on scarce food to the hungriest residents.
     for (const p of [...this.residents].sort((a,b) => b.hunger-a.hunger)) {
       if (this.elapsed % YEAR === p.birthday) p.age++;
@@ -365,6 +392,23 @@ export class Villagers {
     };
     manager.addEventListener("footprintchange", updateSite);
     manager.addEventListener("completed", updateSite);
+  }
+
+  // A new game's first hamlet: a family of four, a family of three and a
+  // lone settler (eight people) gathered on the founding square with
+  // provisions. They have no buildings yet; the first ones they gain join
+  // this village because they stand within reach of its centre.
+  found(name, square, seed = 7001 + this.villages.length) {
+    const village = new Village(name, [], seed, square);
+    village.square = {u0:square.u0, v0:square.v0, u1:square.u1, v1:square.v1};
+    village.grace = SETTLER_GRACE_DAYS;
+    village.arrive(4);
+    village.arrive(3);
+    village.arrive(1);
+    village.portions = village.residents.length * SETTLER_PROVISION_DAYS;
+    village.note("Settlers founded " + name + ".");
+    this.villages.push(village);
+    return village;
   }
 
   near(u,v) {

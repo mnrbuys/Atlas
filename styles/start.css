@@ -1,0 +1,94 @@
+/* Start page, new-game founding panel and save controls. */
+#title-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: radial-gradient(ellipse at center, rgb(27 33 25 / .55), rgb(14 17 13 / .9));
+  backdrop-filter: blur(3px);
+}
+#title-screen[hidden] { display: none; }
+.title-card {
+  width: min(440px, 100%);
+  padding: 28px 28px 22px;
+  text-align: center;
+  box-shadow: 0 18px 50px rgb(0 0 0 / .45);
+}
+.title-kicker {
+  margin: 0;
+  font-size: .78rem;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  opacity: .75;
+}
+.title-card h1 {
+  margin: .2em 0 .15em;
+  font-size: clamp(2rem, 6vw, 2.7rem);
+  letter-spacing: .02em;
+}
+.title-lede { margin: 0 0 1.2em; opacity: .85; }
+.title-actions { display: grid; gap: 10px; }
+.title-actions button, #title-back {
+  padding: 11px 16px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.title-actions button:disabled { cursor: progress; opacity: .55; }
+.title-save-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  max-height: 46vh;
+  overflow-y: auto;
+  text-align: left;
+}
+.title-save-list li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid rgb(90 70 40 / .25);
+}
+.title-save-list small { display: block; opacity: .75; }
+.title-save-list button { padding: 6px 10px; font: inherit; cursor: pointer; }
+.title-status { min-height: 1.3em; margin: 14px 0 0; font-size: .88rem; opacity: .8; }
+.title-card button:focus-visible { outline: 2px solid #ffd76b; outline-offset: 2px; }
+
+/* Founding guidance sits top-centre, clear of the header and the tool rows. */
+#founding {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  width: min(460px, calc(100% - 24px));
+  padding: 12px 16px;
+  text-align: center;
+}
+#founding[hidden] { display: none; }
+#founding h2 { margin: 0 0 4px; font-size: 1.05rem; }
+#founding p { margin: 0 0 8px; }
+#founding p.blocked { color: #a33b23; }
+#founding .build-actions { justify-content: center; }
+
+/* No tools until the hamlet has been founded. */
+body.pre-founding .build-toolbar,
+body.pre-founding .field-toolbar { display: none; }
+
+.game-controls { display: flex; gap: 6px; align-items: center; }
+.game-controls[hidden] { display: none; }
+.game-controls button { padding: 6px 10px; font: inherit; cursor: pointer; }
+#game-toast {
+  position: fixed;
+  top: 76px;
+  right: 16px;
+  z-index: 21;
+  max-width: min(360px, calc(100% - 32px));
+  margin: 0;
+  padding: 10px 14px;
+}
+#game-toast[hidden] { display: none; }

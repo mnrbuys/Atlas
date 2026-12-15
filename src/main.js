@@ -25,12 +25,17 @@ import { seasonalLayers } from "./render/seasonal.js";
 import { loadSubregions } from "./world/subregions.js";
 import { loadHabitat } from "./world/habitat.js";
 import { loadElevation } from "./world/elevation.js";
-import { unproject } from "./world/grid.js";
+import { project, unproject } from "./world/grid.js";
+import { createTitleScreen } from "./ui/TitleScreen.js";
+import { createFounding } from "./ui/Founding.js";
+import { applyGame, captureBaseline, serializeGame, writeSave } from "./systems/SaveGame.js";
 
 const notice = document.getElementById("notice");
+let title = null;
 
 function loading(message) {
   notice.textContent = message;
+  title?.status(message);
   return new Promise(resolve => setTimeout(resolve, 0));
 }
 
@@ -56,6 +61,9 @@ async function start() {
   const renderer = await createMapRenderer(map, terrain, fields, buildings, roadManager);
   const towns = foundTowns(buildings,roadManager,renderer.roads);
   const population = new Villagers(buildings, towns);
+  // Everything above is rebuilt identically on every start; saves only
+  // record the player's changes on top of it.
+  const baseline = captureBaseline({buildings, fields, roadManager});
   const contourToggle = document.getElementById("contours-toggle");
   contourToggle.checked = false;
   const contours = makeContours(map, terrain, contourToggle, document.getElementById("contour-spacing"));
@@ -93,7 +101,10 @@ async function start() {
     const minZoom = 2;
     if (camera.zoom >= minZoom) return;
     if (camera.zoom < TERRAIN_FADE_END) {
-      hud.focusPlace("winchester");
+      // Return to the player's hamlet rather than a fixed town.
+      const home = founding?.home;
+      if (home) camera.flyTo(...project(...home), camera.zoom);
+      else hud.focusPlace("winchester");
       camera.snapToTarget();
     }
     camera.flyTo(camera.x, camera.y, Math.max(minZoom, camera.zoom));
@@ -154,6 +165,81 @@ async function start() {
     fields.select(null);
     buildings.select(site);
   });
+
+  // Game session: founding, saving and the controls in the header.
+  const gameControls = document.getElementById("game-controls");
+  const toast = document.getElementById("game-toast");
+  let toastTimer = 0;
+  function say(text) {
+    toast.textContent = text;
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toast.hidden = true; }, 4000);
+  }
+  const founding = createFounding({map, camera, hud, renderer, buildings, roadManager, population, buildMenu,
+    onFounded() {
+      gameControls.hidden = false;
+      needsRender = true;
+    },
+    onSettled() {
+      say("The Builders’ Workshop is open. Its builders will raise everything you place next.");
+      needsRender = true;
+    },
+  });
+  let slot = null;
+  const hamletName = () => founding.village?.name ?? population.villages[0]?.name ?? "Hamlet";
+  function saveGame(id, name) {
+    if (!founding.running) return false;
+    const data = serializeGame({calendar, buildings, fields, roadManager, population, baseline, founding: founding.save(), camera});
+    const people = population.villages.reduce((n, v) => n + v.residents.length, 0);
+    try {
+      writeSave({id, name, savedAt: new Date().toISOString(), data,
+        summary: `${calendar.period.name} ${calendar.year} · ${people} villager${people === 1 ? "" : "s"}`});
+      return true;
+    } catch (error) {
+      console.warn("Saving failed.", error);
+      say("The game could not be saved. Browser storage may be full or disabled.");
+      return false;
+    }
+  }
+  document.getElementById("game-save").addEventListener("click", () => {
+    slot ??= globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36);
+    if (saveGame(slot, hamletName())) say("Game saved.");
+  });
+  document.getElementById("game-menu").addEventListener("click", () => {
+    if (confirm("Return to the main menu? Unsaved progress since your last save will be lost.")) location.reload();
+  });
+
+  function beginNewGame() {
+    title.hide();
+    subregionToggle.checked = true;
+    founding.begin();
+    needsRender = true;
+  }
+  function loadGame(entry) {
+    try {
+      const problems = applyGame(entry.data, {calendar, buildings, fields, roadManager, population, baseline});
+      const home = population.villages.find(v => v.square) ?? population.villages[0];
+      founding.restore(entry.data.founding, home);
+      const {x, y, zoom} = entry.data.camera ?? {};
+      if ([x, y, zoom].every(Number.isFinite)) {
+        camera.flyTo(x, y, zoom);
+        camera.snapToTarget();
+      }
+      slot = entry.id === "autosave" ? null : entry.id;
+      lastMonth = calendar.month;
+      title.hide();
+      gameControls.hidden = false;
+      say(problems.length ? `Loaded with ${problems.length} issue(s): ${problems[0]}` : "Game loaded.");
+      if (problems.length) console.warn("Load issues:", problems);
+    } catch (error) {
+      console.error(error);
+      title.status("That save could not be loaded: " + error.message);
+      return;
+    }
+    needsRender = true;
+  }
+
   const controls = bindCameraControls(camera, map, hud, (x, y) => {
     // Demolish is a shared tool: remove buildings and fields before checking roads.
     if (map.classList.contains("demolishing-road")) {
@@ -171,6 +257,7 @@ async function start() {
         return;
       }
     }
+    if (founding.pickAt(x, y)) return;
     if (roadTool.placeAt(x, y) || buildMenu.placeAt(x, y)) return;
     if (villagers.click(x,y)) return;
     const world = camera.worldAt(x, y);
@@ -202,9 +289,10 @@ async function start() {
   }
   window.addEventListener("resize", resize);
   resize();
-  // Open in the settlement view (Winchester) unless the URL names a place.
+  // The start page sits over the whole atlas. A URL that names a place
+  // still opens there, for testing.
   const requestedPlace = query.get("place");
-  if (!(requestedPlace && hud.focusPlace(requestedPlace))) hud.focusPlace("winchester");
+  if (!(requestedPlace && hud.focusPlace(requestedPlace))) camera.fitIsland();
   camera.snapToTarget();
   const zoom = Number(query.get("zoom"));
   if (requestedPlace && Number.isFinite(zoom) && zoom > 0) {
@@ -216,18 +304,25 @@ async function start() {
   let lastFrame = performance.now();
   let wasAnimating = false;
   let previousSeason = "";
+  let lastMonth = calendar.month;
   function frame(now) {
     const elapsed = Math.max(0, (now - lastFrame) / 1000);
     const dt = clamp(elapsed, .001, .25);
     lastFrame = now;
 
-    if (!document.hidden && !villagers.paused && !fieldTool.editing) calendar.advance(elapsed);
+    // Time stands still on the start page and until the hamlet is founded.
+    if (founding.running && !document.hidden && !villagers.paused && !fieldTool.editing) calendar.advance(elapsed);
+    if (founding.running && calendar.month !== lastMonth) saveGame("autosave", "Autosave · " + hamletName());
+    lastMonth = calendar.month;
     weather.update(calendar.tick, calendar.month);
     population.advance(calendar.tick);
     const recipe = seasonalLayers(calendar);
     const seasonKey = recipe.map(({style, alpha}) => style + "/" + alpha).join(",");
     const moved = controls.step(dt);
-    if (moved) buildMenu.update();
+    if (moved) {
+      buildMenu.update();
+      founding.refresh();
+    }
     const buildingOverlayChanged = renderer.buildingOverlayChanged(buildMenu.placement);
     const targetOpacity = opacityAt(camera.zoom);
     const blend = 1 - Math.exp(-dt * 9.8);
@@ -273,6 +368,8 @@ async function start() {
   document.addEventListener("visibilitychange", () => { lastFrame = performance.now(); });
   frame(lastFrame);
   notice.hidden = true;
+  title.ready();
+  title.onChoice({onNew: beginNewGame, onLoad: loadGame});
 
   // Paint a playable map before doing optional historical boundary work.
   requestAnimationFrame(() => setTimeout(async () => {
@@ -285,10 +382,13 @@ async function start() {
       console.warn("Historic districts could not be prepared.", error);
     }
     subregionStatus.textContent = subregionToggle.disabled ? " (unavailable)" : "";
+    founding.districtsLoaded();
   }, 0));
 }
 
+title = createTitleScreen();
 start().catch(error => {
   console.error(error);
   notice.textContent = "The atlas could not open in this browser.";
+  title.status("The atlas could not open in this browser.");
 });

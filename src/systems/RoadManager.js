@@ -154,9 +154,12 @@ export class RoadManager extends EventTarget {
     const plan=this.plan(points,surface,rounded,grid);
     if (plan.reason) return plan;
     const {prepared,pivots}=plan;
-    const road={points:plan.points,pivots,surface,hours:roadTravelHours(plan.points,surface),bridges:prepared.bridges.length};
+    const road={points:plan.points,pivots,surface,hours:roadTravelHours(plan.points,surface),bridges:prepared.bridges.length,
+      // The player's own input, so a saved game can lay the same road again.
+      source:{points:points.map(p=>[...p]),rounded:Boolean(rounded),grid:Boolean(grid)}};
     const sections=splitSections(road,prepared);
     if (!sections.length) return {points:plan.points,reason:"No road segments to place."};
+    road.sectionList=sections;
     for (const section of sections) this.sections.add(section);
     this.placedRoads.push(road);
     this.dispatchEvent(new CustomEvent("roadplaced",{detail:{road,prepared}}));

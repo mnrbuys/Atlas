@@ -34,8 +34,11 @@ export function createHud(camera, roads, riverNames, towns) {
 
   const subregionRibbon = el("subregion-ribbon-name");
   const subregionLabels = [];
-  function visitSubregion({point}) {
-    camera.flyTo(...point, COUNTRYSIDE_ZOOM);
+  // Lets a new game claim the district a player picks, from a label or a map click.
+  let visitHook = null;
+  function visitSubregion(place) {
+    camera.flyTo(...place.point, COUNTRYSIDE_ZOOM);
+    visitHook?.(place);
   }
   function addSubregionLabels(places) {
     for (const place of places) {
@@ -327,5 +330,6 @@ export function createHud(camera, roads, riverNames, towns) {
     return true;
   }
 
-  return {refreshRoads: () => updateRoadTimes(selected), labels, update, resetCamera, focusPlace, addSubregionLabels, visitSubregion };
+  return {refreshRoads: () => updateRoadTimes(selected), labels, update, resetCamera, focusPlace, addSubregionLabels, visitSubregion,
+    onVisitSubregion(callback) { visitHook = callback; } };
 }
