@@ -25,6 +25,7 @@ import { makeTavernSurface } from "../render/tavern-art.js";
 import { makeMarketHallSurface } from "../render/market-hall-art.js";
 import { makeHuntersLodgeSurface } from "../render/hunters-lodge-art.js";
 import { makeFisherySurface } from "../render/fishery-art.js";
+import { makeSawyerSurface } from "../render/sawyer-art.js";
 import { makeHarbourSurface } from "../render/harbour-art.js";
 import { HARBOUR_TYPES, QUAY, isHarbourStructure } from "./harbour.js";
 import { addBuildingGreenery } from "../render/building-greenery.js";
@@ -32,7 +33,7 @@ import { isPasture, makePastureSurface, pastureGates, pastureRoadRevision } from
 import { addEntrancePath } from "../render/entrance-path.js";
 const intersects=([l,t,r,b],[left,top,right,bottom])=>r>=left&&l<=right&&b>=top&&t<=bottom;
 export const siteSeed=({u0,v0})=>Math.imul(Math.round(u0/PLACEMENT_CELL_SIZE),73856093)^Math.imul(Math.round(v0/PLACEMENT_CELL_SIZE),19349663);
-const seeded=type=>['school','farmhouse','small-farmhouse','granary','small-granary','barn','water-mill','windmill','bakery','malthouse','brew-house','storehouse','small-storehouse','mason','bloomery','potters-workshop','blacksmith','tavern',...TRADE_TYPES,...HARBOUR_TYPES].includes(type)||isChurch(type);
+const seeded=type=>['sawyer-yard','school','farmhouse','small-farmhouse','granary','small-granary','barn','water-mill','windmill','bakery','malthouse','brew-house','storehouse','small-storehouse','mason','bloomery','potters-workshop','blacksmith','tavern',...TRADE_TYPES,...HARBOUR_TYPES].includes(type)||isChurch(type);
 const plantingSeed=site=>{const seed=siteSeed(site);return (seed^(seed>>>16))&31;};
 // The salt house, storehouses, mason, bloomery, potter, blacksmith, tavern,
 // market hall, hunter's lodge and fishery have their own painters; they
@@ -41,7 +42,7 @@ const painters={school:makeSchoolSurface,"builders-workshop":makeBuildersWorksho
   ...Object.fromEntries(TRADE_TYPES.map(type=>[type,makeTradeSurface])),'salt-house':makeSaltHouseSurface,
   storehouse:makeStorehouseSurface,'small-storehouse':makeSmallStorehouseSurface,mason:makeMasonSurface,
   bloomery:makeBloomerySurface,'potters-workshop':makePottersSurface,blacksmith:makeBlacksmithSurface,tavern:makeTavernSurface,
-  'trade-house':makeMarketHallSurface,'hunters-lodge':makeHuntersLodgeSurface,fishery:makeFisherySurface,
+  'trade-house':makeMarketHallSurface,'hunters-lodge':makeHuntersLodgeSurface,fishery:makeFisherySurface,'sawyer-yard':makeSawyerSurface,
   ...Object.fromEntries(HARBOUR_TYPES.map(type=>[type,makeHarbourSurface]))};
 const previewSensitive=type=>type==='water-mill'||type==='windmill';
 // Open sites with no door of their own. Waterfront decks meet roads at their
@@ -135,7 +136,8 @@ export function createBuildingRenderer(pixi,world,manager){
     // what you see while rotating is exactly what gets built.
     const appearanceSeed=hovel?(site.appearanceSeed??hovelAppearance(siteSeed(site))):undefined;
     const local={type,rotation,waterEdge,u0:0,v0:0,u1:width,v1:depthSpan,appearanceSeed,stallCanopy,
-      ...(harbour?{waterDepth,stage:phase,joins,wet}:{})};
+      // Quay planks are laid in world cells so joined quays continue them.
+      ...(harbour?{waterDepth,stage:phase,joins,wet,cell:[Math.round(site.u0/PLACEMENT_CELL_SIZE),Math.round(site.v0/PLACEMENT_CELL_SIZE)]}:{})};
     const variant=hovel?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/v3`:seed??plan?.key??'';
     const paint=hovel?makeHovelSurface:church?makeChurchSurface:painters[type]??(plan?makePastureSurface:makeBuildingSurface);
     return cached([type,phase,rotation,waterEdge,waterDepth,joins,wet,local.u1,local.v1,lod,frozen,variant,greenery,stallCanopy,previewSensitive(type)&&previewing,diagonal?'diagonal':'','path'].join('/'),()=>
