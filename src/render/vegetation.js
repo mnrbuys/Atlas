@@ -1,14 +1,30 @@
 import { BIOME_PALETTES, Biome, WOODLAND_BIOMES } from "../config.js";
 import { clamp, hash, mix, perlin } from "../math.js";
 import { unproject } from "../world/grid.js";
+import { ROAD_SURFACES } from "../world/roads.js";
 import { path, polygon } from "./chunk-surface.js";
 import { paintFoliage } from "./foliage-sprites.js";
 import { paintDetailedRock } from "./rocks.js";
+import { roadWidth } from "./roads.js";
 import { reedClump } from "./shore-detail.js";
 
 const HEATH = new Set([Biome.HEATHER_MOOR, Biome.GORSE_HEATH, Biome.BLANKET_BOG]);
 const ROCK = new Set([Biome.CRAG, Biome.LIMESTONE_PAVEMENT, Biome.MOUNTAIN]);
 const WET = new Set([Biome.ESTUARY, Biome.SALT_MARSH, Biome.MARSH, Biome.FEN]);
+
+// Half the widest road surface. Road distances are measured to the
+// centreline, so this turns them into distances from the road's edge.
+const ROAD_HALF = Math.max(...Object.keys(ROAD_SURFACES).map(surface => roadWidth(surface) / 2));
+
+// Trees may stand right beside a road and their crowns may overhang the
+// verge. Only a trunk on the road, or a crown that would hide the road
+// surface, clears a tree or shrub.
+function blocksRoad(roads, x, y, crown, size, shrub) {
+  const reach = size * (shrub ? .32 : .4);
+  const radius = reach + ROAD_HALF + 4;
+  if (roads.distance(x, y, radius) - ROAD_HALF < 1 + size * (shrub ? .1 : .05)) return true;
+  return roads.distance(x, crown, radius) - ROAD_HALF < reach - Math.min(2.5, reach * .25);
+}
 
 export function treeSpecies(biome, elevation, banks, woodland, variation) {
   const high = elevation > 235;
@@ -175,7 +191,7 @@ export function makeVegetationPainter(terrain, waterways, shoreline, roads) {
           const crown = y - size * (shrub ? .31 : .54), clearance = size * (shrub ? .37 : .52);
           if (clearWoody?.(u, v, x, crown, clearance, shrub, size)) continue;
           if (banks < 5 + clearance || waterways.distance(x, crown) < clearance + 2) continue;
-          if (showRoads && (roads.distance(x, y) < clearance + 5 || roads.distance(x, crown) < clearance + 5)) continue;
+          if (showRoads && blocksRoad(roads, x, y, crown, size, shrub)) continue;
           if (terrain.coast[index] < 28) {
             const coastBuffer = shrub ? .87 : 1.18;
             const overShore = [[x,y], [x,crown], [x-clearance,crown], [x+clearance,crown]].some(([px, py]) => {
