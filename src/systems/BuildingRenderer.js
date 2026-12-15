@@ -26,7 +26,7 @@ import { makeMarketHallSurface } from "../render/market-hall-art.js";
 import { makeHuntersLodgeSurface } from "../render/hunters-lodge-art.js";
 import { makeFisherySurface } from "../render/fishery-art.js";
 import { makeHarbourSurface } from "../render/harbour-art.js";
-import { HARBOUR_TYPES, isHarbourStructure } from "./harbour.js";
+import { HARBOUR_TYPES, QUAY, isHarbourStructure } from "./harbour.js";
 import { addBuildingGreenery } from "../render/building-greenery.js";
 import { isPasture, makePastureSurface, pastureGates, pastureRoadRevision } from "../render/pasture-art.js";
 import { addEntrancePath } from "../render/entrance-path.js";
@@ -126,17 +126,19 @@ export function createBuildingRenderer(pixi,world,manager){
     const church=isChurch(type);
     // Waterfront works paint their own construction stages (piles, part-laid
     // deck) and take no shrubs, which would otherwise land in the water.
+    // A quay's deck depends on which neighbours it joins and whether it is wet.
     const harbour=isHarbourStructure(type);
+    const joins=harbour?site.joins??0:'',wet=harbour?site.wet??true:'';
     const seed=stallSeed??(seeded(type)?siteSeed(site):undefined);
     const greenery=isPasture(type)||harbour?null:plantingSeed(site)^((stallSeed??0)&31);
     // The preview and the placed hovel share one site-based appearance, so
     // what you see while rotating is exactly what gets built.
     const appearanceSeed=hovel?(site.appearanceSeed??hovelAppearance(siteSeed(site))):undefined;
     const local={type,rotation,waterEdge,u0:0,v0:0,u1:width,v1:depthSpan,appearanceSeed,stallCanopy,
-      ...(harbour?{waterDepth,stage:phase}:{})};
+      ...(harbour?{waterDepth,stage:phase,joins,wet}:{})};
     const variant=hovel?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/v3`:seed??plan?.key??'';
     const paint=hovel?makeHovelSurface:church?makeChurchSurface:painters[type]??(plan?makePastureSurface:makeBuildingSurface);
-    return cached([type,phase,rotation,waterEdge,waterDepth,local.u1,local.v1,lod,frozen,variant,greenery,stallCanopy,previewSensitive(type)&&previewing,diagonal?'diagonal':'','path'].join('/'),()=>
+    return cached([type,phase,rotation,waterEdge,waterDepth,joins,wet,local.u1,local.v1,lod,frozen,variant,greenery,stallCanopy,previewSensitive(type)&&previewing,diagonal?'diagonal':'','path'].join('/'),()=>
       // Diagonal sites paint the same model through a 45° ground frame.
       withGroundFrame(diagonal?DIAGONAL_FRAME:null,()=>{
         if(phase&&!harbour)return paintPlacedBuilding(makeConstructionSurface,local,frozen,lod,phase);
@@ -164,10 +166,11 @@ export function createBuildingRenderer(pixi,world,manager){
     const plan=isPasture(site.type)?gatePlan(site):undefined;
     const assetFor=frozen=>buildingAsset(site,lod,frozen,plan);
     let entry=entries.get(site);
-    if(entry?.lod!==lod||entry.phase!==phase||entry?.gateKey!==plan?.key||entry.stallCanopy!==site.stallCanopy){if(entry)remove(entry);const asset=assetFor(false),group=new pixi.Container();
+    // Repaint a quay when a neighbour is added or removed beside it.
+    if(entry?.lod!==lod||entry.phase!==phase||entry?.gateKey!==plan?.key||entry.stallCanopy!==site.stallCanopy||entry.joins!==site.joins){if(entry)remove(entry);const asset=assetFor(false),group=new pixi.Container();
       group.zIndex=depth(site)*100;
       group.position.set(...project(...buildingOrigin(site)));layer.addChild(group);
-      entry={asset,group,phase,sprite:add(asset,group),lod,gateKey:plan?.key,stallCanopy:site.stallCanopy};entries.set(site,entry);}
+      entry={asset,group,phase,sprite:add(asset,group),lod,gateKey:plan?.key,stallCanopy:site.stallCanopy,joins:site.joins};entries.set(site,entry);}
     if(snow>0){if(!entry.snow){const asset=assetFor(true),sprite=add(asset,entry.group);
       if(entry.effect)entry.group.setChildIndex(sprite,entry.group.getChildIndex(entry.sprite)+1);entry.snow={asset,sprite};}
       entry.snow.sprite.alpha=snow;
@@ -186,23 +189,26 @@ export function createBuildingRenderer(pixi,world,manager){
     for(const quad of grid.blocked)blocked.poly(quad.flat())
       .fill({color:0xbc2825,alpha:.5}).stroke({color:0xff7569,width:1/zoom,alpha:.85});
   }
-  // Berths on the selected (or previewed) waterfront: a short mooring bar
-  // alongside each water edge, blue when free and amber when a ship holds it.
-  function drawBerths(graphic,site,zoom){
-    for(const berth of site?.berths??[]){
-      const corners=site.poly??[[site.u0,site.v0],[site.u1,site.v0],[site.u1,site.v1],[site.u0,site.v1]];
-      const a=corners[berth.edge],b=corners[(berth.edge+1)&3],[ou,ov]=berth.at,[mu,mv]=[(a[0]+b[0])/2,(a[1]+b[1])/2];
-      const shift=[ou-mu,ov-mv],color=berth.occupant?0xe0a33a:0x6fb7d6;
-      graphic.moveTo(...project(a[0]+shift[0]*.6,a[1]+shift[1]*.6)).lineTo(...project(b[0]+shift[0]*.6,b[1]+shift[1]*.6))
+  // Berths: a mooring bar just out from the edge a ship lies against, blue
+  // when free and amber when a ship holds it. A quay berth spans three cells.
+  function drawBerths(graphic,berths,zoom){
+    const gap=PLACEMENT_CELL_SIZE*.35;
+    for(const {a,b,out,occupant} of berths??[]){
+      const color=occupant?0xe0a33a:0x6fb7d6;
+      graphic.moveTo(...project(a[0]+out[0]*gap,a[1]+out[1]*gap)).lineTo(...project(b[0]+out[0]*gap,b[1]+out[1]*gap))
         .stroke({color,width:3/zoom,alpha:.9});
     }
   }
   // Entrance marker: the door wall picked out in a bright band, with an arrow
   // on the ground outside it pointing in. Drawn above the ghost so walls and
   // roofs never hide it, and sized in map cells so it scales with the site.
+  // Quays are open decks, so they show only the berths they would complete.
   function drawEntrance(placement,zoom){
     entranceMarker.clear();
-    const rect=placement?.rect,entrance=rect&&entranceSegment({...rect,...placement});
+    const rect=placement?.rect;
+    if(!rect)return;
+    if(!placement.reason)drawBerths(entranceMarker,placement.berths,zoom);
+    const entrance=placement.type!==QUAY&&entranceSegment({...rect,...placement});
     if(!entrance)return;
     const {a,b,mid,out}=entrance,length=Math.hypot(b[0]-a[0],b[1]-a[1])||1;
     const along=[(b[0]-a[0])/length,(b[1]-a[1])/length],cell=PLACEMENT_CELL_SIZE;
@@ -213,7 +219,6 @@ export function createBuildingRenderer(pixi,world,manager){
     // About half the original size: roughly 1.6 cells long and 1.1 cells across.
     const arrow=[at(.25,0),at(.9,-.55),at(.9,-.2),at(1.65,-.2),at(1.65,.2),at(.9,.2),at(.9,.55)];
     entranceMarker.poly(arrow.flat()).fill({color:ink,alpha:.95}).stroke({color:edge,width:1.1/zoom,alpha:.9});
-    if(!placement.reason)drawBerths(entranceMarker,{...rect,berths:placement.berths},zoom);
   }
   return {
     changed(placement){const changed=dirty||previousPlacement!==placement||roadRevision!==pastureRoadRevision;dirty=false;previousPlacement=placement;roadRevision=pastureRoadRevision;return changed;},
@@ -224,10 +229,10 @@ export function createBuildingRenderer(pixi,world,manager){
       for(const [site,entry] of entries){if(visible.has(site))continue;remove(entry);entries.delete(site);}
       const chosen=visible.has(manager.selected)?manager.selected:null;
       drawFootprint(selection,chosen,0xffd263,.15,2/camera.zoom);
-      drawBerths(selection,chosen,camera.zoom);
+      drawBerths(selection,chosen?.berths,camera.zoom);
       const frozen=snow>.60,rect=placement?.rect;
       const plan=rect&&isPasture(placement.type)?gatePlan(rect):undefined;
-      const key=rect?[placement.type,placement.rotation,Boolean(rect.poly),placement.waterEdge,placement.waterDepth,lod,frozen,plan?.key,siteSeed(rect),isPasture(placement.type)?null:plantingSeed(rect),placement.stallCanopy,placement.stallSeed].join('/'):'';
+      const key=rect?[placement.type,placement.rotation,Boolean(rect.poly),placement.waterEdge,placement.waterDepth,placement.joins,placement.wet,lod,frozen,plan?.key,siteSeed(rect),isPasture(placement.type)?null:plantingSeed(rect),placement.stallCanopy,placement.stallSeed].join('/'):'';
       if(ghostKey!==key){if(ghost)discard(ghost.sprite,ghost.asset);ghostKey=key;ghost=null;
         if(rect){const asset=buildingAsset({...rect,...placement},lod,frozen,plan,true);ghost={asset,sprite:add(asset,preview)};
           preview.setChildIndex(blocked,preview.children.length-1);

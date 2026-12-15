@@ -7,6 +7,7 @@ import { randomStallAppearance } from "../world/market-stall.js";
 // Q turns the building clockwise on screen in 45° steps. A diagonal placement
 // reads 45° anticlockwise of the square one with the same rotation, so each
 // square orientation is followed by the next rotation turned onto the diagonal.
+// Quays and jetties stay square to the grid and turn in 90° steps.
 const HEADINGS = 8;
 const headingRotation = heading => heading & 1 ? ((heading + 1) >> 1) & 3 : heading >> 1;
 const headingDiagonal = heading => (heading & 1) === 1;
@@ -14,6 +15,7 @@ const COMPASS = ["east", "south-east", "south", "south-west", "west", "north-wes
 
 // Screen compass direction the entrance faces (north is up the screen).
 function entranceFacing(placement) {
+  if (placement?.type === "timber-quay") return "";
   const entrance = placement?.rect && entranceSegment({...placement.rect, ...placement});
   if (!entrance) return "";
   const [x, y] = project(...entrance.out);
@@ -94,7 +96,7 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
       const description = document.createElement("span");
       const occupancy = entry.beds;
       description.textContent = occupancy === undefined
-        ? entry.width + " × " + entry.height + " cells"
+        ? entry.width + " × " + entry.height + " cell" + (entry.width * entry.height === 1 ? "" : "s")
           + (entry.workerCapacity ? ` · ${entry.workerCapacity} worker${entry.workerCapacity === 1 ? "" : "s"}` : "")
           + (entry.seats ? ` · ${entry.seats} pupils` : "")
           + (entry.constraint ? " · " + placementHint(entry.id) : "")
@@ -168,8 +170,9 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
     placement = null;
     map.classList.add("placing-building");
     actions.hidden = false;
+    const turning = entry.squareOnly ? "Q rotates clockwise in 90° steps." : "Q rotates clockwise in 45° steps; the arrow marks the entrance.";
     message(entry.name + (grant ? " · " + grant.label : "") + " · " + PLACEMENT_CELLS_PER_TILE + " × " + PLACEMENT_CELLS_PER_TILE
-      + " grid per tile. Q rotates clockwise in 45° steps; the arrow marks the entrance. " + placementHint(entry.id));
+      + " grid per tile. " + turning + " " + placementHint(entry.id));
     rotate.focus();
   }
   function update(force = false) {
@@ -193,12 +196,13 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
     const grid = placementGrid([u+size.u1/2,v+size.v1/2], (x,y)=>manager.cellReason(blueprint.id,x,y));
     placement = {type: blueprint.id, rotation, diagonal, grid, ...result, ...appearance};
     const facing = entranceFacing(placement);
-    message(blueprint.name + " · " + (result.reason || (grant ? "Ready · " + grant.label : "Ready to build"))
+    const ready = result.status && blueprint.squareOnly ? result.status : grant ? "Ready · " + grant.label : "Ready to build";
+    message(blueprint.name + " · " + (result.reason || ready)
       + (facing ? " · Entrance faces " + facing : ""), Boolean(result.reason));
   }
   function rotatePlan() {
     if (!blueprint) return;
-    heading = (heading + 1) % HEADINGS;
+    heading = (heading + (blueprint.squareOnly ? 2 : 1)) % HEADINGS;
     update(true);
     if (!cursor) message(blueprint.name + " · Rotated " + heading * 45 + "° clockwise");
   }
@@ -265,7 +269,9 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
         return true;
       }
       const building = manager.place(...args);
-      if (building) finish(blueprint.name + " · Construction site placed.");
+      // Keep the quay tool in hand so a run of quays can be laid quickly.
+      if (building && blueprint.id === "timber-quay") { placement = null; update(true); message(blueprint.name + " · Construction site placed. Keep clicking to add more."); }
+      else if (building) finish(blueprint.name + " · Construction site placed.");
       return true;
     },
   };
