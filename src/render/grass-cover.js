@@ -1,6 +1,7 @@
 import { Biome } from "../config.js";
 import { clamp, hash, perlin } from "../math.js";
 import { unproject } from "../world/grid.js";
+import { groundKind, soilAt, wearAt } from "./ground-variation.js";
 
 const BASE_COLORS = {
   dry: [[72, 75, 41], [125, 120, 58], [170, 155, 86]],
@@ -83,7 +84,9 @@ export function makeGrassPainter(terrain, shoreline, waterways) {
   const coast = {};
   const step = 4.45;
 
-  return (context, [left, top, right, bottom], season, isCleared) => {
+  // `worn` lists building footprints near the chunk (see ground.js); tufts
+  // thin out over trampled ground and over patches of exposed earth.
+  return (context, [left, top, right, bottom], season, isCleared, worn = []) => {
     const moving = [];
     for (let j = Math.floor((top - 6) / step); j <= Math.ceil((bottom + 11) / step); j++) {
       for (let i = Math.floor((left - 9) / step); i <= Math.ceil((right + 9) / step); i++) {
@@ -107,6 +110,10 @@ export function makeGrassPainter(terrain, shoreline, waterways) {
         const patch = perlin(x / 37, y / 31, 286);
         const sparse = type === "pine" || type === "montane" ? .22 : 0;
         if (seed < .26 + sparse - patch * .35) continue;
+        // Bare earth and trampled ground carry fewer tufts.
+        const bare = Math.max(soilAt(x, y, groundKind(biome)) * .85,
+          worn.length ? wearAt(u, v, worn, x, y, true) * .95 : 0);
+        if (bare > 0 && hash(i, j, 211) < bare) continue;
         const width = 10.5 + hash(i, j, 207) * 5.9;
         if (isCleared(x, y, width * .43)) continue;
         const distance = waterways.distance(x, y);
