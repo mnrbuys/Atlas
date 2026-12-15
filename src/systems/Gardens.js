@@ -8,8 +8,9 @@ import { fieldCells, fieldContains } from "./field-shape.js";
 // time and it yields Vegetables into the house's own store, which the
 // village eats like any other food.
 export const GARDEN = "garden";
-export const GARDEN_MAX_SIDE = 8;   // cells along either side
-export const GARDEN_MAX_CELLS = 40;
+// Largest plot a household can lay out, in placement cells (64 per map
+// tile). Any shape is allowed within the usual plot rules.
+export const GARDEN_MAX_CELLS = 256;
 const YEAR = DAYS_PER_MONTH * MONTHS_PER_YEAR;
 // One person working full time can keep this many cells in good order.
 const CELLS_PER_GARDENER = 16;
@@ -17,7 +18,9 @@ const CELLS_PER_GARDENER = 16;
 // A well-kept 16-cell plot gives roughly seven loads over the summer.
 const YIELD = .004;
 // Most Vegetables a house will keep before the surplus is left to rot.
+// Larger plots get a larger store.
 export const GARDEN_STORE = 24;
+export const gardenStore = cells => Math.max(GARDEN_STORE, Math.round(cells / 4));
 
 export const isHouse = b => !!b && !b.npcTown && !b.construction && (BUILDINGS[b.type]?.beds ?? 0) > 0;
 
@@ -50,13 +53,11 @@ export function attached(cells, house) {
 }
 
 export function gardenReason(shape, cells, house, fields, editing = null) {
-  if (!isHouse(house)) return "Select a finished house to plant a garden.";
+  if (!isHouse(house)) return "Select a finished house to draw a plot.";
   if (fields.some(f => f !== editing && f.pastureType === GARDEN && f.house === house))
-    return "This house already has a garden.";
-  if (shape.u1-shape.u0 > GARDEN_MAX_SIDE*CELL+1e-9 || shape.v1-shape.v0 > GARDEN_MAX_SIDE*CELL+1e-9)
-    return `Keep a garden within ${GARDEN_MAX_SIDE} × ${GARDEN_MAX_SIDE} cells.`;
-  if (cells.length > GARDEN_MAX_CELLS) return `A garden can cover at most ${GARDEN_MAX_CELLS} cells.`;
-  if (!attached(cells, house)) return "The garden must be placed against the house.";
+    return "This house already has a plot.";
+  if (cells.length > GARDEN_MAX_CELLS) return `A plot can cover at most ${GARDEN_MAX_CELLS} cells (this one is ${cells.length}).`;
+  if (!attached(cells, house)) return "The plot must be placed against the house.";
   return "";
 }
 
@@ -73,10 +74,10 @@ export function tendGarden(field, days, tick, population) {
   if (phase !== "Harvest") return;
   field.stock = (field.stock ?? 0) + cells * YIELD * field.care * days;
   const inventory = field.house.inventory ??= {input:{}, output:{}};
-  const output = inventory.output;
+  const output = inventory.output, limit = gardenStore(cells);
   while (field.stock >= 1) {
     field.stock--;
-    if ((output.Vegetables ?? 0) >= GARDEN_STORE) continue;
+    if ((output.Vegetables ?? 0) >= limit) continue;
     output.Vegetables = (output.Vegetables ?? 0) + 1;
     field.harvested = (field.harvested ?? 0) + 1;
   }
