@@ -1,6 +1,6 @@
 import { Biome, TERRAIN_HEIGHT, TERRAIN_SCALE, TERRAIN_WIDTH, TERRAIN_TILE_HEIGHT, TERRAIN_TILE_SPAN, TERRAIN_TILE_WIDTH } from "../config.js";
 import { clamp, fade, mix, perlin } from "../math.js";
-import { joinWaterEdges, lakeDepth, seaDepth, WATER_SHOAL, waterChannel, waterGrain } from "./water-material.js";
+import { joinWaterEdges, lakeDepth, seaDepth, SHORE_UNITS, WATER_SHOAL, waterChannel, waterGrain } from "./water-material.js";
 
 export const Shore = Object.freeze({ SAND: 0, ROCK: 1, MARSH: 2 });
 
@@ -9,6 +9,10 @@ const SAND = [172, 149, 103];
 const ROCK = [106, 113, 103];
 const MUD = [119, 117, 84];
 const MARSH = [99, 117, 73];
+const WET_EARTH = [75, 70, 52];
+const LAKE_GRAVEL = [151, 144, 109];
+const LAKE_BED = [104, 139, 120];
+const SILT = [139, 139, 95];
 const SEABED = [[111, 147, 130], [84, 123, 118], [111, 126, 100]];
 
 function tileIndex(u, v) {
@@ -131,16 +135,21 @@ export function makeShoreline(terrain) {
       return sample(x / TERRAIN_TILE_WIDTH + y / TERRAIN_TILE_HEIGHT - .5,
         y / TERRAIN_TILE_HEIGHT - x / TERRAIN_TILE_WIDTH - .5, result);
     },
-    paint(u, v, rgb, offset, step, channels, pixel, brightness = 0) {
+    paint(u, v, rgb, offset, step, channels, pixel, brightness = 0, detail) {
       const fresh = freshwater(u, v);
       const coast = sample(u, v, pigment);
       const lake = fresh < coast.distance;
       const shore = Math.min(fresh, coast.distance);
       const riverEdge = channels?.edge[pixel] ?? Infinity;
       const radius = Number.isFinite(riverEdge) ? channels.radius[pixel] : 0;
-      const units = 23 * TERRAIN_TILE_SPAN;
-      const shorePixels = shore * units;
-      const waterEdge = lake ? joinWaterEdges(shorePixels, riverEdge) : Math.min(shorePixels, riverEdge);
+      const shorePixels = shore * SHORE_UNITS;
+      const waterEdge = joinWaterEdges(shorePixels, riverEdge);
+      if (detail) {
+        detail.edges[pixel] = waterEdge;
+        // Sheltered estuaries, lakes and channel mouths do not break like open sea.
+        detail.exposure[pixel] = lake ? 0 : 255 * (1 - coast.marsh) * (1 - coast.tide)
+          * fade(clamp((riverEdge - shorePixels) / 12, 0, 1));
+      }
 
       if (shore >= 0) {
         if (fresh < .45) tint(rgb, offset, [104, 111, 82], fade(1 - fresh / .45) * .66);
@@ -152,20 +161,29 @@ export function makeShoreline(terrain) {
           }
           if (coast.distance < .24) tint(rgb, offset, MUD, (1 - coast.distance / .24) * (.38 + coast.marsh * .43));
         }
-        if (riverEdge >= 0 && riverEdge < 3 && shore > .03) {
-          const wash = fade(1 - riverEdge / 3) * .32 * fade(clamp(shore * 3, 0, 1));
+        const bankWidth = detail && riverEdge < 9 ? 5.2 + perlin(u * 7, v * 7, 104) * 4 : 3;
+        if (riverEdge >= 0 && riverEdge < bankWidth && shore > .03) {
+          const wash = fade(1 - riverEdge / bankWidth) * (detail ? .78 : .32) * fade(clamp(shore * 3, 0, 1));
           for (let k = 0; k < 3; k++) rgb[offset + k] = mix(rgb[offset + k], channels.bankColor[pixel * 3 + k], wash);
+        }
+        if (detail && waterEdge >= 0 && waterEdge < 14) {
+          const patch = perlin(u * 3.6, v * 3.6, 96);
+          if (lake && shorePixels <= riverEdge) {
+            tint(rgb, offset, LAKE_GRAVEL, .72 * fade(clamp(1 - waterEdge / (10 + patch * 6), 0, 1)));
+          }
+          // Dark saturated soil recedes into the dry beach or the grassy bank.
+          const dampWidth = (riverEdge < shorePixels ? 2.85 : 6.5 + coast.marsh * 4) * (1 + patch * .55);
+          tint(rgb, offset, WET_EARTH, .76 * fade(clamp(1 - waterEdge / dampWidth, 0, 1)));
         }
       }
 
       const shoreCoverage = fade(clamp(.5 - shorePixels / (step + 1.2), 0, 1));
       const riverCoverage = fade(clamp(.5 - riverEdge / (step + .9), 0, 1));
-      const coverage = lake ? fade(clamp(.5 - waterEdge / (step + 1.2), 0, 1))
-        : Math.max(shoreCoverage, riverCoverage);
+      const coverage = fade(clamp(.5 - waterEdge / (step + 1.2), 0, 1));
       if (coverage <= 0) return;
-      // A lake and its inlet share the same submerged edge. Otherwise a
-      // shallow stripe across the opening reads like a bar blocking the river.
-      const shoreDepth = Math.max(0, lake ? -waterEdge / units : -shore);
+      // Measure depth through the full opening, including the part where the
+      // river and the basin overlap. A separate depth would paint a dry bar.
+      const shoreDepth = Math.max(0, -waterEdge / SHORE_UNITS);
       const shoalWidth = lake ? .94 : 1.7 + coast.marsh;
       const shallow = (1 - fade(clamp(shoreDepth / shoalWidth, 0, 1))) * (lake ? .72 : .75);
       const depth = lake ? lakeDepth(shoreDepth) : seaDepth(shoreDepth);
@@ -179,17 +197,24 @@ export function makeShoreline(terrain) {
       const channelWeight = riverCoverage * (1 - inside);
       const weight = bankWeight + channelWeight;
       const blend = weight > 0 ? bankWeight / weight : (riverCoverage > 0 ? 0 : 1);
-      const riverBedEdge = lake ? waterEdge : riverEdge;
-      const riverDepth = fade(clamp((-riverBedEdge / TERRAIN_TILE_SPAN - 1) / 23, 0, 1));
-      const riverShoal = (1 - fade(clamp(-riverBedEdge / (Math.min(radius, 16 * TERRAIN_TILE_SPAN) * .57 + 1.3 * TERRAIN_TILE_SPAN), 0, 1))) * .59;
+      const riverDepth = fade(clamp((-waterEdge / TERRAIN_TILE_SPAN - 1) / 23, 0, 1));
+      const riverShoal = (1 - fade(clamp(-waterEdge / (Math.min(radius, 16 * TERRAIN_TILE_SPAN) * .57 + 1.3 * TERRAIN_TILE_SPAN), 0, 1))) * .59;
       const currentTide = radius ? channels.tide[pixel] : 0;
-      const grain = waterGrain(u * TERRAIN_TILE_SPAN, v * TERRAIN_TILE_SPAN);
+      const bars = detail ? perlin(u * 2.3 + v * 1.2, v * 3.8 - u * 3.6, 98) : 0;
+      const shelf = detail ? 1 - fade(clamp(-waterEdge / (14 + bars * 7), 0, 1)) : 0;
+      const sediment = detail && !lake ? coast.tide * (.27 + bars * .23 + shelf * .32) * (1 - depth) : 0;
+      const grain = waterGrain(u * TERRAIN_TILE_SPAN, v * TERRAIN_TILE_SPAN) + bars * 10;
       const shoreTexture = brightness * .42 * (1 - fade(clamp(Math.abs(shore) / 1.5, 0, 1)));
       for (let k = 0; k < 3; k++) {
         const channel = waterChannel(k, riverDepth, riverShoal, currentTide);
         seabed[k] = SEABED[0][k] + (SEABED[1][k] - SEABED[0][k]) * coast.rock
           + (SEABED[2][k] - SEABED[0][k]) * coast.marsh;
-        const basin = waterChannel(k, depth, shallow, seaTide, lake ? WATER_SHOAL : seabed);
+        const bed = lake ? (detail ? LAKE_BED : WATER_SHOAL) : seabed;
+        let basin = waterChannel(k, depth, shallow, seaTide, bed);
+        if (detail) {
+          basin = mix(basin, bed[k] + 19, shelf * .68);
+          basin = mix(basin, SILT[k], sediment);
+        }
         rgb[offset+k] = mix(rgb[offset+k], mix(channel, basin, blend) + grain + shoreTexture, coverage);
       }
     },

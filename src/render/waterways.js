@@ -2,7 +2,7 @@ import { clamp, fade, hash, mix, perlin } from "../math.js";
 import { Biome, MAP_HEIGHT, MAP_WIDTH, TERRAIN_TILE_SPAN, TILE_WIDTH } from "../config.js";
 import { NAVIGABLE_FLOW } from "../world/drainage.js";
 import { riverHalfWidth } from "../world/channel-width.js";
-import { joinWaterEdges } from "../world/water-material.js";
+import { joinWaterEdges, SHORE_UNITS } from "../world/water-material.js";
 
 import { project } from "../world/grid.js";
 import { reedClump } from "./shore-detail.js";
@@ -91,9 +91,9 @@ function decorateBanks(context, reaches, tier, distance, moving, inField) {
         const x = point.x + point.nx * spread * side - point.ny * along;
         const y = point.y + point.ny * spread * side + point.nx * along;
         const edge = distance(x, y);
-        if (edge < -.15) continue;
+        if (edge < (detail ? -.88 : -.15) || inField?.(x, y)) continue;
         if (reeds && j < 4 && sample > .68 && edge > .65) {
-          if (!inField?.(x, y)) reedClump(context, x, y, index + seed, .47 + sample * .45, detail, moving);
+          reedClump(context, x, y, index + seed, .47 + sample * .45, detail, moving);
         } else if (sample < 1 - gravel * .92) {
           // Fine sediment reads as a continuous deposit, with little exposed gravel.
           context.fillStyle = BANKS[kind].fleck;
@@ -124,12 +124,10 @@ function decorateBanks(context, reaches, tier, distance, moving, inField) {
   }
 }
 
-function drawGlints(context, reaches, tier) {
-  if (tier === 0) return;
+function drawGlints(context, reaches) {
   context.lineCap = "round";
-  const detail = tier === 2;
   for (const {points, index, stream} of reaches) {
-    if (stream && tier < 2) continue;
+    if (stream) continue;
     for (let i = 0; i < points.length - 1; i++) {
       const point = points[i];
       const h = hash(index, i, 217);
@@ -137,9 +135,9 @@ function drawGlints(context, reaches, tier) {
       const drift = (hash(index, i, 219) - .5) * point.width * 1.48;
       const x = point.x + point.nx * drift;
       const y = point.y + point.ny * drift;
-      const length = Math.min(detail ? 2.8 : 2.1, .7 + h * point.width * .21);
+      const length = Math.min(2.1, .7 + h * point.width * .21);
       context.strokeStyle = h > .94 ? "#b5c8bf4a" : "#88aeb43c";
-      context.lineWidth = detail ? .36 + h * .11 : .43;
+      context.lineWidth = .43;
       context.beginPath();
       context.moveTo(x - length * .55, y + .31);
       context.quadraticCurveTo(x + length * .17, y - h * .37, x + length, y - .20);
@@ -148,15 +146,29 @@ function drawGlints(context, reaches, tier) {
   }
 }
 
-function distanceFromReach(x, y, points) {
-  let distance = Infinity;
+function distanceFromReach(x, y, reach, distance, sample) {
+  const {points} = reach;
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1];
     const b = points[i];
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const t = clamp(((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
-    distance = Math.min(distance, Math.hypot(x - a.x - dx * t, y - a.y - dy * t) - mix(a.width, b.width, t));
+    const radius = mix(a.width, b.width, t);
+    const ox = x - a.x - dx * t, oy = y - a.y - dy * t;
+    const edge = Math.sqrt(ox * ox + oy * oy) - radius;
+    if (edge >= distance) continue;
+    distance = edge;
+    if (sample) {
+      // Derive flow from the final meandering ribbon, including its lateral sway.
+      const length = Math.hypot(dx, dy) || 1;
+      sample.dx = dx / length;
+      sample.dy = dy / length;
+      sample.radius = radius;
+      sample.tidal = mix(reach.tideStart, reach.tideEnd, (i - 1 + t) / (points.length - 1));
+      sample.gravel = reach.kind === Bank.ROCK;
+      sample.reeds = reach.reeds;
+    }
   }
   return distance;
 }
@@ -238,16 +250,40 @@ export function makeWaterways(terrain, shoreline) {
       + (BANKS[Bank.SAND].ground[k] - grass) * sandy);
     reach.reeds = reach.kind === Bank.MUD && (reach.wet || damp / weight > .32);
   }
-  function channelDistance(x, y) {
+  function channelDistance(x, y, sample) {
     let nearest = Infinity;
     const reaches = buckets.get(bucket(x, y));
     if (!reaches) return nearest;
-    for (const reach of reaches) nearest = Math.min(nearest, distanceFromReach(x, y, reach.points));
+    for (const reach of reaches) nearest = distanceFromReach(x, y, reach, nearest, sample);
     return nearest;
   }
 
-  const freshwaterDistance = (x, y) => shoreline.freshwaterWorld(x, y) * 23 * TERRAIN_TILE_SPAN;
+  const freshwaterDistance = (x, y) => shoreline.freshwaterWorld(x, y) * SHORE_UNITS;
   const distance = (x, y) => joinWaterEdges(freshwaterDistance(x, y), channelDistance(x, y));
+
+  // Signed distance to the visible union of all water. Keep distance() inland
+  // only, so the bridge planner never interprets the ocean as a river.
+  const coast = {};
+  function waterDistance(x, y) {
+    const sea = shoreline.sampleWorld(x, y, coast).distance * SHORE_UNITS;
+    return joinWaterEdges(Math.min(sea, freshwaterDistance(x, y)), channelDistance(x, y));
+  }
+
+  function sampleSurface(x, y, out) {
+    shoreline.sampleWorld(x, y, out);
+    out.sea = out.distance * SHORE_UNITS;
+    out.lake = freshwaterDistance(x, y);
+    out.river = channelDistance(x, y, out);
+    const basin = Math.min(out.lake, out.sea);
+    out.edge = joinWaterEdges(basin, out.river);
+    out.channel = out.river < basin;
+    out.fresh = out.lake < out.sea;
+    if (!out.channel) {
+      out.dx = out.dy = out.radius = out.tidal = 0;
+      out.gravel = out.reeds = false;
+    }
+    return out;
+  }
 
   function reachesIn([left, top, right, bottom]) {
     const reaches = new Set();
@@ -336,6 +372,8 @@ export function makeWaterways(terrain, shoreline) {
 
   return {
     rasterChannels,
+    waterDistance,
+    sampleSurface,
     centerline: index => byIndex.get(index)?.points,
     mainUpstream: index => upstream[index],
     distance,
@@ -346,8 +384,8 @@ export function makeWaterways(terrain, shoreline) {
     paint(context, bounds, tier, moving, inField) {
       const reaches = reachesIn(bounds);
       if (!reaches.size) return;
-      decorateBanks(context, reaches, tier, distance, moving, inField);
-      drawGlints(context, reaches, tier);
+      decorateBanks(context, reaches, tier, waterDistance, moving, inField);
+      if (tier === 1) drawGlints(context, reaches);
     },
   };
 }

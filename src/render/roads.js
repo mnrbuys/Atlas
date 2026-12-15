@@ -637,6 +637,26 @@ export function makeRoadPainter(roads, waterways, landAt = () => true) {
     return found;
   }
 
+  // Ripples test several points along every crest. Index the entire deck
+  // so those tests only visit bridges in the same part of the map.
+  const decks = new Map();
+  function indexDeck(bridge, adding) {
+    const {start: [a,b], end: [c,d], rise, surface} = bridge;
+    const pad = deckHalf(surface) + 1 + rise;
+    for (let y = Math.floor((Math.min(b,d) - pad) / cell); y <= Math.floor((Math.max(b,d) + pad) / cell); y++) {
+      for (let x = Math.floor((Math.min(a,c) - pad) / cell); x <= Math.floor((Math.max(a,c) + pad) / cell); x++) {
+        const id = key(x, y);
+        if (adding) {
+          if (!decks.has(id)) decks.set(id, new Set());
+          decks.get(id).add(bridge);
+        } else {
+          const bucket = decks.get(id);
+          if (bucket?.delete(bridge) && !bucket.size) decks.delete(id);
+        }
+      }
+    }
+  }
+
   let nextSeed = 0;
 
   function prepare({points, surface}) {
@@ -674,6 +694,7 @@ export function makeRoadPainter(roads, waterways, landAt = () => true) {
   function add({segments, bridges: newBridges}) {
     nextSeed++;
     bridges.push(...newBridges);
+    for (const bridge of newBridges) indexDeck(bridge, true);
     for (const segment of segments) {
       const [x,y] = segment.p;
       const id = key(Math.floor(x / cell), Math.floor(y / cell));
@@ -690,6 +711,7 @@ export function makeRoadPainter(roads, waterways, landAt = () => true) {
 
   function remove({segments,bridges: removedBridges}) {
     for (const bridge of removedBridges) {
+      indexDeck(bridge, false);
       const index=bridges.indexOf(bridge);
       if (index>=0) bridges.splice(index,1);
     }
@@ -766,9 +788,9 @@ export function makeRoadPainter(roads, waterways, landAt = () => true) {
   }
 
   function bridgeAt(x, y) {
-    for (const {start: [a,b], end: [c,d], rise, surface} of bridges) {
-      if (x < Math.min(a,c)-7 || x > Math.max(a,c)+7
-        || y < Math.min(b,d)-7 || y > Math.max(b,d)+7) continue;
+    const nearby = decks.get(key(Math.floor(x / cell), Math.floor(y / cell)));
+    if (!nearby) return false;
+    for (const {start: [a,b], end: [c,d], rise, surface} of nearby) {
       const dx = c-a, dy = d-b;
       const t = ((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy || 1);
       if (t >= 0 && t <= 1 && Math.hypot(x-a-dx*t, y-b-dy*t) < deckHalf(surface) + 1 + rise) return true;

@@ -257,7 +257,7 @@ async function start() {
     const local = weather.sample(...unproject(camera.x, camera.y));
     calendarHUD.update(local);
     weatherEffects.draw(local, now, dt, calendar.speed > 0 && !camera.reducedMotion && !document.hidden);
-    renderer.animate(camera, now, animate, villagersChanged && !redraw);
+    renderer.animate(camera, now, animate, villagersChanged && !redraw, calendar.speed > 0 ? local : null);
     clouds.draw(camera, now, moved);
     contours.draw(camera, now, moved);
     fieldTool.draw(now, moved, renderer.fieldLod);

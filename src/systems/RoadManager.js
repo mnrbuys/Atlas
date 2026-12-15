@@ -116,9 +116,10 @@ export class RoadManager extends EventTarget {
     pivots.sort((a,b)=>path.findIndex(p=>p===a)-path.findIndex(p=>p===b));
     const blocked=reason=>({points:path,reason});
     const {landAt,waterways,prepare,obstacle}=this.#site;
-    if ([projected[0],projected.at(-1)].some(([x,y])=>!landAt(x,y)||waterways.distance(x,y)<2.75))
+    const bankDistance = waterways.waterDistance ?? waterways.distance;
+    if ([projected[0],projected.at(-1)].some(([x,y])=>!landAt(x,y)||bankDistance(x,y)<2.75))
       return blocked("Road endpoints need dry ground.");
-    if (projected.slice(1,-1).some(([x,y])=>!landAt(x,y)||waterways.distance(x,y)<7))
+    if (projected.slice(1,-1).some(([x,y])=>!landAt(x,y)||bankDistance(x,y)<7))
       return blocked("Keep PIs on dry ground clear of bridge approaches.");
     const prepared=prepare({points:path,surface});
     const {segments,bridges}=prepared;
@@ -129,10 +130,11 @@ export class RoadManager extends EventTarget {
       const steps = Math.max(2, Math.ceil(length / 7));
       for (let i = 1; i < steps; i++) {
         const t = i / steps;
-        if (waterways.freshwaterDistance?.(start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t) < 0) return true;
+        const x = start[0] + (end[0] - start[0]) * t, y = start[1] + (end[1] - start[1]) * t;
+        if (!landAt(x, y) || waterways.freshwaterDistance?.(x, y) < 0) return true;
       }
       return false;
-    })) return blocked("Route around standing water.");
+    })) return blocked("Route around lakes and coastal water.");
     if (bridges.some(({ramps})=>ramps.some(({run})=>run<4))) return blocked("Leave room for bridge ramps on both banks.");
     for (const {p,q,ramp} of segments) {
       const x=(p[0]+q[0])/2,y=(p[1]+q[1])/2;
@@ -175,7 +177,8 @@ export class RoadManager extends EventTarget {
   startReason([u,v]) {
     const [x,y]=project(u,v);
     const {landAt,waterways,obstacle}=this.#site;
-    if (!landAt(x,y)||waterways.distance(x,y)<2.75) return "Road endpoints need dry ground.";
+    const bankDistance = waterways.waterDistance ?? waterways.distance;
+    if (!landAt(x,y)||bankDistance(x,y)<2.75) return "Road endpoints need dry ground.";
     return obstacle(u-PLACEMENT_CELL_SIZE/2,v-PLACEMENT_CELL_SIZE/2,PLACEMENT_CELL_SIZE);
   }
 }

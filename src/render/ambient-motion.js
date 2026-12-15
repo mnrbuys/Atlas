@@ -1,7 +1,8 @@
+import { collectWaterMotion, drawWaterMotion } from "./water-motion.js";
 import { fieldCorners } from "../systems/FieldManager.js";
 import { unproject } from "../world/grid.js";
 import { path, polygon } from "./chunk-surface.js";
-import { clamp, hash, mix } from "../math.js";
+import { hash } from "../math.js";
 import { paintTuft } from "./ground-plants.js";
 import { movingLeaves } from "./foliage-sprites.js";
 
@@ -10,14 +11,7 @@ const TAU = Math.PI * 2;
 function inBounds(x, y, [left, top, right, bottom], margin = 0) {
   return x >= left - margin && x <= right + margin && y >= top - margin && y <= bottom + margin;
 }
-function strokeRipple(context, x, y, dx, dy, width, alpha) {
-  context.beginPath();
-  context.moveTo(x - dx * width, y - dy * width);
-  context.quadraticCurveTo(x + dy * .48, y - dx * .48, x + dx * width, y + dy * width);
-  context.strokeStyle = "rgba(183,218,213," + alpha + ")";
-  context.stroke();
-}
-export function makeAmbientMotion(map, chunks, shoreline) {
+export function makeAmbientMotion(map, chunks) {
   const canvas = document.createElement("canvas");
   canvas.className = "ambient-motion";
   canvas.setAttribute("aria-hidden", "true");
@@ -25,7 +19,7 @@ export function makeAmbientMotion(map, chunks, shoreline) {
   map.appendChild(canvas);
   const context = canvas.getContext("2d");
   let ratio = 1, lastFrame = -Infinity;
-  let leaves = [], hedgeLeaves = [], grass = [], crops = [], rivers = [], coastal = [];
+  let leaves = [], hedgeLeaves = [], grass = [], crops = [], water = [];
   // Animated vegetation is on a foreground canvas, so footprint clipping must
   // occur before drawing rather than only masking the terrain's static texture.
   const occupied = (x, y) => {
@@ -58,28 +52,10 @@ export function makeAmbientMotion(map, chunks, shoreline) {
       })).filter(({clusters}) => clusters.length);
       grass = chunks.motionGrass().filter(({x, y, size}) => inBounds(x, y, bounds, 8)
         && !chunks.bridgeAt(x, y) && !chunks.grassCleared(x, y, size * .5)).slice(0, 750);
-      rivers = [];
-      for (const {points, index} of chunks.waterways.reachesIn(bounds)) {
-        if (!points.some(({x, y, width}) => inBounds(x, y, bounds, width))) continue;
-        const count = points[0].width > 9 ? 3 : 1;
-        for (let i = 0; i < count; i++) rivers.push({points,
-          phase: hash(index, i, 229), lane: (hash(index, i, 231) - .5) * 1.38,
-          speed: .21 + hash(index, i, 232) * .15});
-      }
-      const [left, top, right, bottom] = bounds, sample = {};
-      coastal = [];
-      for (let j = Math.floor(top / 15); j <= Math.ceil(bottom / 15); j++)
-        for (let i = Math.floor(left / 23); i <= Math.ceil(right / 23); i++) {
-          const phase = hash(i, j, 247);
-          if (phase < .27) continue;
-          const x = (i + hash(i, j, 248)) * 23;
-          const y = (j + hash(i, j, 249)) * 15;
-          shoreline.sampleWorld(x, y, sample);
-          if (sample.distance < -.50 || shoreline.freshwaterWorld(x, y) < -.15) coastal.push({x, y, phase});
-        }
+      water = collectWaterMotion(bounds, chunks.waterways, chunks.bridgeAt);
       lastFrame = -Infinity;
     },
-    draw(camera, now, active) {
+    draw(camera, now, active, weather) {
       if (canvas.hidden === active) canvas.hidden = !active;
       if (!active || now - lastFrame < INTERVAL) return;
       lastFrame = now;
@@ -88,25 +64,8 @@ export function makeAmbientMotion(map, chunks, shoreline) {
       const [x, y] = camera.screenAt(0, 0), z = camera.zoom * ratio;
       context.resetTransform();context.clearRect(0, 0, canvas.width, canvas.height);
       context.setTransform(a * z, b * z, c * z, d * z, x * ratio, y * ratio);
-      context.lineCap = "round";context.lineWidth = .41;
-      for (const ripple of coastal) {
-        const wave = seconds * .28 + ripple.phase, progress = wave % 1;
-        strokeRipple(context, ripple.x + progress * 3, ripple.y - progress, 1, .09,
-          1.3 + ripple.phase * 1.7, Math.sin(Math.PI * progress) * .18);
-      }
-      for (const {points, phase, lane, speed} of rivers) {
-        const progress = (seconds * speed + phase) % 1;
-        const position = progress * (points.length - 1), i = Math.floor(position), t = position - i;
-        const a = points[i], b = points[i + 1];
-        if (!b) continue;
-        const nx = mix(a.nx, b.nx, t), ny = mix(a.ny, b.ny, t);
-        const width = mix(a.width, b.width, t);
-        const x = mix(a.x, b.x, t) + nx * width * lane;
-        const y = mix(a.y, b.y, t) + ny * width * lane;
-        if (chunks.bridgeAt(x, y)) continue;
-        const alpha = .28 * Math.sin(Math.PI * progress) ** 2 * mix(a.bank, b.bank, t);
-        strokeRipple(context, x, y, ny, -nx, clamp(width * .15, .8, 2.4), alpha);
-      }
+      context.lineCap = "round";
+      drawWaterMotion(context, water, seconds, weather);
       context.globalAlpha = .91;
       for (const tuft of grass) {
         const {x, y, seed} = tuft;

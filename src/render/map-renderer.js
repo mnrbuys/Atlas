@@ -101,7 +101,7 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
   }
 
   const matrix = new pixi.Matrix();
-  const motion = makeAmbientMotion(map, chunks, shoreline);
+  const motion = makeAmbientMotion(map, chunks);
   const borders = makeRealmBorders(map, realmBorders);
   const atlasSeasons = new Map();
   let atlasOrder = "";
@@ -157,8 +157,8 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
       motion.resize(width, height);
     },
     villagers: chunks.villagers,
-    animate(camera, now, active, villagersChanged) {
-      motion.draw(camera, now, active);
+    animate(camera, now, active, villagersChanged, weather) {
+      motion.draw(camera, now, active, weather);
       if (animateBuildings(camera, now) || villagersChanged) app.render();
     },
     draw(camera, detailOpacity, animate, recipe, placement, now, showSubregions) {

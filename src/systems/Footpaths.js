@@ -74,6 +74,7 @@ export function route(start, end, cost) {
 }
 
 export function makeFootpaths(buildings, roadManager, roads, water, landAt) {
+  const bankDistance = water.waterDistance ?? water.distance;
   const costs = new Map(), routes = new Map(), doors = new Map();
   const fieldRoutes = new Map(), speeds = new Map();
   function clear() {
@@ -94,7 +95,7 @@ export function makeFootpaths(buildings, roadManager, roads, water, landAt) {
     if (!costs.has(key)) {
       const [x,y] = world(a,b);
       const blocked = buildings.buildingAt((a+.5)/GRID,(b+.5)/GRID)
-        || ((!landAt(x,y) || water.distance(x,y) < .4) && !roads.bridgeAt(x,y));
+        || ((!landAt(x,y) || bankDistance(x,y) < .4) && !roads.bridgeAt(x,y));
       // Scale travel time so even stone costs at least one A* unit.
       costs.set(key, blocked ? 0 : 1.5/speed(a,b));
     }

@@ -16,6 +16,7 @@ import { paintSpringFlowers } from "./render/seasonal.js";
 import { fieldCorners } from "./systems/FieldManager.js";
 import { edgeDistance, fieldContains, fieldPoly } from "./systems/field-shape.js";
 import { createBuildingRenderer } from "./systems/BuildingRenderer.js";
+import { SHORE_UNITS } from "./world/water-material.js";
 import { PLACEMENT_CELL_SIZE, project, terrainDetailTier, unproject, visibleChunks } from "./world/grid.js";
 const STYLES = [
   { size: CHUNK_SIZE, resolution: .55, step: 7, cache: 16 },
@@ -43,20 +44,20 @@ export class ChunkManager {
   constructor(pixi, world, terrain, shoreline, roads, fieldManager, buildingManager, roadManager, waterways) {
     const paintGround = makeGroundPainter(terrain, shoreline, waterways);
     this.waterways = waterways;
+    const coast = {};
+    // Roads can span a flowing channel, but not a lake or open coast.
     const landAt = (x,y) => {
       const index = terrain.index(...unproject(x,y).map(Math.floor));
       return Boolean(terrain.land[index] && !terrain.estuary[index] && !terrain.lake[index]
-        && (!terrain.pond[index] || shoreline.freshwaterWorld(x, y) >= 0));
+        && (terrain.coast[index] > 24 || shoreline.sampleWorld(x, y, coast).distance >= 0)
+        && ((!terrain.pond[index] && terrain.lakeDistance[index] > 25) || shoreline.freshwaterWorld(x, y) >= 0));
     };
     const roadLayer = makeRoadPainter(roads, waterways, landAt);
     this.bridgeAt = roadLayer.bridgeAt;
     this.fieldManager = fieldManager;
     this.buildingManager = buildingManager;
-    const landObstacles = makePlacementObstacles(terrain, shoreline, waterways, roadLayer);
-    roadManager.configure({prepare:roadLayer.prepare, pick:roadLayer.pick, existing:roadLayer.existing, waterways, landAt(x,y) {
-      const index = terrain.index(...unproject(x,y).map(Math.floor));
-      return landAt(x,y) && (terrain.coast[index] > 24 || shoreline.sampleWorld(x,y,{}).distance >= 0);
-    }, obstacle(u,v,size) {
+    const landObstacles = makePlacementObstacles(terrain, waterways, roadLayer);
+    roadManager.configure({prepare:roadLayer.prepare, pick:roadLayer.pick, existing:roadLayer.existing, waterways, landAt, obstacle(u,v,size) {
       const cell = {u0:u,v0:v,u1:u+size,v1:v+size};
       // Diagonal buildings block only the cells they cover, like shaped plots.
       if (buildingManager.overlaps(cell))
@@ -70,19 +71,17 @@ export class ChunkManager {
       const edgePoints = [];
       for (let u = u0; u <= u1; u += PLACEMENT_CELL_SIZE) edgePoints.push([u, v0, 0], [u, v1, 2]);
       for (let v = v0; v <= v1; v += PLACEMENT_CELL_SIZE) edgePoints.push([u1, v, 1], [u0, v, 3]);
-      const coast = {};
-      let river = null, fresh = null, coastal = null;
+      const sample = {};
+      let closest = null;
       for (const [u, v, edge] of edgePoints) {
-        const [x, y] = project(u, v), distance = waterways.channelDistance(x, y);
-        if (distance <= 7 && (!river || distance < river.distance)) river = {kind: "river", edge, distance};
-        const lake = waterways.freshwaterDistance(x, y);
-        if (lake <= 6 && (!fresh || lake < fresh.distance)) fresh = {kind: "lake", edge, distance: lake};
-        shoreline.sampleWorld(x, y, coast);
-        if (coast.distance <= .24 && (!coastal || coast.distance < coastal.distance)) {
-          coastal = {kind: coast.tide > .65 ? "estuary" : "sea", edge, distance: coast.distance};
-        }
+        const [x, y] = project(u, v);
+        waterways.sampleSurface(x, y, sample);
+        const range = sample.channel ? 7 : sample.fresh ? 6 : .24 * SHORE_UNITS;
+        if (sample.edge > range || (closest && sample.edge >= closest.distance)) continue;
+        const kind = sample.channel ? "river" : sample.fresh ? "lake" : sample.tide > .65 ? "estuary" : "sea";
+        closest = {kind, edge, distance: sample.edge};
       }
-      return river ?? coastal ?? fresh;
+      return closest;
     });
     fieldManager.setObstacles(landObstacles);
     const cleared = (x, y) => {
@@ -99,13 +98,13 @@ export class ChunkManager {
       new ChunkLayer(pixi, parent, (u, v, showRoads = true) => {
         const surface = makeChunkSurface(u, v, resolution, size);
         const {context, bounds} = surface;
-        paintGround(context, bounds, step, season);
+        paintGround(context, bounds, step, season, tier === 2);
         const grass = tier === 2 && season !== "winter" ? paintGrass(context, bounds, season, this.grassCleared) : [];
         if (season === "spring") paintSpringFlowers(context, bounds, terrain, waterways, tier, cleared);
         if (showRoads) roadLayer.paint(context, bounds, false, tier);
-        waterways.paint(context, bounds, tier, grass, cleared);
+        waterways.paint(context, bounds, tier, grass, this.grassCleared);
+        paintShoreDetails(context, bounds, shoreline, waterways, tier, grass, this.grassCleared);
         if (showRoads) roadLayer.paint(context, bounds, true, tier);
-        paintShoreDetails(context, bounds, shoreline, tier, grass, cleared);
         const nearChunk = ([l,t,r,b]) => l <= bounds[2]+65 && r >= bounds[0]-65 && t <= bounds[3]+65 && b >= bounds[1]-65;
         const fields = fieldManager.fields.flatMap(field => {
           const box = fieldGroundBounds(field);

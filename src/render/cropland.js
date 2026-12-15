@@ -198,21 +198,22 @@ export function makeFieldSurface(field, frozen, soil, terrain, waterways, season
   return {canvas,left,top,width,height,plants:[],crops};
 }
 
-export function makePlacementObstacles(terrain, shoreline, waterways, roads) {
-  const coast={};
-  return (u,v,index,size = PLACEMENT_CELL_SIZE)=>{
-    const cell = roadPlacementCell(u,v,size);
+export function makePlacementObstacles(terrain, waterways, roads) {
+  const sample = {};
+  return (u, v, index, size = PLACEMENT_CELL_SIZE) => {
+    const cell = roadPlacementCell(u, v, size);
     if (roads.occupies(cell)) return "Leave roads and tracks clear.";
-    const samples = [0, size * .5, size];
-    for(const sy of samples){
-      for(const sx of samples){
-        const [x,y]=project(u+sx,v+sy);
-        if(terrain.coast[index]<44){
-          shoreline.sampleWorld(x,y,coast);
-          if(coast.distance<.09) return "That area reaches coastal water.";
-        }
-        if((terrain.pond?.[index] || terrain.lakeDistance?.[index]<25) && waterways.freshwaterDistance(x,y)<2) return "That area reaches standing water.";
-        if(terrain.streamDistance[index]<55 && waterways.channelDistance(x,y)<2) return "That area crosses a river.";
+    if (terrain.coast[index] >= 44 && !terrain.pond?.[index] && terrain.lakeDistance?.[index] >= 25
+      && terrain.streamDistance[index] >= 55) return "";
+    const offsets = [0, size * .5, size];
+    for (const sy of offsets) {
+      for (const sx of offsets) {
+        const [x, y] = project(u + sx, v + sy);
+        waterways.sampleSurface(x, y, sample);
+        if (sample.distance < .09) return "That area reaches coastal water.";
+        if (sample.edge >= 2) continue;
+        if (sample.channel) return "That area crosses a river.";
+        return sample.fresh ? "That area reaches standing water." : "That area reaches coastal water.";
       }
     }
     return "";

@@ -1,4 +1,8 @@
+import { TERRAIN_TILE_SPAN } from "../config.js";
 import { clamp, fade, mix, perlin } from "../math.js";
+
+// Convert the sampled shoreline grid to the same world units as the channel ribbons.
+export const SHORE_UNITS = 23 * TERRAIN_TILE_SPAN;
 
 // Distances from the bank are visual depth cues for the atlas.
 export const OPEN_WATER = [32, 65, 82];

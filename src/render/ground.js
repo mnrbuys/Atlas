@@ -1,3 +1,4 @@
+import { paintWaterDetail } from "./water-detail.js";
 import { BIOME_PALETTES, Biome, TERRAIN_HEIGHT, TERRAIN_SCALE, TERRAIN_WIDTH, TERRAIN_TILE_HEIGHT, TERRAIN_TILE_WIDTH, TILE_HEIGHT, TILE_WIDTH } from "../config.js";
 import { clamp, fade, hash, mix, perlin } from "../math.js";
 import { tintSeasonalLand } from "./seasonal.js";
@@ -170,7 +171,8 @@ export function makeGroundPainter(terrain, shoreline, waterways) {
   const grain = makeGrain();
   const texture = document.createElement("canvas");
   const texels = texture.getContext("2d");
-  return (context, [left, top, right, bottom], step, season) => {
+  let waterGrid;
+  return (context, [left, top, right, bottom], step, season, close) => {
     // Shared world-space texel origins keep noise and blending identical across chunk edges.
     const startX = Math.floor(left / step) * step;
     const startY = Math.floor(top / step) * step;
@@ -179,6 +181,13 @@ export function makeGroundPainter(terrain, shoreline, waterways) {
     const {base, tinted, pigments, width, leftTile, topTile} =
       materialsFor(season, startX, startY, startX + texture.width * step, startY + texture.height * step);
     const image = texels.createImageData(texture.width, texture.height);
+    const count = texture.width * texture.height;
+    if (close) {
+      if (!waterGrid || waterGrid.edges.length < count) {
+        waterGrid = {edges: new Float32Array(count), exposure: new Uint8Array(count)};
+      }
+      waterGrid.edges.fill(Infinity, 0, count);
+    }
     const channels = waterways.rasterChannels(startX, startY, texture.width, texture.height, step);
     for (let y = 0; y < texture.height; y++) {
       for (let x = 0; x < texture.width; x++) {
@@ -200,7 +209,7 @@ export function makeGroundPainter(terrain, shoreline, waterways) {
         const brightness = sampleMaterial(liquid ? base : tinted, pigments, width, u + mottle * .45, v + warp * .48,
           mottle, warp, grain, image.data, index);
         if (coastU >= 0 && coastV >= 0 && coastU < TERRAIN_WIDTH - 1 && coastV < TERRAIN_HEIGHT - 1) {
-          shoreline.paint(coastU, coastV, image.data, index, step, channels, pixel, brightness);
+          shoreline.paint(coastU, coastV, image.data, index, step, channels, pixel, brightness, close ? waterGrid : null);
         }
       }
     }
@@ -209,5 +218,6 @@ export function makeGroundPainter(terrain, shoreline, waterways) {
     context.drawImage(texture, startX, startY, texture.width * step, texture.height * step);
     context.fillStyle = context.createPattern(grain, "repeat");
     context.fillRect(left, top, right - left, bottom - top);
+    if (close) paintWaterDetail(context, waterGrid, waterways, startX, startY, texture.width, texture.height, step);
   };
 }
