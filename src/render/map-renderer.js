@@ -4,6 +4,7 @@ import { ChunkManager } from "../ChunkManager.js";
 import { ATLAS_TILE_SIZE, MAP_WIDTH, MAP_HEIGHT, TILE_HEIGHT, TILE_WIDTH } from "../config.js";
 import { unproject } from "../world/grid.js";
 import { makeShoreline } from "../world/shoreline.js";
+import { makeWaterProbe } from "../world/navigable-water.js";
 import { riverNameAnchors } from "../world/river-names.js";
 import { OPEN_WATER } from "../world/water-material.js";
 import { places } from "../world/geography.js";
@@ -56,6 +57,8 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
   world.addChild(atlas);
   const detail = world.addChild(new pixi.Container());
   const chunks = new ChunkManager(pixi, detail, terrain, shoreline, roads, fieldManager, buildingManager, roadManager, waterways);
+  // Harbour works need to know where the water is navigable and how deep.
+  buildingManager.setWaterProbe(makeWaterProbe(terrain, shoreline, waterways));
   // The building renderer's container is the last thing ChunkManager adds.
   const structureLayer = detail.children.at(-1);
 

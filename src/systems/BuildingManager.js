@@ -3,6 +3,7 @@ import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE } from "../world/grid.js"
 import { hovelAppearance } from "../render/hovel-art.js";
 import { STALL_CANOPIES, randomStallAppearance } from "../world/market-stall.js";
 import { fieldCells, fieldContains, fieldOverlapsRect, fieldsOverlap } from "./field-shape.js";
+import { DEPTH, assessWaterfront, footprintsTouch, isHarbourStructure } from "./harbour.js";
 
 export const BUILD_CATEGORIES = Object.freeze([
   {id:"housing",name:"Housing",icon:"\uD83C\uDFE0"},
@@ -13,6 +14,7 @@ export const BUILD_CATEGORIES = Object.freeze([
   {id:"mining",name:"Mines & Smithing",icon:"⛏️"},
   {id:"storage",name:"Storage & Logistics",icon:"\uD83D\uDCE6"},
   {id:"civic",name:"Civic",icon:"⛪"},
+  {id:"harbour",name:"Harbour & Maritime",icon:"⚓"},
 ]);
 const catalog = [
   ["hovel-2x2","Hovel · 3 × 3","housing",3,3,"hovel","Housing"],
@@ -61,6 +63,12 @@ const catalog = [
   ["storehouse","Large Storehouse","storage",4,5,"barn","Storage"],
   ["trade-house","Market Hall","storage",4,5,"market","Logistics"],
   ["market-stall","Market Stall","storage",2,2,"market","Trade"],
+  // Harbour & Maritime, Phase 1: modular waterfront works. Width runs along
+  // the bank, height out over the water. Sections join into larger platforms.
+  ["landing-stage","Landing Stage","harbour",3,3,"waterfront","Harbour","waterfront"],
+  ["wooden-jetty","Wooden Jetty","harbour",2,6,"waterfront","Harbour","waterfront"],
+  ["timber-wharf","Timber Wharf","harbour",4,4,"waterfront","Harbour","waterfront"],
+  ["stone-quay","Stone Quay","harbour",4,4,"waterfront","Harbour","waterfront"],
 ];
 const ARCHITECTURE={"water-mill":"mill",blacksmith:"forge",bloomery:"forge",farmhouse:"longhouse","small-farmhouse":"longhouse",granary:"longhouse",barn:"hip-barn",bakery:"bakery","sawyer-yard":"saw-shed","deep-mine":"mine-headgear"};
 // Storage capacity where it differs from the role default.
@@ -73,7 +81,8 @@ export const BUILDINGS=Object.freeze(Object.fromEntries(catalog.map(([id,name,ca
   capacity:CAPACITY[id]??(role==="Storage"||role==="Logistics"?60:20),
   beds:HOVEL_BEDS[id.replace(/-stone$/, "")],
   seats:id==="school"?8:0,
-  workerCapacity:role==="Housing"?0:id==="builders-workshop"?3:FARMHOUSE_WORKERS.get(id)??(outputs?2:1),
+  // Waterfront works are infrastructure: nobody is employed on a bare wharf.
+  workerCapacity:role==="Housing"||role==="Harbour"?0:id==="builders-workshop"?3:FARMHOUSE_WORKERS.get(id)??(outputs?2:1),
 }])));
 export const buildings=[];
 export function nearestFarmhouse({u0,v0,u1,v1}, sites=buildings) {
@@ -91,6 +100,9 @@ const ROCK=new Set([Biome.MOUNTAIN,Biome.CRAG,Biome.LIMESTONE_PAVEMENT]);
 const intersects=(a,b)=>a.u0<b.u1&&a.u1>b.u0&&a.v0<b.v1&&a.v1>b.v0;
 const total=buffer=>Object.values(buffer).reduce((sum,value)=>sum+value,0);
 const hasInputs=(buffer,items)=>Object.entries(items).every(([name,count])=>(buffer[name]??0)>=count);
+// Placement-obstacle reasons that only mean "this cell is wet"; waterfront
+// works are meant to stand there, so those are not obstacles for them.
+const WATER_REASON=/water|river/i;
 
 // A diagonal side of n grid steps is n·√2 cells long. Pick the step count
 // whose length is closest to (and never much shorter than) the square side.
@@ -147,7 +159,9 @@ export function entranceEdge(building){
   // The water mill keeps its door off the wheel wall; the fishery's jetty runs
   // out over the water, so its door is on the opposite, landward wall.
   if(building.type==="water-mill"){const front=(2+turn)&3;return water&&front===edge?(front+2)&3:front;}
-  if(building.type==="fishery"&&water)return (edge+2)&3;
+  // Waterfront works are reached from the bank: the landward edge is their
+  // access point, where a road can meet the deck.
+  if((building.type==="fishery"||isHarbourStructure(building.type))&&water)return (edge+2)&3;
   let side=ENTRANCE_SIDE[building.type]??2;
   if(def.architecture==="hovel"&&!building.type.startsWith("hovel-2x2")){
     // Larger hovels put the door in the long wall, as the painter does.
@@ -216,6 +230,10 @@ export function constructionPhase(site) {
 
 export function productionStatus(building){
   if(building.construction)return "Under construction";
+  if(isHarbourStructure(building.type)){
+    const berths=building.berths?.length??0;
+    return berths?`Open · ${berths} berth${berths===1?"":"s"} ready for shipping`:"Open · no usable berth";
+  }
   const {recipe,capacity}=BUILDINGS[building.type];
   if(!recipe)return "No production recipe";
   if(!building.workRate)return "Waiting for workers";
@@ -223,11 +241,15 @@ export function productionStatus(building){
   if(!hasInputs(building.inventory.input,recipe.inputs))return "Waiting for inputs";
   return "Working · "+Math.floor(building.progress/recipe.days*100)+"%";
 }
-export function placementHint(type){return ({water:"Needs a footprint edge at the waterline.",rock:"Needs mountain, crag, or limestone across its footprint.",wood:"Needs ancient woodland on or beside the footprint."})[BUILDINGS[type].constraint]??"Needs clear, dry land.";}
+export function placementHint(type){return ({water:"Needs a footprint edge at the waterline.",rock:"Needs mountain, crag, or limestone across its footprint.",wood:"Needs ancient woodland on or beside the footprint.",waterfront:"Runs from the bank out over navigable water, or extends an existing wharf or jetty."})[BUILDINGS[type].constraint]??"Needs clear, dry land.";}
 export class BuildingManager extends EventTarget {
-  buildings=buildings;projects=new Set();selected=null;#nextId=1;#occupiedCell=null;#waterAccess=null;
+  buildings=buildings;projects=new Set();selected=null;#nextId=1;#occupiedCell=null;#waterAccess=null;#waterProbe=null;
   constructor(terrain,fieldManager,tick=0){super();this.terrain=terrain;this.fieldManager=fieldManager;this.tick=tick;}
   setObstacles(query,waterAccess){this.#occupiedCell=query;this.#waterAccess=waterAccess;}
+  // (u, v) -> DEPTH class; supplied by the map renderer once the shoreline and
+  // waterways exist. Waterfront works cannot be placed without it.
+  setWaterProbe(probe){this.#waterProbe=probe;}
+  get waterProbe(){return this.#waterProbe;}
   // Accepts a grid rectangle or another footprint (square or diagonal).
   overlaps(rect){return this.buildings.some(b=>rect.poly?footprintsOverlap(rect,b):footprintOverlapsRect(b,rect));}
   buildingAt(u,v){return this.buildings.find(b=>fieldContains(b,u,v))??null;}
@@ -263,6 +285,7 @@ export class BuildingManager extends EventTarget {
     if(terrain.index(firstU,firstV)<0||terrain.index(lastU,lastV)<0)return blocked("Build inside the map bounds.");
     const overlap=this.#overlapReason(rect);
     if(overlap)return blocked(overlap);
+    if(constraint==="waterfront")return this.#validateWaterfront(type,rect,blocked);
     const cells=buildingCells(rect);
     // Map tiles under the footprint; a diagonal site only claims the tiles its cells touch.
     const tileKey=(x,y)=>x+","+y,tiles=new Map();
@@ -309,6 +332,26 @@ export class BuildingManager extends EventTarget {
     }
     return {reason:"",rect,status,waterEdge};
   }
+  // Waterfront works stand over water, so the dry-land tile test above does
+  // not apply. The depth survey decides which edge is landward, whether the
+  // site reaches the bank (or joins existing harbour works) and which berths
+  // it offers; cells on the bank must still keep clear of roads and plots.
+  #validateWaterfront(type,rect,blocked){
+    const probe=this.#waterProbe;
+    if(!probe)return blocked("The waterline survey is still loading.");
+    const cells=buildingCells(rect);
+    const adjoins=this.buildings.some(b=>isHarbourStructure(b.type)&&footprintsTouch(b,rect));
+    const result=assessWaterfront(type,rect,cells,probe,adjoins);
+    if(result.reason)return blocked(result.reason);
+    if(this.#occupiedCell)for(const [x,y] of cells){
+      const h=PLACEMENT_CELL_SIZE/2;
+      if(probe(x+h,y+h)!==DEPTH.LAND)continue;
+      const index=this.terrain.index(Math.floor(x),Math.floor(y));
+      const reason=this.#occupiedCell(x,y,index,PLACEMENT_CELL_SIZE);
+      if(reason&&!WATER_REASON.test(reason))return blocked(reason);
+    }
+    return {reason:"",rect,status:result.status,waterEdge:result.waterEdge,waterDepth:result.depth,berths:result.berths};
+  }
   // World generation supplies finished buildings. Player placement reserves
   // the same footprint immediately, but opens the building only after handover.
   create(type,u,v,rotation=0,appearance,diagonal=false){
@@ -318,7 +361,7 @@ export class BuildingManager extends EventTarget {
     return this.#add(type,u,v,rotation,appearance,diagonal,true);
   }
   #add(type,u,v,rotation,appearance,diagonal,pending){
-    const {reason,rect,status,waterEdge}=this.validate(type,u,v,rotation,diagonal);if(reason)return null;
+    const {reason,rect,status,waterEdge,waterDepth,berths}=this.validate(type,u,v,rotation,diagonal);if(reason)return null;
     while(this.buildings.some(b=>b.id===this.#nextId))this.#nextId++;
     const id=this.#nextId++;
     const stall = type === "market-stall" ? (
@@ -328,6 +371,8 @@ export class BuildingManager extends EventTarget {
     const building={...rect,id,type,rotation,waterEdge,terrainStatus:status,
       ...(BUILDINGS[type].architecture==="hovel"?{appearanceSeed:hovelAppearance(siteSeed(rect))}:{}),
       ...stall,
+      // Plain data so ships (and any future save format) can read it directly.
+      ...(berths?{waterDepth,berths:berths.map(berth=>({...berth,occupant:null}))}:{}),
       inventory:{input:{},output:{}},progress:0,workerCount:0,workRate:0,activeDays:0};
     building.completion = pending ? 0 : 100;
     if (pending) {
