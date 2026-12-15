@@ -15,7 +15,9 @@ function itinerary(p, village) {
   const stores = pick(visit(["Storage"]));
   const church = pick(visit(["Worship"]));
   const work = p.work ?? p.school;
-  const stops = [p.home,work,stores,market,p.home,work,church].filter(Boolean);
+  // Settlers without a home camp on the founding square and wander across it.
+  const [camp, wander] = !p.home && village.yard ? village.yard(p) ?? [] : [];
+  const stops = [p.home ?? camp,work,stores,market,p.home ?? wander,work,church].filter(Boolean);
   return stops.length ? stops : village.sites;
 }
 
