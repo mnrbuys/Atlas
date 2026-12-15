@@ -12,7 +12,7 @@ import { createCalendarHUD } from "./ui/CalendarHUD.js";
 import { FieldManager, bindFieldTool } from "./systems/FieldManager.js";
 import { RoadManager } from "./systems/RoadManager.js";
 import { bindRoadTool } from "./ui/RoadTool.js";
-import { Villagers, centre } from "./systems/Villagers.js";
+import { Villagers } from "./systems/Villagers.js";
 import { foundTowns } from "./systems/village-sites.js";
 import { BuildingManager } from "./systems/BuildingManager.js";
 import { createBuildMenu } from "./ui/BuildMenu.js";
@@ -54,7 +54,7 @@ async function start() {
   const roadManager = new RoadManager();
   await loading("Preparing the atlas view…");
   const renderer = await createMapRenderer(map, terrain, fields, buildings, roadManager);
-  const towns = foundTowns(buildings);
+  const towns = foundTowns(buildings,roadManager,renderer.roads);
   const population = new Villagers(buildings, towns);
   const contourToggle = document.getElementById("contours-toggle");
   contourToggle.checked = false;
@@ -71,7 +71,7 @@ async function start() {
   const subregionStatus = document.getElementById("subregions-status");
   subregionStatus.textContent = " (loading…)";
   subregionToggle.addEventListener("change", () => { needsRender = true; });
-  const hud = createHud(camera, renderer.roads, renderer.riverNames, towns.map(t => [t.name, centre(t.sites[0])]));
+  const hud = createHud(camera, renderer.roads, renderer.riverNames, towns.map(t => [t.name, [t.u,t.v]]));
   const canVisitSubregions = () => !subregionToggle.disabled && subregionToggle.checked
     && camera.zoom < TERRAIN_FADE_END
     && !map.classList.contains("demolishing-road");

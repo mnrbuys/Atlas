@@ -201,7 +201,7 @@ export function createVillagerInspector(map, camera, population, renderer, focus
   }
 
   function updateStaff(site) {
-    staff.hidden = !site || !!site.construction || !active();
+    staff.hidden = !site || !!site.npcTown || !!site.construction || !active();
     if (staff.hidden) return;
     const v = population.forSite(site);
     const key = [site.id,v.revision].join("/");

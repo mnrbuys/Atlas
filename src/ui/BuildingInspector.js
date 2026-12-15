@@ -64,7 +64,7 @@ export function createBuildingInspector(panel, manager) {
     el("crew").hidden = !detail;
   }
   function update() {
-    if (!selected) return;
+    if (!selected || selected.npcTown) return;
     if (selected.construction || selected.type === WORKSHOP) {
       updateConstruction();
       return;
@@ -117,17 +117,17 @@ export function createBuildingInspector(panel, manager) {
     confirm.hidden = true;
     panel.hidden = !selected;
     const building = !!selected?.construction;
-    const workshop = selected?.type === WORKSHOP;
+    const workshop = !selected?.npcTown && selected?.type === WORKSHOP;
     el("construction").hidden = !building && !workshop;
     el("stock").hidden = true;
-    const stall = !building && selected?.type === "market-stall";
+    const stall = !selected?.npcTown && !building && selected?.type === "market-stall";
     el("canopy").hidden = !stall;
-    el("production").hidden = building || workshop || stall || !!BUILDINGS[selected?.type]?.seats || (!!BUILDINGS[selected?.type]?.beds && !Object.keys(selected.inventory.output).length);
+    el("production").hidden = !!selected?.npcTown || building || workshop || stall || !!BUILDINGS[selected?.type]?.seats || (!!BUILDINGS[selected?.type]?.beds && !Object.keys(selected.inventory.output).length);
     if (!selected) return;
     const {name, role, recipe, category} = BUILDINGS[selected.type];
-    el("title").textContent = name + " #" + selected.id;
+    el("title").textContent = selected.npcTown ? name : name + " #" + selected.id;
     el("category").textContent = BUILD_CATEGORIES.find(entry => entry.id === category).name + " · " + role;
-    el("terrain").textContent = selected.terrainStatus + (!building && !workshop ? " · 100% complete" : "");
+    el("terrain").textContent = selected.npcTown ? "NPC town · "+selected.npcTown : selected.terrainStatus + (!building && !workshop ? " · 100% complete" : "");
     const {u0, v0, u1, v1} = selected;
     const tileU = Math.floor(u0), tileV = Math.floor(v0);
     const cell = offset => offset * PLACEMENT_CELLS_PER_TILE + 1;

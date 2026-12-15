@@ -8,6 +8,7 @@ import { foliageDepth } from "./depth-foliage.js";
 import { PEASANT_HEIGHT, paintWalker, peasantLOD } from "./peasant-art.js";
 
 function itinerary(p, village) {
+  if (village.npc) return village.sites;
   const visit = roles => village.sites.filter(b => roles.includes(BUILDINGS[b.type].role));
   const pick = choices => choices[p.id % choices.length];
   const market = pick(visit(["Trade","Logistics"]));
@@ -42,7 +43,7 @@ export function createVillagerRenderer(pixi, layer, findPath) {
   const figures = new Map(), textures = new Map();
   let lastTick = null, revision = findPath.revision;
   function texture(p, frame, lod, action) {
-    const female = p.gender === "Female", colour = p.key % 6;
+    const female = p.female ?? (p.gender === "Female"), colour = p.key % 6;
     const key = [female,colour,frame,lod,action].join("/");
     if (!textures.has(key)) textures.set(key,pixi.Texture.from(paintWalker(female,colour,frame,lod,action),true));
     return textures.get(key);
@@ -55,6 +56,7 @@ export function createVillagerRenderer(pixi, layer, findPath) {
       state.at = unproject(...entranceSegment(state.at).mid);
     state.path = [];
     if (!state.at) return;
+    if (village.npc) state.index = Math.floor(hash(p.key,++state.visits,83)*stops.length);
     for (let i = 0; i < stops.length; i++) {
       const to = stops[++state.index % stops.length];
       if (to === state.at) continue;
@@ -69,12 +71,14 @@ export function createVillagerRenderer(pixi, layer, findPath) {
   }
 
   function move(p,village,days,zoom,reduced,tick) {
-    let state = figures.get(p);
+    const key = village.npc ? p.key : p;
+    let state = figures.get(key);
     if (!state) {
       const sprite = layer.addChild(new pixi.Sprite());
       sprite.anchor.set(.5, .92);
-      state = {sprite,stride:0};
-      figures.set(p,state);
+      state = {sprite,stride:0,visits:0};
+      if (village.npc) state.walker = p;
+      figures.set(key,state);
     }
     const {sprite} = state, task = p.buildTask ?? p.farmTask;
     if (task) {
@@ -89,7 +93,7 @@ export function createVillagerRenderer(pixi, layer, findPath) {
     } else {
       walk(state,p,village,days);
       // Dispatch from the current step, including visits indoors.
-      p.walkPosition = sprite.visible ? unproject(sprite.x,sprite.y) : state.to;
+      if (!village.npc) p.walkPosition = sprite.visible ? unproject(sprite.x,sprite.y) : state.to;
     }
     if (!sprite.visible) return;
     sprite.zIndex = foliageDepth(sprite.x,sprite.y,village.sites);
@@ -102,7 +106,7 @@ export function createVillagerRenderer(pixi, layer, findPath) {
       if (remaining < 1 && (!task || task.action === "Carrying"))
         crossApron(sprite,task ? task.bin : state.to,1-remaining);
     }
-    const height = PEASANT_HEIGHT * (isChild(p) ? .74 : 1);
+    const height = PEASANT_HEIGHT * ((p.small ?? isChild(p)) ? .74 : 1);
     const lod = peasantLOD(height * zoom);
     const frame = reduced || (!task && state.resting) || lod < 2 ? 0 : Math.floor(state.stride*4) % 8;
     sprite.texture = texture(p,frame,lod,lod >= 2 ? task?.action : null);
@@ -179,6 +183,17 @@ export function createVillagerRenderer(pixi, layer, findPath) {
         move(p,village,days,camera.zoom,camera.reducedMotion,tick);
       }
     }
+    // Ambient walkers exist only for visible towns. A stable key keeps
+    // each sprite and its current journey intact when the map changes.
+    for (const town of population.npcTowns) {
+      if (town.sites.length<2 || Math.hypot(u-town.u,v-town.v)>8+(camera.width+camera.height)/camera.zoom/32) continue;
+      for (let i=0;i<town.sites.length;i++) {
+        const key = town.seed*1000+i;
+        const walker = figures.get(key)?.walker ?? {key,female:hash(key,1)<.5,small:hash(key,2)<.22};
+        visible.add(key);
+        move(walker,town,days,camera.zoom,camera.reducedMotion,tick);
+      }
+    }
     revision = findPath.revision;
     let changed = !!visible.size;
     for (const [p,{sprite}] of figures) if (!visible.has(p)) {
@@ -190,8 +205,8 @@ export function createVillagerRenderer(pixi, layer, findPath) {
   }
   function pick(camera,x,y) {
     let closest = null, best = 1;
-    for (const [p,{sprite}] of figures) {
-      if (!sprite.visible || sprite.alpha < .2) continue;
+    for (const [p,{sprite,walker}] of figures) {
+      if (walker || !sprite.visible || sprite.alpha < .2) continue;
       const [sx,sy] = camera.screenAt(sprite.x,sprite.y);
       const h = sprite.height*camera.zoom;
       const score = ((sx-x)/Math.max(7,h*.26))**2 + ((sy-y-h*.45)/Math.max(9,h*.55))**2;

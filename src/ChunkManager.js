@@ -3,13 +3,11 @@ import { CHUNK_SIZE, TERRAIN_FADE_END } from "./config.js";
 import { makeCellRoadPainter as makeRoadPainter } from "./render/road-cell-painter.js";
 import { ChunkLayer } from "./render/chunk-layer.js";
 import { makeChunkSurface } from "./render/chunk-surface.js";
-import { makePlacementObstacles, makeSiteObstacle } from "./render/cropland.js";
+import { makePlacementObstacles } from "./render/cropland.js";
 import { makeGrassPainter } from "./render/grass-cover.js";
 import { makeGroundPainter } from "./render/ground.js";
-import { makeLandUse } from "./render/land-use.js";
 import { makeFootpaths } from "./systems/Footpaths.js";
 import { createVillagerRenderer } from "./render/villagers.js";
-import { makeSettlements } from "./render/settlement.js";
 import { paintShoreDetails } from "./render/shore-detail.js";
 import { makeVegetationPainter } from "./render/vegetation.js";
 import { makeDepthFoliage } from "./render/depth-foliage.js";
@@ -52,12 +50,9 @@ export class ChunkManager {
     };
     const roadLayer = makeRoadPainter(roads, waterways, landAt);
     this.bridgeAt = roadLayer.bridgeAt;
-    const settlements = makeSettlements(terrain, waterways, roadLayer);
-    const landUse = makeLandUse(terrain, waterways, roadLayer, settlements);
     this.fieldManager = fieldManager;
     this.buildingManager = buildingManager;
-    const sites = makeSiteObstacle(landUse, settlements);
-    const landObstacles = makePlacementObstacles(terrain, shoreline, waterways, roadLayer, landUse, sites);
+    const landObstacles = makePlacementObstacles(terrain, shoreline, waterways, roadLayer);
     roadManager.configure({prepare:roadLayer.prepare, pick:roadLayer.pick, existing:roadLayer.existing, waterways, landAt(x,y) {
       const index = terrain.index(...unproject(x,y).map(Math.floor));
       return landAt(x,y) && (terrain.coast[index] > 24 || shoreline.sampleWorld(x,y,{}).distance >= 0);
@@ -69,7 +64,7 @@ export class ChunkManager {
       // Shaped plots block only the cells they cover, so roads can pass a cut corner.
       if (fieldManager.overlapsRect(cell))
         return "Route around designated fields and pastures.";
-      return sites(u,v,size);
+      return "";
     }});
     buildingManager.setObstacles(landObstacles, ({u0, v0, u1, v1}) => {
       const edgePoints = [];
@@ -97,11 +92,9 @@ export class ChunkManager {
       return Boolean((plot && !plot.pastureType) || buildingManager.buildingAt(u, v));
     };
     this.grassCleared = (x, y, margin = 0) => cleared(x, y)
-      || settlements.contains(x, y, margin) || landUse.fieldContains(x, y)
-      || roadLayer.distance(x, y, margin + 6) <= margin + 3
-      || landUse.trackNear(x, y, margin + 3);
+      || roadLayer.distance(x, y, margin + 6) <= margin + 3;
     const paintGrass = makeGrassPainter(terrain, shoreline, waterways);
-    const paintVegetation = makeVegetationPainter(terrain, waterways, landUse, shoreline, roadLayer, settlements);
+    const paintVegetation = makeVegetationPainter(terrain, waterways, shoreline, roadLayer);
     const build = (parent, season) => STYLES.map(({size, resolution, step, cache}, tier) =>
       new ChunkLayer(pixi, parent, (u, v, showRoads = true) => {
         const surface = makeChunkSurface(u, v, resolution, size);
@@ -109,7 +102,6 @@ export class ChunkManager {
         paintGround(context, bounds, step, season);
         const grass = tier === 2 && season !== "winter" ? paintGrass(context, bounds, season, this.grassCleared) : [];
         if (season === "spring") paintSpringFlowers(context, bounds, terrain, waterways, tier, cleared);
-        landUse.paint(context, bounds, tier, season, showRoads);
         if (showRoads) roadLayer.paint(context, bounds, false, tier);
         waterways.paint(context, bounds, tier, grass, cleared);
         if (showRoads) roadLayer.paint(context, bounds, true, tier);
@@ -151,10 +143,10 @@ export class ChunkManager {
     world.addChild(this.seasonParent);
     this.fieldRenderer = createFieldRenderer(pixi, world, fieldManager, terrain, waterways);
     const structureWorld = world.addChild(new pixi.Container());
-    this.structures = createBuildingRenderer(pixi, structureWorld, buildingManager, settlements);
+    this.structures = createBuildingRenderer(pixi, structureWorld, buildingManager);
     // BuildingRenderer creates selection, depth-sorted objects, then placement preview.
     this.drawDepthFoliage = makeDepthFoliage(pixi, structureWorld.children[1]);
-    const paths = makeFootpaths(buildingManager, roadManager, roadLayer, waterways, landAt, settlements);
+    const paths = makeFootpaths(buildingManager, roadManager, roadLayer, waterways, landAt);
     fieldManager.path = paths;
     this.villagers = createVillagerRenderer(pixi, structureWorld.children[1], paths);
     this.seasons = new Map();

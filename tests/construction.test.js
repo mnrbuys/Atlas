@@ -15,7 +15,7 @@ function town() {
   land.buildings = [];
   const roads = new EventTarget();
   fields.path = makeFootpaths(land,roads,{distance:()=>Infinity},{distance:()=>Infinity},
-    ()=>true,{contains:()=>false});
+    ()=>true);
   const sites = ["hovel-3x3","hovel-2x3","hovel-2x2","hunters-lodge","market-stall",
     "small-storehouse","timber-church",WORKSHOP].map((type,i)=>land.create(type,i,2));
   sites[5].inventory.output.Bread=6;

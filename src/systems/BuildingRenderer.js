@@ -3,7 +3,7 @@ import { makeConstructionSurface, makeBuildersWorkshopSurface } from "../render/
 import { DIAGONAL_FRAME, PLACEMENT_CELL_SIZE, project, terrainDetailTier, withGroundFrame } from "../world/grid.js";
 import { fieldCorners } from "./FieldManager.js";
 import { constructionPhase, buildingModelSize, buildingOrigin, entranceSegment } from "./BuildingManager.js";
-import { makeBuildingSurface, makeScenerySurface, sceneryBounds } from "../render/building-art.js";
+import { makeBuildingSurface } from "../render/building-art.js";
 import { isChurch, paintPlacedBuilding, placedArtBounds } from "../render/building-scale.js";
 import { makeHovelSurface, hovelAppearance } from "../render/hovel-art.js";
 import { makeChurchSurface } from "../render/parish-church-art.js";
@@ -89,11 +89,11 @@ function drawEffects({active,wheel,light,ink,effects,phase},seconds){
     ink.circle(x+spark*1.7,y-spark*3.8,.3).fill({color:0xffc46e,alpha:(1-spark)*.8});}
   active.last=seconds;
 }
-export function createBuildingRenderer(pixi,world,manager,settlements){
+export function createBuildingRenderer(pixi,world,manager){
   const selection=new pixi.Graphics(),layer=new pixi.Container({sortableChildren:true}),preview=new pixi.Container(),outline=new pixi.Graphics(),entranceMarker=new pixi.Graphics();
   const guide=new pixi.Graphics(),blocked=new pixi.Graphics();
   preview.addChild(guide,outline,blocked,entranceMarker);world.addChild(selection,layer,preview);
-  const entries=new Map(),textures=new Map(),sites=settlements.sites.map((site,i)=>({site,key:i,bounds:sceneryBounds(site)}));
+  const entries=new Map(),textures=new Map();
   const pasturePlans=new WeakMap();
   let ghost=null,ghostKey="",previousPlacement=null,dirty=true,currentLOD=2,roadRevision=pastureRoadRevision;
   manager.addEventListener("selection",()=>{dirty=true;});manager.addEventListener("footprintchange",()=>{dirty=true;});
@@ -151,20 +151,20 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
       light.ellipse(...effects.forge,1,.64).fill({color:0xffdb8b});group.addChild(light);}
     group.addChild(ink);return {active:{last:-Infinity},wheel,light,ink,effects,phase};
   }
-  function sync(site,snow,lod,sceneryKey){
-    const scenery=sceneryKey!==undefined,phase=constructionPhase(site);
-    const plan=!scenery&&isPasture(site.type)?gatePlan(site):undefined;
-    const assetFor=frozen=>scenery?cached('town/'+[sceneryKey,lod,frozen].join('/'),()=>makeScenerySurface(site,frozen,lod)):buildingAsset(site,lod,frozen,plan);
+  function sync(site,snow,lod){
+    const phase=constructionPhase(site);
+    const plan=isPasture(site.type)?gatePlan(site):undefined;
+    const assetFor=frozen=>buildingAsset(site,lod,frozen,plan);
     let entry=entries.get(site);
     if(entry?.lod!==lod||entry.phase!==phase||entry?.gateKey!==plan?.key||entry.stallCanopy!==site.stallCanopy){if(entry)remove(entry);const asset=assetFor(false),group=new pixi.Container();
-      group.zIndex=scenery?(site.y+site.size*.58)/16*100:depth(site)*100;
-      if(!scenery)group.position.set(...project(...buildingOrigin(site)));layer.addChild(group);
-      entry={asset,group,phase,sprite:add(asset,group),lod,scenery,gateKey:plan?.key,stallCanopy:site.stallCanopy};entries.set(site,entry);}
+      group.zIndex=depth(site)*100;
+      group.position.set(...project(...buildingOrigin(site)));layer.addChild(group);
+      entry={asset,group,phase,sprite:add(asset,group),lod,gateKey:plan?.key,stallCanopy:site.stallCanopy};entries.set(site,entry);}
     if(snow>0){if(!entry.snow){const asset=assetFor(true),sprite=add(asset,entry.group);
       if(entry.effect)entry.group.setChildIndex(sprite,entry.group.getChildIndex(entry.sprite)+1);entry.snow={asset,sprite};}
       entry.snow.sprite.alpha=snow;
     }else if(entry.snow){discard(entry.snow.sprite,entry.snow.asset);entry.snow=null;}
-    if(!scenery&&lod===0&&entry.effect===undefined){entry.effect=addEffects(entry.group,entry.asset.surface.effects,(site.id*.618)%1);
+    if(lod===0&&entry.effect===undefined){entry.effect=addEffects(entry.group,entry.asset.surface.effects,(site.id*.618)%1);
       if(entry.effect)drawEffects(entry.effect,0);}
   }
   function drawFootprint(graphic,rect,color,fillAlpha,width){graphic.clear();if(!rect)return;
@@ -200,7 +200,6 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
     draw(camera,snow,placement){
       const lod=buildingLOD(camera.zoom,currentLOD);currentLOD=lod;
       const bounds=camera.bounds(),visible=new Set();
-      for(const {site,key,bounds:area} of sites){if(!intersects(area,bounds))continue;visible.add(site);sync(site,snow,lod,key);}
       for(const building of manager.buildings){if(!intersects(placedArtBounds(building),bounds))continue;visible.add(building);sync(building,snow,lod);}
       for(const [site,entry] of entries){if(visible.has(site))continue;remove(entry);entries.delete(site);}
       drawFootprint(selection,visible.has(manager.selected)?manager.selected:null,0xffd263,.15,2/camera.zoom);
@@ -235,9 +234,9 @@ export function createBuildingRenderer(pixi,world,manager,settlements){
       context.restore();
     },
     pick(x,y,u,v){const frontFirst=[...entries].sort(([,a],[,b])=>b.group.zIndex-a.group.zIndex||layer.getChildIndex(b.group)-layer.getChildIndex(a.group));
-      for(const [site,{scenery,asset:{surface},group}] of frontFirst){const px=Math.floor((x-group.x-surface.left)*surface.canvas.width/surface.width),py=Math.floor((y-group.y-surface.top)*surface.canvas.height/surface.height);
+      for(const [site,{asset:{surface},group}] of frontFirst){const px=Math.floor((x-group.x-surface.left)*surface.canvas.width/surface.width),py=Math.floor((y-group.y-surface.top)*surface.canvas.height/surface.height);
         if(px<0||py<0||px>=surface.canvas.width||py>=surface.canvas.height)continue;
-        if(surface.context.getImageData(px,py,1,1).data[3]>=175)return scenery?null:site;}
+        if(surface.context.getImageData(px,py,1,1).data[3]>=175)return site;}
       const building=manager.buildingAt(u,v);return entries.has(building)?building:null;},
   };
 }

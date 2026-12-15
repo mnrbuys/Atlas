@@ -188,7 +188,7 @@ test("visits use the entrance in both directions, including field deliveries",()
   const {land,house,store,church,v} = settlement();
   const stall = v.sites.find(b=>b.type==="market-stall");
   const paths = makeFootpaths(land,new EventTarget(),{distance:()=>9},{distance:()=>10},
-    ()=>true,{contains:()=>false});
+    ()=>true);
   const door = site=>project(...entranceSegment(site).mid);
   const walk = paths(house,church);
   assert.deepEqual(walk[0],door(house));
@@ -218,7 +218,7 @@ test("construction preserves progress and only replaces the blocked part of a wa
   const church = land.create("timber-church",6,2);
   const roads = new EventTarget();
   const paths = makeFootpaths(land,roads,{distance:()=>9},{distance:()=>10},
-    ()=>true,{contains:()=>false});
+    ()=>true);
   const original = paths(house,church);
   const distance = 3.6;
   const revision = paths.revision;

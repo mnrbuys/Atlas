@@ -9,7 +9,6 @@ import { OPEN_WATER } from "../world/water-material.js";
 import { places } from "../world/geography.js";
 import { REALMS, buildRealmMap, makeRealmOverlay, realmBorders, realmIndexAt, realmAtPosition } from "../world/realms.js";
 import { fieldCorners } from "../systems/FieldManager.js";
-import { hash } from "../math.js";
 import { makeAmbientMotion } from "./ambient-motion.js";
 import { makeSeasonalAtlas } from "./seasonal.js";
 import { buildSubregions } from "../world/subregions.js";
@@ -97,17 +96,6 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
     if (key === outlineKey) return;
     outlineKey = key;
     townOutlines.clear();
-    places.filter(place => !place.region && !place.viewpoint).forEach((place, n) => {
-      const ring = Array.from({length: 14}, (_, k) => {
-        const a = k / 14 * Math.PI * 2, r = .78 + hash(n, k, 91) * .38;
-        return [place.x + Math.cos(a) * 205 * r, place.y + Math.sin(a) * 100 * r];
-      });
-      townOutlines.poly(ring.flat()).stroke({color: 0x3b3226, width, alpha: .5});
-      for (let k = 0; k < 6; k++) {
-        const x = place.x + (hash(n, k, 92) - .5) * 230, y = place.y + (hash(n, k, 93) - .5) * 110;
-        townOutlines.rect(x - 14, y - 7, 28, 14).stroke({color: 0x3b3226, width: width * .8, alpha: .35});
-      }
-    });
     for (const building of buildingManager.buildings)
       townOutlines.poly(fieldCorners(building).flat()).stroke({color: 0x3b3226, width: width * .7, alpha: .4});
   }

@@ -13,7 +13,7 @@ function setup() {
   const roads=makeRoadPainter([],water);
   const events=new EventTarget();
   const land=Object.assign(new EventTarget(),{buildingAt:()=>null});
-  const paths=makeFootpaths(land,events,roads,water,()=>true,{contains:()=>false});
+  const paths=makeFootpaths(land,events,roads,water,()=>true);
   function add(surface,points=[point(0),point(24)]) {
     const road=roads.prepare({surface,points});
     roads.add(road);

@@ -1,4 +1,5 @@
 import { drawPlacementGrid } from "../render/placement-grid.js";
+import { DAYS_PER_MONTH, MONTHS_PER_YEAR } from "./Calendar.js";
 import { clamp } from "../math.js";
 import { WOODLAND_BIOMES, MAP_HEIGHT, MAP_WIDTH } from "../config.js";
 import { initFarm, resetRows, isResting, RECOVERY_TARGET, prepareField, workFields, cancelFieldWork } from "./FarmWork.js";
@@ -25,6 +26,19 @@ export const CROPS = Object.freeze({
   flax: {name: "Flax", sow: [3, 4], harvest: 8, label: "Sow Mar–Apr · Harvest Aug"},
   fallow: {name: "Fallow", label: "Restores soil fertility"},
 });
+
+const hasBarn = town => buildings.some(b => b.npcTown === town && !b.construction && b.type === "barn");
+
+// Ambient town plots follow the crop calendar without dispatching workers.
+function townCrop(field,tick) {
+  const {sow,harvest} = CROPS[field.crop];
+  const year = DAYS_PER_MONTH * MONTHS_PER_YEAR;
+  const start = (sow[0]-1)*DAYS_PER_MONTH;
+  field.sowAt = Math.floor((tick-start)/year)*year+start;
+  field.ripeAt = field.sowAt+((harvest-sow[0]+MONTHS_PER_YEAR)%MONTHS_PER_YEAR)*DAYS_PER_MONTH;
+  field.stage = tick < field.sowAt+14 ? "Sown" : tick < field.ripeAt ? "Growing"
+    : tick < field.ripeAt+15 ? "Ripe" : tick < field.sowAt+year-15 ? "Stubble" : "Plowed";
+}
 
 export function fieldRectangle(a, b) {
   return {u0: Math.min(a.u,b.u), v0: Math.min(a.v,b.v), u1: Math.max(a.u,b.u)+PLACEMENT_CELL_SIZE, v1: Math.max(a.v,b.v)+PLACEMENT_CELL_SIZE};
@@ -98,11 +112,11 @@ export class FieldManager extends EventTarget {
     return nearestFarmhouse(shape, this.population ? village?.sites ?? [] : buildings);
   }
 
-  validate(shape, pastureType = null, editing = null) {
+  validate(shape, pastureType = null, editing = null, town) {
     const {u0, v0, u1, v1} = shape;
-    if (!pastureType && !this.farmhouse(shape)) return FARMHOUSE_REQUIRED;
+    if (!pastureType && !town && !this.farmhouse(shape)) return FARMHOUSE_REQUIRED;
     // Livestock need a barn for shelter and fodder before any pasture is laid out.
-    if (pastureType && !buildings.some(building => !building.construction && building.type === "barn")) return BARN_REQUIRED;
+    if (pastureType && !hasBarn(town)) return BARN_REQUIRED;
     if (u0 < 0 || v0 < 0 || u1 > MAP_WIDTH || v1 > MAP_HEIGHT) return "The plot must stay inside the map.";
     if (shape.poly) {
       const {poly} = shape;
@@ -115,7 +129,7 @@ export class FieldManager extends EventTarget {
     if (cells.length < MIN_CELLS || u1-u0 < 2*PLACEMENT_CELL_SIZE || v1-v0 < 2*PLACEMENT_CELL_SIZE)
       return "Use at least 2 × 2 cells.";
     for (const [u,v] of cells) {
-      const reason = this.cellReason(u,v,editing);
+      const reason = this.cellReason(u,v,editing,Boolean(town));
       if (reason) return reason;
     }
     return "";
@@ -123,7 +137,7 @@ export class FieldManager extends EventTarget {
 
   // A blocked cell is independent of plot size and village prerequisites.
   // Use this for both the red overlay and the final placement decision.
-  cellReason(u,v,editing = null) {
+  cellReason(u,v,editing = null, cleared = false) {
     if (u < 0 || v < 0 || u >= MAP_WIDTH || v >= MAP_HEIGHT) return "The plot must stay inside the map.";
     if (this.fields.some(field => field !== editing && fieldHasCell(field,u,v)))
       return "That area overlaps a designated field or pasture.";
@@ -133,7 +147,8 @@ export class FieldManager extends EventTarget {
     const index = this.terrain.index(x,y);
     if (!this.terrain.land[index] || this.terrain.estuary[index] || this.terrain.lake?.[index]
       || (!this.#occupiedCell && this.terrain.channel[index])) return "Fields and pastures need dry land.";
-    if (WOODLAND_BIOMES.has(this.terrain.biomeAt(x,y))) return "Choose open ground outside dense woodland.";
+    // Existing town cropland is already cleared when the forest is painted.
+    if (!cleared && WOODLAND_BIOMES.has(this.terrain.biomeAt(x,y))) return "Choose open ground outside dense woodland.";
     if (!this.#occupiedCell) return "";
     const key = (v * MAP_WIDTH * PLACEMENT_CELLS_PER_TILE + u) * PLACEMENT_CELLS_PER_TILE;
     if (!this.#staticReasons.has(key)) {
@@ -143,16 +158,22 @@ export class FieldManager extends EventTarget {
     return this.#staticReasons.get(key);
   }
 
-  create(shape, pastureType = null) {
+  create(shape, pastureType = null, townPlot) {
     if (pastureType !== null && !Object.hasOwn(PASTURE_TYPES,pastureType)) return null;
-    if (this.validate(shape,pastureType)) return null;
+    if (this.validate(shape,pastureType,null,townPlot?.npcTown)) return null;
     while (this.fields.some(field => field.id === this.#nextId)) this.#nextId++;
     const id = this.#nextId++;
     const field = {...geometry(shape), id,
-      name: (pastureType ? "Pasture #" : "Field #") + id,
-      crop: "fallow", stage: "Unplowed", fertility: 100,
-      ...(pastureType ? {pastureType} : {farmhouse: this.farmhouse(shape)})};
-    if (!pastureType) initFarm(field);
+      name: townPlot?.name ?? (pastureType ? "Pasture #" : "Field #") + id,
+      crop: townPlot?.crop ?? "fallow", stage: "Unplowed", fertility: 100};
+    if (pastureType) field.pastureType = pastureType;
+    if (townPlot) {
+      field.npcTown = townPlot.npcTown;
+      if (!pastureType) townCrop(field,this.tick);
+    } else if (!pastureType) {
+      field.farmhouse = this.farmhouse(shape);
+      initFarm(field);
+    }
     this.fields.push(field);
     this.dispatchEvent(new CustomEvent("footprintchange", {detail: field}));
     this.select(field);
@@ -160,7 +181,7 @@ export class FieldManager extends EventTarget {
   }
 
   amend(field, shape) {
-    if (!this.fields.includes(field) || field.pastureType || this.validate(shape,null,field)) return false;
+    if (field.npcTown || !this.fields.includes(field) || field.pastureType || this.validate(shape,null,field)) return false;
     if (sameLayout(field,shape)) return true;
     const old = geometry(field);
     // Shrinking a planted plot keeps the crop. New land needs a fresh
@@ -190,18 +211,19 @@ export class FieldManager extends EventTarget {
   }
 
   rename(field, name) {
+    if (field.npcTown) return;
     const trimmed = name.trim().slice(0,48);
     field.name = trimmed || (field.pastureType ? "Pasture #" : "Field #") + field.id;
   }
 
   assignPasture(field, type) {
-    if (!this.fields.includes(field) || !field.pastureType || !Object.hasOwn(PASTURE_TYPES,type)) return false;
+    if (field.npcTown || !this.fields.includes(field) || !field.pastureType || !Object.hasOwn(PASTURE_TYPES,type)) return false;
     field.pastureType = type;
     return true;
   }
 
   changeCrop(field, crop) {
-    if (field.pastureType || field.produce || field.stage === "Harvesting" ||
+    if (field.npcTown || field.pastureType || field.produce || field.stage === "Harvesting" ||
         !Object.hasOwn(CROPS,crop) || field.crop === crop) return;
     field.crop = crop;
     if (field.stage === "Plowing" || field.stage === "Plowed") return;
@@ -211,14 +233,14 @@ export class FieldManager extends EventTarget {
   }
 
   replow(field) {
-    if (!field.pastureType && !isResting(field) && !field.pass && !field.produce && field.stage !== "Plowed")
+    if (!field.npcTown && !field.pastureType && !isResting(field) && !field.pass && !field.produce && field.stage !== "Plowed")
       field.plowRequested = true;
   }
 
   demolish(field) {
     const index = this.fields.indexOf(field);
     if (index < 0) return;
-    if (!field.pastureType) cancelFieldWork(field);
+    if (!field.pastureType && !field.npcTown) cancelFieldWork(field);
     this.fields.splice(index,1);
     this.dispatchEvent(new CustomEvent("footprintchange", {detail: field}));
     if (this.selected === field) this.select(null);
@@ -229,6 +251,10 @@ export class FieldManager extends EventTarget {
     const jobs = new Map();
     for (const field of this.fields) {
       if (field.pastureType) continue;
+      if (field.npcTown) {
+        if (Math.floor(tick)!==Math.floor(this.tick)) townCrop(field,tick);
+        continue;
+      }
       const village = this.population?.near((field.u0+field.u1)/2,(field.v0+field.v1)/2);
       if (!village?.sites.includes(field.farmhouse)) field.farmhouse = this.farmhouse(field);
       const resting = isResting(field);
@@ -392,7 +418,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
     map.classList.toggle("field-corner-set",false);
     status.textContent = message || (active ? IDLE : "");
     // Say up front when a pasture cannot be laid out yet.
-    if (active && !message && pastureType && !buildings.some(building => !building.construction && building.type === "barn")) status.textContent = BARN_REQUIRED;
+    if (active && !message && pastureType && !hasBarn()) status.textContent = BARN_REQUIRED;
   }
   function fail(reason) {
     flashUntil = performance.now()+620;

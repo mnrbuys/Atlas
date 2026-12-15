@@ -307,7 +307,7 @@ test("a farmer carrying grain detours around new construction without restarting
   sim.advance(245);
   const harvest = field.produce;
   fields.path = makeFootpaths(land,new EventTarget(),{distance:()=>9},{distance:()=>10},
-    ()=>true,{contains:()=>false});
+    ()=>true);
   const bin = land.create("granary",12,1);
   sim.advance(247);
   const task = worker.farmTask;

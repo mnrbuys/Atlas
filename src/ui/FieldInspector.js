@@ -73,24 +73,26 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
     previous = "";
     if (!current) return;
     const pasture = Boolean(current.pastureType), kind = pasture ? "Pasture" : "Field";
-    heading.textContent = kind + " Inspector";
+    const npc = Boolean(current.npcTown);
+    heading.textContent = npc ? kind+" · "+current.npcTown : kind + " Inspector";
     panel.setAttribute("aria-label",heading.textContent);
     nameLabel.textContent = kind + " name";
     cropLabel.textContent = pasture ? "Livestock" : "Crop";
     crop.replaceChildren();
     const options = pasture ? PASTURE_TYPES : CROPS;
     for (const [key,entry] of Object.entries(options)) crop.add(new Option(pasture ? entry : entry.name,key));
+    name.readOnly = npc;
     name.value = current.name;
     crop.value = current.pastureType ?? current.crop;
-    autoFallow.parentElement.hidden = edit.hidden = pasture;
+    autoFallow.parentElement.hidden = edit.hidden = pasture || npc;
     autoFallow.checked = !!current.autoFallow;
-    replow.hidden = pasture;
-    bar.hidden = pasture;
-    fertility.parentElement.hidden = pasture;
+    replow.hidden = pasture || npc;
+    bar.hidden = pasture || npc;
+    fertility.parentElement.hidden = pasture || npc;
     stage.parentElement.hidden = pasture;
-    farm.parentElement.hidden = pasture;
-    work.hidden = pasture;
-    crop.disabled = false;
+    farm.parentElement.hidden = pasture || npc;
+    work.hidden = pasture || npc;
+    crop.disabled = npc;
     demolition.textContent = "Demolish " + kind;
     keep.textContent = "Keep " + kind;
     confirmation.querySelector("p").textContent = `Remove this ${kind.toLowerCase()} and restore the original ground?`;
@@ -143,7 +145,10 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
 
   return {
     update(camera, lod) {
-      if (current && !current.pastureType) {
+      if (current?.npcTown && !current.pastureType) {
+        stage.textContent = current.stage;
+        season.textContent = CROPS[current.crop].label;
+      } else if (current && !current.pastureType) {
         const resting = isResting(current);
         const percent = resting ? Math.floor(current.fertility) : Math.round(current.fertility);
         const {farmhouse,stage:phase,pass,produce,delivered,product,bin,plowRequested} = current;

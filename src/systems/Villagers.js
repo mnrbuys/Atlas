@@ -310,7 +310,8 @@ export class Village {
 export class Villagers {
   constructor(manager, towns) {
     this.manager = manager;
-    this.villages = towns.map(({name, sites}, i) => {
+    this.npcTowns = towns.filter(t=>t.npc);
+    this.villages = towns.filter(t=>!t.npc).map(({name, sites}, i) => {
       const village = new Village(name, sites, i+1);
       village.arrive(4);
       village.arrive(3);
@@ -320,6 +321,11 @@ export class Villagers {
     });
     manager.fieldManager.population = this;
     const updateSite = ({detail:site}) => {
+      if (site.npcTown) {
+        const town = this.npcTowns.find(t=>t.name===site.npcTown);
+        if (town) town.sites = town.sites.filter(b=>b!==site);
+        return;
+      }
       // A reserved plot blocks paths, but provides no beds, services,
       // inventory or employment until the crew hands it over.
       if (site.construction) {

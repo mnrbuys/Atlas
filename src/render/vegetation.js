@@ -100,7 +100,7 @@ export function castShadow(context, plant, detail) {
   }
 }
 
-export function makeVegetationPainter(terrain, waterways, landUse, shoreline, roads, settlements) {
+export function makeVegetationPainter(terrain, waterways, shoreline, roads) {
   const stepX = 10, stepY = 7.5;
   const cover = (u, v) => WOODLAND_BIOMES.has(terrain.biomeAt(u, v)) ? 1 : 0;
   function density(u, v) {
@@ -117,7 +117,7 @@ export function makeVegetationPainter(terrain, waterways, landUse, shoreline, ro
         if (inField?.(x, y)) continue;
         const [u, v] = unproject(x, y);
         const index = terrain.index(Math.floor(u), Math.floor(v));
-        if (!terrain.land[index] || terrain.estuary[index] || terrain.lake[index] || landUse.contains(x, y)) continue;
+        if (!terrain.land[index] || terrain.estuary[index] || terrain.lake[index]) continue;
         if (terrain.coast[index] < 27) {
           shoreline.sampleWorld(x, y, coast);
           if (coast.distance < coast.width + .10) continue;
@@ -143,10 +143,8 @@ export function makeVegetationPainter(terrain, waterways, landUse, shoreline, ro
           if (species === "rowan" || species === "juniper") size *= .85;
           const crown = y - size * (shrub ? .31 : .54), clearance = size * (shrub ? .37 : .52);
           if (clearWoody?.(u, v, x, crown, clearance, shrub, size)) continue;
-          if (banks < 5 + clearance || waterways.distance(x, crown) < clearance + 2
-            || settlements.contains(x, crown, clearance)) continue;
-          if (showRoads && (roads.distance(x, y) < clearance + 5 || roads.distance(x, crown) < clearance + 5
-            || landUse.trackNear(x, y, clearance + 5) || landUse.trackNear(x, crown, clearance + 5))) continue;
+          if (banks < 5 + clearance || waterways.distance(x, crown) < clearance + 2) continue;
+          if (showRoads && (roads.distance(x, y) < clearance + 5 || roads.distance(x, crown) < clearance + 5)) continue;
           if (terrain.coast[index] < 28) {
             const coastBuffer = shrub ? .87 : 1.18;
             const overShore = [[x,y], [x,crown], [x-clearance,crown], [x+clearance,crown]].some(([px, py]) => {
@@ -159,7 +157,7 @@ export function makeVegetationPainter(terrain, waterways, landUse, shoreline, ro
             + (hash(i, j, 53) - .5) * .32 + perlin(x / 106, y / 76, 72) * .27, 0, .999);
           plants.push({x, y, size, species, variant: Math.floor(light * 17), shrub, season});
         } else if (marker > .55 && x > left - 9 && x < right + 9 && y > top - 9 && y < bottom + 9) {
-          if (showRoads && (roads.distance(x, y, 10) < 7 || landUse.trackNear(x, y, 7))) continue;
+          if (showRoads && roads.distance(x, y, 10) < 7) continue;
           const talus = perlin(x / 26, y / 18, 701) * .28 + perlin(x / 87, y / 58, 702) * .35;
           if (detail && ROCK.has(biome) && marker < .68 - talus) continue;
           context.globalAlpha = clamp(1 + terrain.hillshade[index] * .68, .46, 1);

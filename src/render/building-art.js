@@ -3,7 +3,7 @@ import { BUILDINGS } from "../systems/BuildingManager.js";
 import { fieldCorners } from "../systems/FieldManager.js";
 import { project } from "../world/grid.js";
 import { path, polygon } from "./chunk-surface.js";
-import { drawHouse, roofTiles, snowRoof, timberWall } from "./settlement.js";
+import { roofTiles, snowRoof, timberWall } from "./settlement.js";
 import { buildingTextureResolution } from "./building-texture-density.js";
 
 const BUILDING_ART_SCALE = .5;
@@ -311,12 +311,4 @@ export function makeBuildingSurface(building,frozen,lod=0) {
   },detailed?4:1);
   for(const key of ["smoke","forge","wheel"])if(effects[key])effects[key]=effects[key].map(value=>value*BUILDING_ART_SCALE);
   return {...surface,effects};
-}
-
-export function sceneryBounds({x,y,size,tower}) {
-  return [x-size-2,y-size*(tower?1.93:1.38)-6,x+size*2.2+3,y+size*.77+3];
-}
-
-export function makeScenerySurface(site,frozen,tier) {
-  return structureSurface(sceneryBounds(site),context=>drawHouse(context,site,tier===0?2:0,frozen?"winter":undefined),tier===0?2:1);
 }

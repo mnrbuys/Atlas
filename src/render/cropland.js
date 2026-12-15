@@ -1,4 +1,4 @@
-import { paintRemnantField } from "./land-use.js";
+import { paintFieldRows } from "./land-use.js";
 import { roadPlacementCell } from "./roads.js";
 import { clamp, hash, mix, perlin } from "../math.js";
 import { fieldCorners } from "../systems/FieldManager.js";
@@ -181,7 +181,7 @@ export function makeFieldSurface(field, frozen, soil, terrain, waterways, season
     const rowQuad=alongU ? box : [box[1],box[2],box[3],box[0]];
     const across=alongU ? v1-v0 : u1-u0;
     const [x,y]=project((u0+u1)/2,(v0+v1)/2);
-    paintRemnantField(context,{points,rowQuad,soil,seed:field.id,x,y,
+    paintFieldRows(context,{points,rowQuad,soil,seed:field.id,x,y,
       bounds:[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)],
       rows:Math.max(1,Math.round(across*4.8))},frozen ? "winter" : undefined);
     return {canvas,left,top,width,height,plants:[],crops:[]};
@@ -198,42 +198,11 @@ export function makeFieldSurface(field, frozen, soil, terrain, waterways, season
   return {canvas,left,top,width,height,plants:[],crops};
 }
 
-function footprint(points) {
-  const poly = points.map(point => unproject(...point));
-  const u = poly.map(point => point[0]), v = poly.map(point => point[1]);
-  return {poly, u0:Math.min(...u),v0:Math.min(...v),u1:Math.max(...u),v1:Math.max(...v)};
-}
-
-function cellOverlaps({poly,u0,v0,u1,v1},u,v,size) {
-  const east = u + size, south = v + size;
-  if (u1<=u || u0>=east || v1<=v || v0>=south) return false;
-  const cell = [[u,v],[east,v],[east,south],[u,south]];
-  return poly.every(([x,y],i)=>{
-    const [xx,yy]=poly[(i+1)%poly.length];
-    const dx=yy-y,dy=x-xx;
-    const a=poly.map(([px,py])=>px*dx+py*dy);
-    const b=cell.map(([px,py])=>px*dx+py*dy);
-    return Math.max(...a)>Math.min(...b) && Math.max(...b)>Math.min(...a);
-  });
-}
-
-export function makeSiteObstacle(landUse, settlements) {
-  const houses=settlements.footprints.map(footprint);
-  const plots=landUse.plots.map(plot=>footprint(plot.points));
-  return (u,v,size) => {
-    if (houses.some(poly=>cellOverlaps(poly,u,v,size))) return "That area overlaps a building.";
-    if (plots.some(poly=>cellOverlaps(poly,u,v,size))) return "That area overlaps an existing farm plot.";
-    return "";
-  };
-}
-
-export function makePlacementObstacles(terrain, shoreline, waterways, roads, landUse, sites) {
+export function makePlacementObstacles(terrain, shoreline, waterways, roads) {
   const coast={};
   return (u,v,index,size = PLACEMENT_CELL_SIZE)=>{
-    const obstacle = sites(u,v,size);
-    if (obstacle) return obstacle;
     const cell = roadPlacementCell(u,v,size);
-    if (roads.occupies(cell) || landUse.trackOccupies(cell)) return "Leave roads and tracks clear.";
+    if (roads.occupies(cell)) return "Leave roads and tracks clear.";
     const samples = [0, size * .5, size];
     for(const sy of samples){
       for(const sx of samples){
