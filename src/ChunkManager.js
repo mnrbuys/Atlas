@@ -93,13 +93,23 @@ export class ChunkManager {
     this.grassCleared = (x, y, margin = 0) => cleared(x, y)
       || roadLayer.distance(x, y, margin + 6) <= margin + 3;
     const paintGrass = makeGrassPainter(terrain, shoreline, waterways);
+    // Footprints whose surroundings are trampled to bare earth. Open sites
+    // (pastures, ponds) and works standing in water are left out.
+    const UNWORN = new Set(["cow-pasture", "sheep-pasture", "horse-pasture", "fish-pond", "timber-quay", "wooden-jetty"]);
+    const wornSites = ([l, t, r, b]) => buildingManager.buildings.flatMap(site => {
+      if (UNWORN.has(site.type)) return [];
+      const [bl, bt, br, bb] = buildingBounds(site);
+      if (bl > r + 48 || br < l - 48 || bt > b + 48 || bb < t - 48) return [];
+      return [{u0: site.u0, v0: site.v0, u1: site.u1, v1: site.v1}];
+    });
     const paintVegetation = makeVegetationPainter(terrain, waterways, shoreline, roadLayer);
     const build = (parent, season) => STYLES.map(({size, resolution, step, cache}, tier) =>
       new ChunkLayer(pixi, parent, (u, v, showRoads = true) => {
         const surface = makeChunkSurface(u, v, resolution, size);
         const {context, bounds} = surface;
-        paintGround(context, bounds, step, season, tier === 2);
-        const grass = tier === 2 && season !== "winter" ? paintGrass(context, bounds, season, this.grassCleared) : [];
+        const worn = wornSites(bounds);
+        paintGround(context, bounds, step, season, tier === 2, worn);
+        const grass = tier === 2 && season !== "winter" ? paintGrass(context, bounds, season, this.grassCleared, worn) : [];
         if (season === "spring") paintSpringFlowers(context, bounds, terrain, waterways, tier, cleared);
         if (showRoads) roadLayer.paint(context, bounds, false, tier);
         waterways.paint(context, bounds, tier, grass, this.grassCleared);
