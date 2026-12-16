@@ -82,6 +82,7 @@ export function createVillagerRenderer(pixi,layer,findPath){
     const {sprite}=state,task=p.buildTask??p.farmTask;
     if(task){
       state.inside=task.unloading?task.bin:null;sprite.visible=!state.inside;
+      state.jobGround=[...task.position];
       sprite.position.set(...task.position);state.left=task.left;state.onJob=true;
       state.stay=state.gardening=0;state.outdoors=false;state.activity=null;state.gardenTrip=null;state.path=null;state.blocked=false;
       const walking=!task.action||task.action==='Carrying';
@@ -99,6 +100,9 @@ export function createVillagerRenderer(pixi,layer,findPath){
       if(distance<1)crossApron(sprite,task?task.from:state.at,1-distance);
       if(remaining<1&&(!task||task.action==='Carrying'))crossApron(sprite,task?task.bin:state.to,1-remaining);
     }
+    // Elevation and centreline alignment are visual only. Keep the route,
+    // depth key, and work hand-off on the unraised ground plane.
+    if(findPath.bridgeDisplay)sprite.position.set(...findPath.bridgeDisplay(sprite.x,sprite.y));
     const height=PEASANT_HEIGHT*((p.small??isChild(p))?.74:1),lod=peasantLOD(height*zoom);
     const working=state.outdoors&&state.activity&&!task&&!reduced;
     const frame=reduced||(!task&&state.resting&&!working)||lod<2?0:Math.floor((working?tick*3:state.stride*4))%8;
@@ -110,7 +114,7 @@ export function createVillagerRenderer(pixi,layer,findPath){
   function walk(state,p,village,days,tick){
     const {sprite}=state;
     if(state.onJob){
-      state.at=state.inside??unproject(sprite.x,sprite.y);
+      state.at=state.inside??unproject(...state.jobGround);
       state.to=p.work??p.home??village.sites[0];
       state.path=state.to?findPath(state.at,state.to):[];
       state.distance=state.index=0;
