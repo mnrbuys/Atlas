@@ -6,30 +6,26 @@ on:
 permissions:
   contents: write
 jobs:
-  integrate:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Apply integration and record results
+      - name: Verify integration and record results
         run: |
           git show dc12c98e0a8209bb92ec1b1946119aac5ae2c12d:.github/workflows/firewood-integration-once.yml > /tmp/atlas-integration-original.yml
-          awk '/^      - name: Apply checked source edits$/{step=1;next} /^      - name: Verify integration$/{step=2;next} /^      - name: Commit integration/{exit} step && /^          /{print substr($0,11) > (step==1 ? "/tmp/atlas-apply.sh" : "/tmp/atlas-verify.sh")}' /tmp/atlas-integration-original.yml
+          awk '/^      - name: Verify integration$/{step=1;next} /^      - name: Commit integration/{exit} step && /^          /{print substr($0,11)}' /tmp/atlas-integration-original.yml | sed 's/ --experimental-default-type=module//; s/git diff --check/git diff --check 6c58a0a -- src/; s/git diff --name-only/git diff --name-only 6c58a0a -- src/' > /tmp/atlas-verify.sh
+          if bash -e /tmp/atlas-verify.sh > firewood-integration-result.txt 2>&1; then
+            echo 'Integration checks passed: module imports, Woodworks registration, winter demand, log consumption, pause/resume, and cold exposure.' >> firewood-integration-result.txt
+            result=0
+          else
+            echo 'Verification failed.' >> firewood-integration-result.txt
+            result=1
+          fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          if bash -e /tmp/atlas-apply.sh > /tmp/atlas-result.log 2>&1; then
-            git add src
-            git commit -m 'Integrate Firewood Yard and seasonal household heating'
-            if bash -e /tmp/atlas-verify.sh >> /tmp/atlas-result.log 2>&1; then
-              echo 'All integration checks passed.' >> /tmp/atlas-result.log
-            else
-              echo 'Verification failed.' >> /tmp/atlas-result.log
-            fi
-          else
-            echo 'Integration patch failed.' >> /tmp/atlas-result.log
-          fi
-          cp /tmp/atlas-result.log firewood-integration-result.txt
           git add firewood-integration-result.txt
-          git commit -m 'Record Firewood Yard integration checks'
+          git commit -m 'Record Firewood Yard integration verification'
           git push origin HEAD:refs/heads/feature/firewood-yard-integration
+          exit "$result"
