@@ -2,17 +2,15 @@ import { hash } from '../math.js';
 import { PLACEMENT_CELL_SIZE as CELL, project } from '../world/grid.js';
 import { structureSurface } from './building-art.js';
 import { fieldCells, fieldContains, fieldPoly, polyEdges } from '../systems/field-shape.js';
-import { gardenRows, gardenAxes, insidePolygon, edgeDistance } from './garden-geometry.js';
+import { gardenRows, edgeDistance } from './garden-geometry.js';
+import { paintGardenMargin, paintWeatheredFence, paintWeatheredGate } from './garden-fence-terrain.js';
 
-// The growing geometry is independent of the placement-cell lattice. Rows
-// follow the longest plot edge, including diagonal edges; the boundary is
-// clipped exactly and a narrow strip remains uncultivated beside the fence.
-const SOIL = {Planting:'#5d4532',Growing:'#58422f',Harvest:'#56412f',Dormant:'#5a4636'};
-const PATH = '#7b6c4f', CROPS = ['worts','leeks','onions','beans','peas','herbs'];
-const FEATURES = ['tree','skeps','coop','sty','midden','butt','tree'];
-const FEATURE_SCALE = .58, FENCE_HEIGHT = .4;
-const mix = (a,b,t) => [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
-const up = ([x,y],z) => [x,y-z];
+const SOIL={Planting:'#5d4532',Growing:'#58422f',Harvest:'#56412f',Dormant:'#5a4636'};
+const PATH='#7b6c4f',CROPS=['worts','leeks','onions','beans','peas','herbs'];
+const FEATURES=['tree','skeps','coop','sty','midden','butt','tree'];
+const FEATURE_SCALE=.58;
+const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+const up=([x,y],z)=>[x,y-z];
 function stroke(c,a,b,color,width){c.beginPath();c.moveTo(...a);c.lineTo(...b);c.strokeStyle=color;c.lineWidth=width;c.stroke();}
 function oval(c,[x,y],rx,ry,color){c.beginPath();c.ellipse(x,y,Math.max(.01,rx),Math.max(.01,ry),0,0,Math.PI*2);c.fillStyle=color;c.fill();}
 function poly(c,points,color){c.beginPath();points.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));c.closePath();c.fillStyle=color;c.fill();}
@@ -32,11 +30,8 @@ export function gardenLayout(garden,house,seed){
     const kind=kinds.find(k=>!features.some(f=>f.kind===k))??'midden';
     features.push({kind,cell});taken.add(cell.join(','));
   }
-  const reserved=features.map(f=>f.cell);
-  const geometry=gardenRows(garden,reserved);
-  return {features,taken,...geometry};
+  return {features,taken,...gardenRows(garden,features.map(f=>f.cell))};
 }
-
 function plant(c,crop,[x,y],k,phase,frozen,lod,r){
   if(phase==='Dormant'&&crop!=='worts'&&crop!=='leeks')return;
   const grow=phase==='Planting'?.35:phase==='Growing'?.75:phase==='Dormant'?.6:1;
@@ -51,45 +46,36 @@ function plant(c,crop,[x,y],k,phase,frozen,lod,r){
     default:{const s=k*.065*grow;oval(c,[x,y],s,s*.6,r>.5?'#758560':'#86936d');if(lod===0&&phase!=='Dormant'&&r>.82)oval(c,[x,y-s*.5],k*.012,k*.01,r>.9?'#c9a33a':'#8e78a6');}
   }
 }
-
 function paintBeds(c,layout,garden,phase,frozen,lod,seed){
   const k=unit(),outline=layout.polygon.map(p=>project(...p));
   c.save();c.beginPath();outline.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));c.closePath();c.clip();
   poly(c,outline,frozen?'#d3dadb':PATH);
-  // An even, narrow uncultivated margin follows every boundary, including
-  // diagonal edges. Each run is a continuous strip rather than square cells.
   for(const [index,run] of layout.rows.entries()){
-    const points=run.points,first=points[0],last=points.at(-1),across=layout.across;
-    const width=CELL*.26;
+    const points=run.points,first=points[0],last=points.at(-1),across=layout.across,width=CELL*.26;
     const corners=[[first[0]+across[0]*width,first[1]+across[1]*width],
       [last[0]+across[0]*width,last[1]+across[1]*width],
       [last[0]-across[0]*width,last[1]-across[1]*width],
       [first[0]-across[0]*width,first[1]-across[1]*width]];
-    // Clip each strip to an inset polygon by limiting its edge points.
-    // Avoid protrusions at acute corners and feature cells.
     poly(c,corners.map(p=>project(...p)),frozen?'#c6cdce':SOIL[phase]);
     if(lod===0&&!frozen)stroke(c,project(...first),project(...last),'#46342566',k*.025);
     if(lod===2){if(!frozen&&phase!=='Dormant')stroke(c,project(...first),project(...last),'#5d7650aa',k*.1);continue;}
     const crop=CROPS[Math.floor(hash(seed,run.index*37+Math.floor(index/3),903)*CROPS.length)];
     for(let j=0;j<points.length;j++){
-      const r=hash(seed,index*127+j,914);
+      const r=hash(seed,index*127+j,914),p=points[j];
       if(r<.08||(phase==='Harvest'&&r<.15&&crop!=='beans'&&crop!=='peas'))continue;
-      const p=points[j];
-      // Crop geometry remains inside the margin, not merely the plot mask.
       if(edgeDistance(layout.polygon,...p)<layout.margin+CELL*.04)continue;
       plant(c,crop,project(...p),k,phase,frozen,lod,r);
     }
   }
-  // Feature clearings are rougher and do not acquire planted rows.
   if(!frozen)for(const key of layout.taken){const [u,v]=key.split(',').map(Number);
-    const square=[[u,v],[u+CELL,v],[u+CELL,v+CELL],[u,v+CELL]];
-    poly(c,square.map(p=>project(...p)),'#66704a');
+    poly(c,[[u,v],[u+CELL,v],[u+CELL,v+CELL],[u,v+CELL]].map(p=>project(...p)),'#66704a');
   }
+  // A fine, irregular grassy fringe softens the formerly hard brown edge.
+  // Paint last but under the depth-sorted fence, and keep the same margin
+  // through all crop phases without altering cultivated row geometry.
+  paintGardenMargin(c,garden,{frozen,lod,seed});
   c.restore();
 }
-
-// Domestic details are kept separate from the bed geometry and retain the
-// same seeded feature types, approximate sizes and seasonal appearances.
 function tree(c,p,k,phase,frozen,lod,seed){
   const h=k*2.3,crown=up(p,h);stroke(c,p,up(p,h*.8),'#5a4430',k*.2);
   if(phase==='Dormant'||frozen){for(let i=0;i<6;i++){const a=-Math.PI/2+(i-2.5)*.45,b=up(p,h*(.6+(i%2)*.15));stroke(c,b,[b[0]+Math.cos(a)*k*1.1,b[1]+Math.sin(a)*k*1.1],'#5f4b38',k*.07);}return;}
@@ -105,25 +91,11 @@ function midden(c,p,k,phase,frozen){poly(c,[[p[0]-k*.7,p[1]],[p[0]-k*.3,p[1]-k*.
 function butt(c,p,k,phase,frozen){const w=k*.3,h=k*.7;poly(c,[[p[0]-w,p[1]],[p[0]-w,p[1]-h],[p[0]+w,p[1]-h],[p[0]+w,p[1]]],'#6f5337');for(const t of [.25,.75])stroke(c,[p[0]-w,p[1]-h*t],[p[0]+w,p[1]-h*t],'#3b3126',k*.06);oval(c,[p[0],p[1]-h],w,w*.42,frozen?'#e6edf0':'#566e72');}
 const PAINT={tree,skeps,coop,sty,midden,butt};
 const featureHeight=(kind,k)=>kind==='tree'?k*3.6:kind==='skeps'?k*1.4:k*1.6;
-
-function fence(c,a,b,frozen,lod,k,seed){const length=Math.hypot(b[0]-a[0],b[1]-a[1]);if(length<.01)return;
-  const h=k*FENCE_HEIGHT;c.lineCap='butt';stroke(c,[a[0]+k*.1,a[1]+k*.06],[b[0]+k*.1,b[1]+k*.06],'#1c271c2e',k*.12);
-  if(lod===0){stroke(c,up(a,h*.74),up(b,h*.74),'#5e4a33',k*.03);const pales=Math.max(2,Math.round(length/(k*.1)));
-    for(let i=0;i<=pales;i++){const r=hash(seed,i,942),q=mix(a,b,i/pales),top=h*(.86+r*.12);
-      stroke(c,q,[q[0]+(hash(seed,i,943)-.5)*k*.025,q[1]-top],frozen?'#8a8577':r>.66?'#8a7454':r>.33?'#7a6649':'#6b583f',k*.032);}
-    stroke(c,up(a,h*.32),up(b,h*.32),'#6b5639',k*.028);
-  }else for(const z of [.32,.74])stroke(c,up(a,h*z),up(b,h*z),'#6a5538',k*.05);
-  const posts=Math.max(1,Math.round(length/(k*(lod===0?.75:1))));
-  for(let i=0;i<=posts;i++){const q=mix(a,b,i/posts);stroke(c,q,up(q,h*1.1),'#47372a',k*(lod===0?.05:.07));}
-  if(frozen)stroke(c,up(a,h*.95),up(b,h*.95),'#eef3f4',k*.035);
-}
-function gate(c,a,b,frozen,k){const h=k*FENCE_HEIGHT;for(const p of [a,b])stroke(c,p,up(p,h*1.2),'#3f3123',k*.06);for(const z of [.25,.55,.85])stroke(c,up(a,h*z),up(b,h*z),'#8a6e4a',k*.03);stroke(c,up(a,h*.25),up(b,h*.85),'#74593a',k*.025);}
 function fenceRuns(garden,house){const runs=[];for(const [edge,{a,b,out,cells}] of polyEdges(fieldPoly(garden)).entries()){
   const n=Math.max(1,cells);let start=-1;
   for(let i=0;i<=n;i++){let open=i<n;if(open){const t=(i+.5)/n,u=a[0]+(b[0]-a[0])*t+out[0]*CELL*.5,v=a[1]+(b[1]-a[1])*t+out[1]*CELL*.5;open=!fieldContains(house,u,v);}
     if(open){if(start<0)start=i;continue;}if(start>=0)runs.push({edge,a:mix(a,b,start/n),b:mix(a,b,i/n),t0:start/n,t1:i/n});start=-1;
   }}return runs;}
-
 export function makeGardenArt(garden,house,{frozen,lod,phase,gates=[],seed=1}){
   const k=unit(),layout=gardenLayout(garden,house,seed),res=[3.2,.91,.55][lod]??.55;
   const corners=fieldPoly(garden).map(p=>project(...p)),xs=corners.map(p=>p[0]),ys=corners.map(p=>p[1]);
@@ -139,9 +111,10 @@ export function makeGardenArt(garden,house,{frozen,lod,phase,gates=[],seed=1}){
     for(let j=0;j<count;j++){const ua=mix(run.a,run.b,j/count),ub=mix(run.a,run.b,(j+1)/count),pa=project(...ua),pb=project(...ub);let gap=null;
       if(opening?.run===run){const half=Math.min(.45,CELL*.45/Math.max(tiles,1e-6)),s=(opening.t-half)*count-j,e=(opening.t+half)*count-j;if(e>0&&s<1)gap=[Math.max(0,s),Math.min(1,e)];}
       const pieceSeed=seed*13+n*101+j,bounds=[Math.min(pa[0],pb[0])-k*.4,Math.min(pa[1],pb[1])-k*.7,Math.max(pa[0],pb[0])+k*.4,Math.max(pa[1],pb[1])+k*.3];
-      const surface=structureSurface(bounds,c=>{if(!gap){fence(c,pa,pb,frozen,lod,k,pieceSeed);return;}
-        if(gap[0]>0)fence(c,pa,mix(pa,pb,gap[0]),frozen,lod,k,pieceSeed);gate(c,mix(pa,pb,gap[0]),mix(pa,pb,gap[1]),frozen,k);
-        if(gap[1]<1)fence(c,mix(pa,pb,gap[1]),pb,frozen,lod,k,pieceSeed+7);},res);
+      const surface=structureSurface(bounds,c=>{if(!gap){paintWeatheredFence(c,pa,pb,{frozen,lod,k,seed:pieceSeed});return;}
+        if(gap[0]>0)paintWeatheredFence(c,pa,mix(pa,pb,gap[0]),{frozen,lod,k,seed:pieceSeed});
+        paintWeatheredGate(c,mix(pa,pb,gap[0]),mix(pa,pb,gap[1]),{frozen,k});
+        if(gap[1]<1)paintWeatheredFence(c,mix(pa,pb,gap[1]),pb,{frozen,lod,k,seed:pieceSeed+7});},res);
       pieces.push({surface,a:ua,b:ub});}}
   return {ground,pieces};
 }
