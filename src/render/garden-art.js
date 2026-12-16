@@ -1,10 +1,11 @@
 import { hash } from '../math.js';
 import { PLACEMENT_CELL_SIZE as CELL, project } from '../world/grid.js';
 import { structureSurface } from './building-art.js';
-import { fieldPoly, polyEdges } from '../systems/field-shape.js';
-import { gardenRows, edgeDistance, insidePolygon } from './garden-geometry.js';
+import { fieldPoly } from '../systems/field-shape.js';
+import { gardenRows, edgeDistance } from './garden-geometry.js';
 import { paintGardenMargin, paintWeatheredFence, paintWeatheredGate } from './garden-fence-terrain.js';
 import { domesticLayout, paintDomestic } from './garden-domestic.js';
+import { gardenFenceGate } from './garden-gate-location.js';
 
 const SOIL={Planting:'#5d4532',Growing:'#58422f',Harvest:'#56412f',Dormant:'#5a4636'};
 const CROPS=['worts','leeks','onions','beans','peas','herbs'];
@@ -13,11 +14,9 @@ const unit=()=>{const a=project(0,0),b=project(CELL,0);return Math.hypot(b[0]-a[
 const stroke=(c,a,b,col,w)=>{c.beginPath();c.moveTo(...a);c.lineTo(...b);c.strokeStyle=col;c.lineWidth=w;c.stroke();};
 const oval=(c,p,rx,ry,col)=>{c.beginPath();c.ellipse(p[0],p[1],Math.max(.01,rx),Math.max(.01,ry),0,0,Math.PI*2);c.fillStyle=col;c.fill();};
 const fill=(c,pts,col)=>{c.beginPath();pts.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));c.closePath();c.fillStyle=col;c.fill();};
-
 export function gardenLayout(garden,house,seed){
   const features=domesticLayout(garden,house,seed);
-  const rows=gardenRows(garden,features.map(f=>f.cell));
-  return {...rows,features};
+  return {...gardenRows(garden,features.map(f=>f.cell)),features};
 }
 function plant(c,crop,[x,y],k,phase,frozen,lod,r){
   if(phase==='Dormant'&&crop!=='worts'&&crop!=='leeks')return;
@@ -38,9 +37,6 @@ function paintBeds(c,layout,garden,phase,frozen,lod,seed){
   c.save();c.beginPath();outline.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));c.closePath();c.clip();
   fill(c,outline,frozen?'#d3dadb':'#7b6c4f');
   const across=layout.across;
-  // A compact household garden has a narrow main route and smaller gaps
-  // between irregular growing sections. No new walkability rules are added.
-  const houseFacing=layout.features[0]?.cell;
   for(const [index,run] of layout.rows.entries()){
     const points=run.points,first=points[0],last=points.at(-1);
     const variation=hash(seed,run.index,951),width=CELL*(.19+.075*variation);
@@ -49,8 +45,6 @@ function paintBeds(c,layout,garden,phase,frozen,lod,seed){
       [last[0]-across[0]*width,last[1]-across[1]*width],
       [first[0]-across[0]*width,first[1]-across[1]*width]];
     const crop=CROPS[Math.floor(hash(seed,run.index*37+Math.floor(index/3),903)*CROPS.length)];
-    // Every few strips are left as trodden access routes. Otherwise the
-    // bed remains a continuous polygon clipped to the actual plot.
     const path=run.index%7===5;
     fill(c,corners.map(p=>project(...p)),frozen?'#c6cdce':path?'#8a7858':SOIL[phase]);
     if(path)continue;
@@ -63,8 +57,6 @@ function paintBeds(c,layout,garden,phase,frozen,lod,seed){
       plant(c,crop,project(...p),k,phase,frozen,lod,r);
     }
   }
-  // Unworked domestic clearings stay near their props rather than forming
-  // conspicuous square green pads on the growing beds.
   if(!frozen)for(const {cell} of layout.features){
     const u=cell[0]+CELL/2,v=cell[1]+CELL/2,p=project(u,v);
     oval(c,p,k*.36,k*.17,'#706c4c');
@@ -73,23 +65,7 @@ function paintBeds(c,layout,garden,phase,frozen,lod,seed){
       oval(c,q,k*.025,k*.012,'#596a46');
     }
   }
-  paintGardenMargin(c,garden,{frozen,lod,seed});
-  c.restore();
-}
-function fenceRuns(garden,house){
-  const runs=[];
-  for(const [edge,{a,b,out,cells}] of polyEdges(fieldPoly(garden)).entries()){
-    const n=Math.max(1,cells);let start=-1;
-    for(let i=0;i<=n;i++){
-      let open=i<n;
-      if(open){const t=(i+.5)/n,u=a[0]+(b[0]-a[0])*t+out[0]*CELL*.5,v=a[1]+(b[1]-a[1])*t+out[1]*CELL*.5;
-        open=!(u>=house.u0&&u<house.u1&&v>=house.v0&&v<house.v1);}
-      if(open){if(start<0)start=i;continue;}
-      if(start>=0)runs.push({edge,a:mix(a,b,start/n),b:mix(a,b,i/n),t0:start/n,t1:i/n});
-      start=-1;
-    }
-  }
-  return runs;
+  paintGardenMargin(c,garden,{frozen,lod,seed});c.restore();
 }
 export function makeGardenArt(garden,house,{frozen,lod,phase,gates=[],seed=1}){
   const k=unit(),layout=gardenLayout(garden,house,seed),res=[3.2,.91,.55][lod]??.55;
@@ -103,9 +79,9 @@ export function makeGardenArt(garden,house,{frozen,lod,phase,gates=[],seed=1}){
       c=>paintDomestic(c,kind,p,kf,phase,frozen,lod,seed+cell[0]*31+cell[1]*17),res);
     const at=[cell[0]+CELL/2,cell[1]+CELL/2];pieces.push({surface,a:at,b:at});
   }
-  const runs=fenceRuns(garden,house);let opening=null;
-  for(const g of gates){const run=runs.find(r=>r.edge===g.edge&&g.t>r.t0+.05&&g.t<r.t1-.05);if(run){opening={run,t:(g.t-run.t0)/(run.t1-run.t0)};break;}}
-  if(!opening&&runs.length){const run=runs.reduce((best,r)=>Math.hypot(r.b[0]-r.a[0],r.b[1]-r.a[1])>Math.hypot(best.b[0]-best.a[0],best.b[1]-best.a[1])?r:best);opening={run,t:.5};}
+  // This is the SAME selection function used by gardenRoute and
+  // gardenReturnRoute. No independent renderer fallback remains.
+  const {runs,opening}=gardenFenceGate(garden,house,gates);
   for(const [n,run] of runs.entries()){
     const tiles=Math.hypot(run.b[0]-run.a[0],run.b[1]-run.a[1]),count=Math.max(1,Math.round(tiles/(CELL*3)));
     for(let j=0;j<count;j++){
