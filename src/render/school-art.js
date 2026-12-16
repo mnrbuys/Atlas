@@ -1,8 +1,8 @@
 import { buildingBounds, structureSurface } from "./building-art.js";
 import { castShadow } from "./building-shadow.js";
 import { layout, gabled, door, up, mix, poly, line, oval, box, shadow } from "./brewing-art.js";
+import { weatheredGable, solidSpire } from './roof-weathering.js';
 
-// The teaching hall and its exposed roof trusses share the same dimensions.
 export const schoolHall = {rect:[.15,.11,.85,.85], h:6.8, rise:5.7, alongT:true, plinth:1.2};
 
 function lights(c,p,s,w,lit,lod) {
@@ -25,14 +25,12 @@ export function schoolOpenings(c,lod) {
   return (i,p,lit)=>{
     const oak=lit?"#654229":"#483021";
     if(i%2){
-      // Three bays light the single schoolroom from both sides.
       for(const s of [1/6,.5,5/6]) lights(c,p,s,.091,lit,lod);
       if(lod<2) for(const s of [1/3,2/3]) line(c,p(s,1),p(s,6.8),oak,.42);
     } else {
       if(i===2){
         door(c,p,.5,.12,4.25,lod);
         if(lod<2){
-          // A painted open book over the lintel.
           poly(c,[p(.35,4.8),p(.65,4.8),p(.65,6.45),p(.35,6.45)],"#803d29");
           for(const side of [-1,1]){
             const x=.5+side*.114;
@@ -50,11 +48,10 @@ export function schoolOpenings(c,lod) {
   };
 }
 
-function bellcote(c,L,frozen,lod) {
+function bellcote(c,L,frozen,lod,seed) {
   const z=schoolHall.h+schoolHall.rise;
   const base=L.quad(.421,.625,.579,.765).map(q=>up(q,z));
   const centre=mix(base[0],base[2],.5);
-  // A boarded curb seats the frame across both slopes of the thatch.
   box(c,L.quad(.41,.615,.59,.775),z-1.44,1.54,L.turn,["#523623","#876040","#684a31"]);
   box(c,L.quad(.402,.607,.598,.783),z+.1,.32,L.turn,["#3e2a1e","#553a27",frozen?"#d5dfe0":"#a47c4e"]);
   const posts=base.sort((a,b)=>a[1]-b[1]);
@@ -72,12 +69,7 @@ function bellcote(c,L,frozen,lod) {
   }
   posts.slice(2).forEach(post);
   const rim=box(c,L.quad(.392,.6,.608,.79),z+3.45,.38,L.turn,["#493321","#65492e","#876343"]);
-  const peak=up(centre,5.72);
-  for(const i of [0,1,2,3].sort((a,b)=>(rim[a][1]+rim[(a+1)%4][1])-(rim[b][1]+rim[(b+1)%4][1]))){
-    const a=rim[i],b=rim[(i+1)%4],lit=mix(a,b,.5)[0]<x;
-    poly(c,[a,b,peak],frozen?(lit?"#e5ebeb":"#bbc7ca"):(lit?"#886445":"#574332"));
-    if(!lod && !frozen) for(const t of [.3,.6]) line(c,mix(a,peak,t),mix(b,peak,t),"#463529",.15);
-  }
+  solidSpire(c,rim,up(centre,5.72),{material:'school',frozen,lod:Math.min(2,lod+1),seed:seed+17});
 }
 
 export function makeSchoolSurface(building,frozen,lod=0,seed=0) {
@@ -92,8 +84,9 @@ export function makeSchoolSurface(building,frozen,lod=0,seed=0) {
     };
     const near=L.turn===0 || L.turn===3;
     if(!near) bench();
-    gabled(c,L,{...schoolHall,upper:"plaster",roof:"thatch",lod,frozen,seed,openings:schoolOpenings(c,lod)});
-    bellcote(c,L,frozen,lod);
+    gabled(c,L,{...schoolHall,upper:"plaster",roof:"tile",lod,frozen,seed,openings:schoolOpenings(c,lod)});
+    weatheredGable(c,L,{...schoolHall,material:'school',frozen,lod,seed});
+    bellcote(c,L,frozen,lod,seed);
     if(near) bench();
   },[4,2,1][lod]);
   return {...surface,effects:{}};
