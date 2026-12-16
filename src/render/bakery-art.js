@@ -1,15 +1,15 @@
 import { hash } from '../math.js';
 import { project } from '../world/grid.js';
 import { buildingBounds, structureSurface } from './building-art.js';
-import { thatchGrain, wallGrain } from './farm-materials.js';
-import { snowRoof } from './settlement.js';
+import { wallGrain } from './farm-materials.js';
 import { castShadow } from './building-shadow.js';
+import { weatheredRoof, roofFaceLit } from './roof-weathering.js';
 
 const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
 const up=([x,y],z)=>[x,y-z];
 function poly(c,points,color){c.beginPath();points.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));c.closePath();c.fillStyle=color;c.fill();}
 function line(c,a,b,color,width){c.beginPath();c.moveTo(...a);c.lineTo(...b);c.strokeStyle=color;c.lineWidth=width;c.stroke();}
-function oval(c,[x,y],rx,ry,color){c.beginPath();c.ellipse(x,y,rx,ry,0,0,Math.PI*2);c.fillStyle=color;c.fill();}
+function oval(c,[x,y],rx,ry,color){c.beginPath();c.ellipse(x,y,rx,ry,0,Math.PI*2);c.fillStyle=color;c.fill();}
 function shadow(c,[x,y],rx,ry){
   c.save();c.translate(x+.65,y+.32);c.scale(rx,ry);
   const g=c.createRadialGradient(0,0,.12,0,0,1);g.addColorStop(0,'#1c271c78');g.addColorStop(.58,'#1c271c48');g.addColorStop(1,'#1c271c00');
@@ -66,7 +66,7 @@ function drawCart(c,point,quad,turn,lod,offset){
   for(const s of [.18,.31])line(c,up(p(s,.80),.93),up(p(s,.99),.45),'#80603d',.23);
   const bed=quad(.145+offset,.63,.345+offset,.84);
   box(c,bed,.73,.28,turn,['#5e452e','#8b6842','#705238']);
-  if(lod<2)for(const t of [.30,.64])line(c,up(mix(bed[0],bed[1],t),1.04),up(mix(bed[3],bed[2],t),1.04),'#a58254',.13);
+  if(lod<2)for(const t of [.30,.64])line(c,up(mix(bed[0],bed[3],t),1.04),up(mix(bed[1],bed[2],t),1.04),'#a58254',.13);
   for(const [a,b] of [[0,3],[1,2],[0,1]]){
     poly(c,[up(bed[a],1.02),up(bed[b],1.02),up(bed[b],1.44),up(bed[a],1.44)],'#896640');
     line(c,up(bed[a],1.44),up(bed[b],1.44),'#b28b58',.15);
@@ -79,8 +79,8 @@ export function makeBakerySurface(building,frozen,lod=0,seed=0){
   const point=(s,t)=>{const [u,v]=[[s,t],[1-t,s],[1-s,1-t],[t,1-s]][turn];return project(u*u1,v*v1);};
   const quad=(l,t,r,b)=>[point(l,t),point(r,t),point(r,b),point(l,b)];
   const surface=structureSurface(buildingBounds(building),c=>{
-    const g=quad(.08,.08,.68,.57),h=6.9,e=g.map(p=>up(p,h));
-    const ridge=[up(mix(e[0],e[3],.5),4.15),up(mix(e[1],e[2],.5),4.15)];
+    const g=quad(.08,.08,.68,.57),h=6.9,rise=4.15,e=g.map(p=>up(p,h));
+    const ridge=[up(mix(e[0],e[3],.5),rise),up(mix(e[1],e[2],.5),rise)];
     const oven=point(.785,.75),cart=point(.245,.765),house=point(.38,.32);
     castShadow(c,g,h);castShadow(c,quad(.61,.60,.96,.91),3);shadow(c,cart,1.9,.75);
     for(const t of [.61,.68,.75])oval(c,point(.46,t),1.15,.42,'#81634a69');
@@ -90,7 +90,7 @@ export function makeBakerySurface(building,frozen,lod=0,seed=0){
           const face=(i+turn)&3,j=(i+1)&3;if(face!==1&&face!==2)continue;
           const lit=face===2,p=(t,z)=>up(mix(g[i],g[j],t),z),gable=i===1||i===3;
           const panel=(l,r,b,t,color)=>poly(c,[p(l,b),p(r,b),p(r,t),p(l,t)],color);
-          const top=t=>h+(gable?8.3*Math.min(t,1-t):0);
+          const top=t=>h+(gable?2*rise*Math.min(t,1-t):0);
           panel(0,1,0,h,lit?'#c2af8d':'#9d896e');panel(0,1,0,1.25,lit?'#928777':'#73695b');
           if(gable)poly(c,[e[i],e[j],ridge[i===1?1:0]],lit?'#b5a080':'#8c775d');
           wallGrain(c,p,1.3,top,seed+i,lod,lit);
@@ -116,14 +116,8 @@ export function makeBakerySurface(building,frozen,lod=0,seed=0){
         }
         const faces=[[e[0],e[1],ridge[1],ridge[0]],[e[3],e[2],ridge[1],ridge[0]]];
         faces.sort((a,b)=>(a[0][1]+a[1][1])-(b[0][1]+b[1][1]));
-        for(const [i,[a,b,d,f]] of faces.entries()){
-          const lit=mix(a,b,.5)[0]<mix(f,d,.5)[0];
-          poly(c,[a,b,d,f],frozen?(lit?'#e1eaeb':'#b8c5c6'):lit?'#a08756':'#7b6645');
-          if(!frozen)thatchGrain(c,a,b,d,f,seed+i,lod);
-          if(frozen&&lod===0)snowRoof(c,a,b,f,d,!lit,seed+i);
-          line(c,a,b,'#645139',.54);
-        }
-        line(c,...ridge,frozen?'#e8eded':'#b29b6c',.48);
+        for(const [i,face] of faces.entries())weatheredRoof(c,face,{material:'clay',lit:roofFaceLit(face,rise),frozen,lod,seed:seed+i});
+        line(c,...ridge,frozen?'#dfe7e7':'#79523e',.38);
       }},
       {p:oven,draw:()=>drawOven(c,point,quad,turn,frozen,lod,seed)},
       {p:cart,draw:()=>drawCart(c,point,quad,turn,lod,(hash(seed,0,39)-.5)*.045)},
