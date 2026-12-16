@@ -1,7 +1,7 @@
 import { fieldPoly } from '../systems/field-shape.js';
 import { PLACEMENT_CELL_SIZE as CELL } from '../world/grid.js';
 
-export function gardenAxes(plot) {
+export function gardenAxes(plot){
   const poly=fieldPoly(plot);let best=[1,0],longest=0;
   for(let i=0;i<poly.length;i++){
     const a=poly[i],b=poly[(i+1)%poly.length],dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy);
@@ -28,10 +28,8 @@ export function edgeDistance(poly,x,y){
   return closest;
 }
 
-// The old version stopped a bed at the last whole plant-spacing sample.
-// On diagonal edges that produced a staircase of rectangular row ends.
-// Refine every transition to the actual inset boundary by bisection, while
-// retaining a separate, evenly spaced set of planting positions.
+// Refine every row-end transition to the actual inset plot boundary.
+// The old whole-plant-spacing endpoints produced jagged stair steps.
 export function gardenRows(plot,reserved=[],margin=CELL*.34){
   const {along,across,polygon}=gardenAxes(plot);
   const dot=(p,axis)=>p[0]*axis[0]+p[1]*axis[1];
@@ -44,29 +42,29 @@ export function gardenRows(plot,reserved=[],margin=CELL*.34){
       &&!reserved.some(([u,v])=>x>=u&&x<u+CELL&&y>=v&&y<v+CELL);
   };
   const refine=(bad,good,t)=>{
-    // bad and good bracket one transition. Return the valid side, inset
-    // by a hair so antialiasing cannot spill past the margin.
     for(let i=0;i<14;i++){
       const mid=(bad+good)/2;
       if(valid(mid,t))good=mid;else bad=mid;
     }
     return good;
   };
-  const rows=[],rowSpacing=CELL*.36,plantSpacing=CELL*.25;
-  const sampleStep=CELL*.08;
+  const rows=[],rowSpacing=CELL*.36,plantSpacing=CELL*.25,sampleStep=CELL*.08;
   for(let r=0,t=min+margin+rowSpacing/2;t<max-margin&&r<120;r++,t+=rowSpacing){
     let start=null,previous=lo-margin,wasValid=false;
     const count=Math.min(4000,Math.ceil((hi-lo+2*margin)/sampleStep));
     for(let i=0;i<=count;i++){
-      const s=i===count?hi+margin:lo-margin+i*sampleStep;
-      const now=valid(s,t);
+      const s=i===count?hi+margin:lo-margin+i*sampleStep,now=valid(s,t);
       if(now&&!wasValid)start=refine(previous,s,t);
       if(!now&&wasValid&&start!==null){
         const end=refine(s,previous,t);
         if(end-start>=plantSpacing*.75){
-          const points=[];
+          // First and last points are the accurately refined bed endpoints.
+          // Interior points are planting positions. The painter already
+          // omits planting at the boundary using edgeDistance.
+          const points=[point(start,t)];
           for(let p=start+plantSpacing*.5;p<end-plantSpacing*.25;p+=plantSpacing)points.push(point(p,t));
-          if(points.length>=1)rows.push({index:r,points,start:point(start,t),end:point(end,t)});
+          points.push(point(end,t));
+          rows.push({index:r,points});
         }
         start=null;
       }
