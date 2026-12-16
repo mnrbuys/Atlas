@@ -1,6 +1,7 @@
 import { paintGardenAction } from './garden-activity.js';
 const wool=['#a64c32','#507682','#879052','#b28142','#745548','#71658a'];
-const GARDEN_ACTIONS=new Set(['Digging','Weeding','Watering','Picking','Sowing']);
+// "Sowing" is reserved for field workers; household sowing is distinct.
+const GARDEN_ACTIONS=new Set(['Digging','Weeding','Watering','Picking','GardenSowing']);
 export function paintPeasant(female,colour,frame=0,lod=3,action){
   const garden=GARDEN_ACTIONS.has(action);
   const canvas=document.createElement('canvas');canvas.width=action?192:64;canvas.height=96;
@@ -45,6 +46,7 @@ export function paintPeasant(female,colour,frame=0,lod=3,action){
     }else if(action==='Plowing'){
       const x=28+reach*6;stroke('#50301c',4,[x,20],[x+10,42],[x+21,43]);stroke('#a27647',2,[x,20],[x+10,41],[x+20,42]);stroke('#624527',3,[x+7,36],[x+22,31]);shape('#aaa397',[[x+11,42],[x+23,40],[x+20,45]]);arm(x,21);oval('#8b6343',x+3,41-3*reach,3.5,2.2);
     }else if(action==='Sowing'){
+      // Preserve the original field-worker sowing animation.
       oval('#b17b43',18,28,9,7);stroke('#684927',2,[10,24],[26,24]);arm(21+reach*15,25-reach*12);
       for(let i=0;i<6;i++){const t=(frame/8+i*.13)%1;oval('#ffdd88',32+t*25,14+t*t*27+i,1.45,1.45);}
     }else if(action==='Harvesting'){
