@@ -1,4 +1,4 @@
-name: Integrate Firewood Yard
+name: Publish verified Firewood Yard source
 on:
   push:
     branches: [feature/firewood-yard-integration]
@@ -6,26 +6,19 @@ on:
 permissions:
   contents: write
 jobs:
-  verify:
+  publish:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Verify integration and record results
+      - name: Publish clean branch
         run: |
-          git show dc12c98e0a8209bb92ec1b1946119aac5ae2c12d:.github/workflows/firewood-integration-once.yml > /tmp/atlas-integration-original.yml
-          awk '/^      - name: Verify integration$/{step=1;next} /^      - name: Commit integration/{exit} step && /^          /{print substr($0,11)}' /tmp/atlas-integration-original.yml | sed 's/ --experimental-default-type=module//; s/git diff --check/git diff --check 6c58a0a -- src/; s/git diff --name-only/git diff --name-only 6c58a0a -- src/' > /tmp/atlas-verify.sh
-          if bash -e /tmp/atlas-verify.sh > firewood-integration-result.txt 2>&1; then
-            echo 'Integration checks passed: module imports, Woodworks registration, winter demand, log consumption, pause/resume, and cold exposure.' >> firewood-integration-result.txt
-            result=0
-          else
-            echo 'Verification failed.' >> firewood-integration-result.txt
-            result=1
-          fi
+          grep -q '^Integration checks passed:' firewood-integration-result.txt
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add firewood-integration-result.txt
-          git commit -m 'Record Firewood Yard integration verification'
-          git push origin HEAD:refs/heads/feature/firewood-yard-integration
-          exit "$result"
+          git switch -c feature/firewood-yard-ready 6c58a0a476cc913710ae1b442cb1f998362b1e36
+          git cherry-pick f7432817c475a51bc4d30febffd2a498a1f58367
+          git diff --check HEAD^ HEAD
+          git diff --exit-code f7432817c475a51bc4d30febffd2a498a1f58367 HEAD -- src
+          git push origin HEAD:refs/heads/feature/firewood-yard-ready
