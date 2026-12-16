@@ -4,6 +4,7 @@ import { hovelAppearance } from "../render/hovel-art.js";
 import { STALL_CANOPIES, randomStallAppearance } from "../world/market-stall.js";
 import { fieldCells, fieldContains, fieldOverlapsRect, fieldsOverlap } from "./field-shape.js";
 import { DEPTH, QUAY, assessJetty, assessQuay, harbourLayout, isHarbourStructure } from "./harbour.js";
+import { advanceProduction } from "./production.js";
 
 export const BUILD_CATEGORIES = Object.freeze([
   {id:"housing",name:"Housing",icon:"\uD83C\uDFE0"},
@@ -238,9 +239,10 @@ export function productionStatus(building){
   }
   const {recipe,capacity}=BUILDINGS[building.type];
   if(!recipe)return "No production recipe";
+  if(building.productionPaused)return "Paused · "+Math.floor(building.progress/recipe.days*100)+"%";
   if(!building.workRate)return "Waiting for workers";
   if(total(building.inventory.output)+total(recipe.outputs)>capacity)return "Output buffer full";
-  if(!hasInputs(building.inventory.input,recipe.inputs))return "Waiting for inputs";
+  if(!hasInputs(building.inventory.input,recipe.inputs))return "Ready · Automatic batching";
   return "Working · "+Math.floor(building.progress/recipe.days*100)+"%";
 }
 const HINTS={water:"Needs a footprint edge at the waterline.",rock:"Needs mountain, crag, or limestone across its footprint.",wood:"Needs ancient woodland on or beside the footprint.",
@@ -479,26 +481,19 @@ export class BuildingManager extends EventTarget {
   demolish(building){const index=this.buildings.indexOf(building);if(index<0)return;this.#release(building);this.buildings.splice(index,1);
     if(isHarbourStructure(building.type))this.#refreshHarbour();
     if(this.selected===building)this.select(null);this.dispatchEvent(new CustomEvent("footprintchange",{detail:building}));}
-  stockBatch(building){if(building.construction)return false;const {recipe,capacity}=BUILDINGS[building.type];if(!recipe||total(building.inventory.input)+total(recipe.inputs)>capacity)return false;for(const [item,amount] of Object.entries(recipe.inputs))building.inventory.input[item]=(building.inventory.input[item]??0)+amount;return true;}
+  stockBatch(building){if(building.construction||building.productionPaused)return false;const {recipe,capacity}=BUILDINGS[building.type];if(!recipe||total(building.inventory.input)+total(recipe.inputs)>capacity)return false;for(const [item,amount] of Object.entries(recipe.inputs))building.inventory.input[item]=(building.inventory.input[item]??0)+amount;return true;}
+  setProductionPaused(building, paused){
+    if(!building || building.construction || building.npcTown || !BUILDINGS[building.type]?.recipe || !this.buildings.includes(building))return false;
+    building.productionPaused=Boolean(paused);
+    return true;
+  }
   advance(tick){
     if(tick<=this.tick)return;const days=tick-this.tick;this.tick=tick;
     for(const building of this.buildings){
       if(building.construction || !building.workRate || building.type==="builders-workshop")continue;
       const {recipe,capacity}=BUILDINGS[building.type];
       if(!recipe){if(!FARMHOUSE_WORKERS.has(building.type))building.activeDays+=days;continue;}
-      const {input,output}=building.inventory,room=()=>total(output)+total(recipe.outputs)<=capacity;
-      if(!room()||!hasInputs(input,recipe.inputs))continue;
-      building.activeDays+=days;
-      building.progress+=days*building.workRate;
-      while(building.progress>=recipe.days&&room()&&hasInputs(input,recipe.inputs)){
-        building.progress-=recipe.days;
-        for(const [item,amount] of Object.entries(recipe.inputs))input[item]-=amount;
-        for(const [item,amount] of Object.entries(recipe.outputs))output[item]=(output[item]??0)+amount;
-      }
-      if(!room()||!hasInputs(input,recipe.inputs)){
-        building.activeDays-=building.progress/building.workRate;
-        building.progress=0;
-      }
+      advanceProduction(building,recipe,capacity,days);
     }
   }
 }
