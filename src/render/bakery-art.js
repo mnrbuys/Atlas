@@ -9,7 +9,7 @@ const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
 const up=([x,y],z)=>[x,y-z];
 function poly(c,points,color){c.beginPath();points.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));c.closePath();c.fillStyle=color;c.fill();}
 function line(c,a,b,color,width){c.beginPath();c.moveTo(...a);c.lineTo(...b);c.strokeStyle=color;c.lineWidth=width;c.stroke();}
-function oval(c,[x,y],rx,ry,color){c.beginPath();c.ellipse(x,y,rx,ry,0,Math.PI*2);c.fillStyle=color;c.fill();}
+function oval(c,[x,y],rx,ry,color){c.beginPath();c.ellipse(x,y,rx,ry,0,0,Math.PI*2);c.fillStyle=color;c.fill();}
 function shadow(c,[x,y],rx,ry){
   c.save();c.translate(x+.65,y+.32);c.scale(rx,ry);
   const g=c.createRadialGradient(0,0,.12,0,0,1);g.addColorStop(0,'#1c271c78');g.addColorStop(.58,'#1c271c48');g.addColorStop(1,'#1c271c00');
