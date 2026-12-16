@@ -1,6 +1,7 @@
 import { hash } from '../math.js';
 import { unproject } from '../world/grid.js';
 import { walls } from './brewing-art.js';
+import { snowRoof } from './settlement.js';
 
 const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 const clamp=x=>Math.max(0,Math.min(1,x));
@@ -33,11 +34,16 @@ export function weatheredRoof(c,face,{material,lit,frozen,lod=0,seed=0}){
   const [a,b,d,f]=face,at=(s,t)=>mix(mix(a,b,s),mix(f,d,s),t);
   const pal=palettes[material],light=lit?1:.77;
   const thatch=material==='grey'||material==='honey'||material==='dark';
+  const tiled=material==='clay'||material==='school'||material==='slate';
   const base=frozen?(lit?'#dce4e4':'#b8c5c6'):shade(pal[0],light);
   c.save();c.globalAlpha=1;c.globalCompositeOperation='source-over';
   fill(c,face,base);
   path(c,face);c.clip();
-  if(!frozen){
+  if(frozen){
+    // Texture the final snow surface, not a second roof underneath it.
+    // The face clip keeps the flecks off adjacent walls and roof slopes.
+    if(lod===0&&tiled&&(d[0]!==f[0]||d[1]!==f[1]))snowRoof(c,a,b,f,d,!lit,seed);
+  }else{
     const pick=i=>shade(pal[Math.floor(hash(seed,i,608)*pal.length)],light);
     if(thatch||material==='boards'){
       const n=thatch?({grey:19,honey:14,dark:11}[material]):12;
