@@ -64,7 +64,7 @@ export function makeHovelSurface(building,frozen,lod=0){
     const items=[];
     items.push({y:point(.5,.5)[1],draw:()=>{
       const paint=stone&&!frozen?weatheredGabled:gabled;
-      const material=['grey','honey','dark'][Math.floor(hash(seed,0,619)*3)]??'grey';
+      const material=building.type==='hovel-4x4-stone'?'honey':(['grey','honey','dark'][Math.floor(hash(seed,0,619)*3)]??'grey');
       paint(c,L,{rect,h,rise,alongT:small||alongT,plinth:stone?0:small?.42:.8,upper,roof:'thatch',material,lod,frozen,seed,openings:(i,p,lit,wallH)=>{
         const len=Math.hypot(p(1,0)[0]-p(0,0)[0],p(1,0)[1]-p(0,0)[1])||1;
         if(small){

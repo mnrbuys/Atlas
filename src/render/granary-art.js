@@ -3,6 +3,7 @@ import { buildingBounds, structureSurface } from './building-art.js';
 import { castShadow } from './building-shadow.js';
 import { mix, up, poly, line, oval, shadow, layout, box, roofFace, sackPile, barrel } from './brewing-art.js';
 import { roughBoards } from './rough-timber.js';
+import { roofFaceLit, weatheredRoof } from './roof-weathering.js';
 
 const visible=(i,turn)=>{const f=(i+turn)&3;return f===1||f===2;};
 
@@ -28,7 +29,7 @@ function crates(c,L,s,t,seed,lod){
 }
 
 // Granary (4 x 4): a weatherboarded timber store raised on nine staddle
-// stones, with a thatched hipped roof, a loading door reached by a ladder,
+// stones, with a clay-tiled hipped roof, a loading door reached by a ladder,
 // louvred vents and sacks, crates and barrels in the yard.
 export function makeGranarySurface(building,frozen,lod=0,seed=0){
   const L=layout(building),{point,quad,turn}=L;
@@ -94,15 +95,16 @@ export function makeGranarySurface(building,frozen,lod=0,seed=0){
         if(lod<2)for(const z of [.52,.60,.68])line(c,p(.41,z*H),p(.59,z*H),lit?'#8b7656':'#6a5540',.18);
       }
     }
-    // Thatched hipped roof with generous eaves.
+    // Keep the existing hipped silhouette; only the full-size roof is tiled.
     const cen=up(point(.5,.5),floor+wallH);
     const eave=e.map(p=>[cen[0]+(p[0]-cen[0])*1.18,cen[1]+(p[1]-cen[1])*1.18+.55]);
     const peak=up(point(.5,.5),floor+wallH+roofRise);
     for(const i of [0,1,2,3].sort((a,b)=>mix(eave[a],eave[(a+1)&3],.5)[1]-mix(eave[b],eave[(b+1)&3],.5)[1])){
-      const j=(i+1)&3;
-      roofFace(c,[eave[i],eave[j],peak,peak],mix(eave[i],eave[j],.5)[0]<peak[0],frozen,lod,seed+i,'thatch');
+      const j=(i+1)&3,face=[eave[i],eave[j],peak,peak];
+      if(small)roofFace(c,face,mix(eave[i],eave[j],.5)[0]<peak[0],frozen,lod,seed+i,'thatch');
+      else weatheredRoof(c,face,{material:'clay',lit:roofFaceLit(face,roofRise+.55),frozen,lod,seed:seed+i});
     }
-    line(c,peak,up(peak,.5),frozen?'#e8eded':'#6f5638',.5);
+    line(c,peak,up(peak,.5),frozen?'#e8eded':small?'#6f5638':'#774b37',.5);
     if(ladderFront)ladder();
     props.filter(p=>p.y>=center).sort((a,b)=>a.y-b.y).forEach(p=>p.draw());
   },[4,2,1][lod]??1);
