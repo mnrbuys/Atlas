@@ -1,2 +1,1 @@
-node: bad option: --experimental-default-type=module
-Verification failed.
+Integration checks passed: module imports, Woodworks registration, winter demand, log consumption, pause/resume, and cold exposure.
