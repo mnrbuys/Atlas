@@ -1,38 +1,42 @@
 import { project, unproject } from '../world/grid.js';
 import { fieldPoly } from '../systems/field-shape.js';
 import { gardenFenceGate } from './garden-gate-location.js';
+import { validGardenTrip } from './garden-route-validation.js';
 
-// The fence renderer and route planner now use precisely the same gate
-// selection. Never substitute a pasture gate: it may be on another edge.
-export function gardenGate(field,house,gates=[]){
-  return gardenFenceGate(field,house,gates).gate;
-}
-function crossing(a,b,poly){
-  const cross=(p,q,r)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);
-  for(let i=0;i<poly.length;i++){
-    const c=poly[i],d=poly[(i+1)%poly.length];
-    const x=cross(a,b,c),y=cross(a,b,d),z=cross(c,d,a),w=cross(c,d,b);
-    if(x*y< -1e-10&&z*w< -1e-10)return true;
+export function gardenGate(field,house){return gardenFenceGate(field,house).gate;}
+const toMap=path=>path.map(p=>unproject(...p));
+const toScreen=path=>path.map(p=>project(...p));
+
+// The actual Footpaths A* returns cell-centre coordinates. Connect these
+// explicitly to the exact gate waypoints, then validate every segment,
+// including those connectors, before permitting the trip.
+function legs(findPath,house,garden,spot,returning){
+  const gate=gardenGate(garden,house);
+  if(!gate)return [];
+  const poly=fieldPoly(garden);
+  const outer=returning?findPath(gate.outside,house):findPath(house,gate.outside);
+  const inner=returning?findPath(spot,gate.inside):findPath(gate.inside,spot);
+  if(outer.length<2||inner.length<1)return [];
+  const outside=toMap(outer),inside=toMap(inner);
+  if(returning){
+    // Reverse both paths for validation: outside -> gate and gate -> inside.
+    outside.reverse();inside.reverse();
+    outside.push(gate.outside);
+    inside.unshift(gate.inside);
+  }else{
+    outside.push(gate.outside);
+    inside.unshift(gate.inside);
   }
-  return false;
+  if(!validGardenTrip(outside,inside,gate,poly))return [];
+  if(returning){
+    // Work -> inner waypoint -> gate -> outer waypoint -> house.
+    return toScreen([...inside.slice().reverse(),gate.mid,...outside.slice().reverse()]);
+  }
+  return toScreen([...outside,gate.mid,...inside]);
 }
-function staysOnSide(path,poly){
-  const points=path.map(p=>unproject(...p));
-  return points.every((p,i)=>!i||!crossing(points[i-1],p,poly));
+export function gardenRoute(findPath,house,garden,spot){
+  return legs(findPath,house,garden,spot,false);
 }
-export function gardenRoute(findPath,house,garden,spot,gates=[]){
-  const gate=gardenGate(garden,house,gates);
-  if(!gate)return [];
-  const poly=fieldPoly(garden),approach=findPath(house,gate.outside),interior=findPath(gate.inside,spot);
-  if(approach.length<2||interior.length<1)return [];
-  if(!staysOnSide(approach,poly)||!staysOnSide(interior,poly))return [];
-  return [...approach,project(...gate.mid),project(...gate.inside),...interior.slice(1)];
-}
-export function gardenReturnRoute(findPath,house,garden,spot,gates=[]){
-  const gate=gardenGate(garden,house,gates);
-  if(!gate)return [];
-  const poly=fieldPoly(garden),interior=findPath(spot,gate.inside),departure=findPath(gate.outside,house);
-  if(interior.length<1||departure.length<2)return [];
-  if(!staysOnSide(interior,poly)||!staysOnSide(departure,poly))return [];
-  return [...interior,project(...gate.mid),...departure];
+export function gardenReturnRoute(findPath,house,garden,spot){
+  return legs(findPath,house,garden,spot,true);
 }
