@@ -1,9 +1,9 @@
 import { hash } from '../math.js';
 import { project } from '../world/grid.js';
 import { buildingBounds, structureSurface } from './building-art.js';
-import { thatchGrain, wallGrain } from './farm-materials.js';
-import { snowRoof } from './settlement.js';
+import { wallGrain } from './farm-materials.js';
 import { castShadow } from './building-shadow.js';
+import { weatheredRoof } from './roof-weathering.js';
 
 const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
 const up=([x,y],z)=>[x,y-z];
@@ -66,7 +66,7 @@ function drawCart(c,point,quad,turn,lod,offset){
   for(const s of [.18,.31])line(c,up(p(s,.80),.93),up(p(s,.99),.45),'#80603d',.23);
   const bed=quad(.145+offset,.63,.345+offset,.84);
   box(c,bed,.73,.28,turn,['#5e452e','#8b6842','#705238']);
-  if(lod<2)for(const t of [.30,.64])line(c,up(mix(bed[0],bed[1],t),1.04),up(mix(bed[3],bed[2],t),1.04),'#a58254',.13);
+  if(lod<2)for(const t of [.30,.64])line(c,up(mix(bed[0],bed[3],t),1.04),up(mix(bed[1],bed[2],t),1.04),'#a58254',.13);
   for(const [a,b] of [[0,3],[1,2],[0,1]]){
     poly(c,[up(bed[a],1.02),up(bed[b],1.02),up(bed[b],1.44),up(bed[a],1.44)],'#896640');
     line(c,up(bed[a],1.44),up(bed[b],1.44),'#b28b58',.15);
@@ -118,12 +118,9 @@ export function makeBakerySurface(building,frozen,lod=0,seed=0){
         faces.sort((a,b)=>(a[0][1]+a[1][1])-(b[0][1]+b[1][1]));
         for(const [i,[a,b,d,f]] of faces.entries()){
           const lit=mix(a,b,.5)[0]<mix(f,d,.5)[0];
-          poly(c,[a,b,d,f],frozen?(lit?'#e1eaeb':'#b8c5c6'):lit?'#a08756':'#7b6645');
-          if(!frozen)thatchGrain(c,a,b,d,f,seed+i,lod);
-          if(frozen&&lod===0)snowRoof(c,a,b,f,d,!lit,seed+i);
-          line(c,a,b,'#645139',.54);
+          weatheredRoof(c,[a,b,d,f],{material:'clay',lit,frozen,lod,seed:seed+i});
         }
-        line(c,...ridge,frozen?'#e8eded':'#b29b6c',.48);
+        line(c,...ridge,frozen?'#dfe7e7':'#79523e',.38);
       }},
       {p:oven,draw:()=>drawOven(c,point,quad,turn,frozen,lod,seed)},
       {p:cart,draw:()=>drawCart(c,point,quad,turn,lod,(hash(seed,0,39)-.5)*.045)},
