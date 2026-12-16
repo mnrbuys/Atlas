@@ -1,4 +1,5 @@
 import { Village } from "./Villagers.js";
+import { STARTER_HEAT } from "./heating.js";
 import { fieldPoly, shapeFromPoly } from "./field-shape.js";
 
 // Saved games hold only what the player changed. The map, the NPC towns
@@ -24,7 +25,7 @@ export function captureBaseline({buildings, fields, roadManager}) {
 }
 
 const PERSON_FIELDS = ["id","key","gender","age","name","surname","family","status","tier","birthday",
-  "lifespan","education","hunger","morale","service","lastPractice"];
+  "lifespan","education","hunger","morale","service","lastPractice","coldDays"];
 // Gardens also keep their care, part-grown produce and running harvest count.
 const FIELD_STATE = ["name","crop","fertility","autoFallow","produce","product","delivered","plowRequested",
   "stock","care","harvested"];
@@ -34,6 +35,7 @@ function saveVillage(village, ref) {
   return {
     name: village.name, seed: village.seed, u: village.u, v: village.v,
     portions: village.portions, elapsed: village.elapsed, nextFamily: village.nextFamily,
+    heatReserve: village.heatReserve, unheatedHearths: village.unheatedHearths,
     history: [...village.history], grace: village.grace, square: clone(village.square),
     sites: village.sites.map(ref).filter(i => i !== null),
     residents: village.residents.map(id),
@@ -89,6 +91,7 @@ function restoreVillage(data, sites) {
   const village = new Village(data.name, data.sites.map(i => sites[i]).filter(Boolean), data.seed, anchor);
   Object.assign(village, {
     portions: data.portions, elapsed: data.elapsed, nextFamily: data.nextFamily,
+    heatReserve: data.heatReserve ?? STARTER_HEAT, unheatedHearths: data.unheatedHearths ?? 0,
     history: data.history ?? [], grace: data.grace ?? 0, square: data.square ?? null,
   });
   const people = new Map(data.records.map(r => [r.id, {
@@ -101,6 +104,7 @@ function restoreVillage(data, sites) {
     p.parents = r.parents.map(id => people.get(id)).filter(Boolean);
     p.children = r.children.map(id => people.get(id)).filter(Boolean);
     p.spouse = people.get(r.spouse) ?? null;
+    p.coldDays ??= 0;
     if (p.lastPractice === null) p.lastPractice = p.work?.activeDays ?? 0;
   }
   village.records = [...people.values()].sort((a, b) => a.id - b.id);

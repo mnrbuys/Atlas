@@ -46,6 +46,7 @@ const catalog = [
   ["butcher","Butcher","livestock",4,4,"workshop","Food Production",null,{Livestock:1},{Meat:2,Hides:1}],
   ["tannery","Tannery","livestock",5,6,"yard","Mid Production",null,{Hides:2},{Leather:1}],
   ["logging-camp","Logging Camp","wood",5,5,"yard","Extraction","wood",{},{Logs:2}],
+  ["firewood-yard","Firewood Yard","wood",5,5,"yard","Mid Production",null,{Logs:2},{Firewood:8}],
   ["sawyer-yard","Sawyer Yard","wood",5,6,"yard","Mid Production",null,{Logs:2},{Planks:3}],
   ["charcoal-burner","Charcoal Burner","wood",4,4,"kiln","Mid Production",null,{Logs:2},{Charcoal:2}],
   ["woodworker","Woodworker","wood",4,4,"workshop","Crafting",null,{Planks:2},{"Wooden Goods":1}],
@@ -76,7 +77,7 @@ const FARMHOUSE_WORKERS=new Map([["farmhouse",4],["small-farmhouse",2]]);
 const HOVEL_BEDS={"hovel-2x2":2,"hovel-2x3":3,"hovel-3x3":4};
 export const BUILDINGS=Object.freeze(Object.fromEntries(catalog.map(([id,name,category,width,height,appearance,role,constraint,inputs,outputs])=>[id,{
   id,name,category,width,height,appearance,role,constraint,architecture:ARCHITECTURE[id]??appearance,
-  recipe:outputs?{inputs,outputs,days:constraint==="rock"?6:4}:null,
+  recipe:outputs?{inputs,outputs,days:constraint==="rock"?6:4,stockBacked:id==="firewood-yard"}:null,
   capacity:CAPACITY[id]??(role==="Storage"||role==="Logistics"?60:20),
   beds:HOVEL_BEDS[id.replace(/-stone$/, "")],
   seats:id==="school"?8:0,
@@ -230,7 +231,7 @@ export function constructionPhase(site) {
   return site.construction ? Math.min(3,1+Math.floor(site.completion*3/100)) : 0;
 }
 
-export function productionStatus(building){
+export function productionStatus(building, sources=[]){
   if(building.construction)return "Under construction";
   if(isHarbourStructure(building.type)){
     const berths=building.berths?.length??0;
@@ -242,7 +243,11 @@ export function productionStatus(building){
   if(building.productionPaused)return "Paused · "+Math.floor(building.progress/recipe.days*100)+"%";
   if(!building.workRate)return "Waiting for workers";
   if(total(building.inventory.output)+total(recipe.outputs)>capacity)return "Output buffer full";
-  if(!hasInputs(building.inventory.input,recipe.inputs))return "Ready · Automatic batching";
+  if(!hasInputs(building.inventory.input,recipe.inputs)){
+    if(recipe.stockBacked && Object.entries(recipe.inputs).some(([item,amount]) =>
+      (building.inventory.input[item]??0)+sources.reduce((sum,site)=>sum+(site.inventory.output[item]??0),0)<amount))return "Waiting for logs";
+    return "Ready · Automatic batching";
+  }
   return "Working · "+Math.floor(building.progress/recipe.days*100)+"%";
 }
 const HINTS={water:"Needs a footprint edge at the waterline.",rock:"Needs mountain, crag, or limestone across its footprint.",wood:"Needs ancient woodland on or beside the footprint.",
@@ -481,11 +486,15 @@ export class BuildingManager extends EventTarget {
   demolish(building){const index=this.buildings.indexOf(building);if(index<0)return;this.#release(building);this.buildings.splice(index,1);
     if(isHarbourStructure(building.type))this.#refreshHarbour();
     if(this.selected===building)this.select(null);this.dispatchEvent(new CustomEvent("footprintchange",{detail:building}));}
-  stockBatch(building){if(building.construction||building.productionPaused)return false;const {recipe,capacity}=BUILDINGS[building.type];if(!recipe||total(building.inventory.input)+total(recipe.inputs)>capacity)return false;for(const [item,amount] of Object.entries(recipe.inputs))building.inventory.input[item]=(building.inventory.input[item]??0)+amount;return true;}
+  stockBatch(building){if(building.construction||building.productionPaused)return false;const {recipe,capacity}=BUILDINGS[building.type];if(!recipe||recipe.stockBacked||total(building.inventory.input)+total(recipe.inputs)>capacity)return false;for(const [item,amount] of Object.entries(recipe.inputs))building.inventory.input[item]=(building.inventory.input[item]??0)+amount;return true;}
   setProductionPaused(building, paused){
     if(!building || building.construction || building.npcTown || !BUILDINGS[building.type]?.recipe || !this.buildings.includes(building))return false;
     building.productionPaused=Boolean(paused);
     return true;
+  }
+  productionSources(building){
+    const village=this.fieldManager.population?.forSite(building);
+    return (village?.sites??[]).filter(site=>site!==building&&!site.construction&&!site.npcTown&&site.inventory?.output);
   }
   advance(tick){
     if(tick<=this.tick)return;const days=tick-this.tick;this.tick=tick;
@@ -493,7 +502,7 @@ export class BuildingManager extends EventTarget {
       if(building.construction || !building.workRate || building.type==="builders-workshop")continue;
       const {recipe,capacity}=BUILDINGS[building.type];
       if(!recipe){if(!FARMHOUSE_WORKERS.has(building.type))building.activeDays+=days;continue;}
-      advanceProduction(building,recipe,capacity,days);
+      advanceProduction(building,recipe,capacity,days,recipe.stockBacked?this.productionSources(building):undefined);
     }
   }
 }
