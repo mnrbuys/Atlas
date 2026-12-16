@@ -1,4 +1,5 @@
 import { project, unproject } from '../world/grid.js';
+import { entranceSegment } from '../systems/BuildingManager.js';
 import { fieldPoly } from '../systems/field-shape.js';
 import { gardenFenceGate } from './garden-gate-location.js';
 import { pointInGarden, validGardenGate, validGardenSide } from './garden-route-validation.js';
@@ -38,6 +39,10 @@ function plan(findPath,house,garden,spot,returning,origin){
 }
 export function gardenRoute(findPath,house,garden,spot){return plan(findPath,house,garden,spot,false);}
 export function resumeGardenRoute(findPath,trip,origin){
-  return plan(findPath,trip.house,trip.garden,trip.spot,trip.phase==='return',origin);
+  const returning=trip.phase==='return';
+  // At the doorway, let Footpaths resolve the exterior door cell rather
+  // than snapping the doorway midpoint into the building footprint.
+  const start=!returning&&near(origin,entranceSegment(trip.house).mid)?trip.house:origin;
+  return plan(findPath,trip.house,trip.garden,trip.spot,returning,start);
 }
 export function gardenReturnRoute(findPath,house,garden,spot){return plan(findPath,house,garden,spot,true);}
