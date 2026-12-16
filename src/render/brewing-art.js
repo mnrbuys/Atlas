@@ -52,7 +52,12 @@ function roofFace(c,face,lit,frozen,lod,seed,kind){
   else if(kind==='tile'){
     if(lod<2){
       const rows=lod===0?8:5,cols=lod===0?8:5,at=(s,t)=>mix(mix(a,b,s),mix(f,d,s),t);
-      for(let k=1;k<rows;k++)line(c,at(0,k/rows),at(1,k/rows),'#4b2b1f8c',.2);
+      for(let k=1;k<rows;k++){const t=(k+((hash(seed,k,117)-.5)*.11))/rows;line(c,at(0,t),at(1,t),'#4b2b1f8c',.2);}
+      if(lod===0)for(let k=0;k<rows;k++)for(let m=0;m<cols;m++){
+        const s=(m+.5+(k%2)*.5)/cols,t=(k+.5)/rows;
+        const v=hash(seed,k*cols+m,118);
+        if(v>.72)line(c,at(s-.038,t),at(s+.038,t+.025),v>.91?'#49382b70':'#b0806060',.15);
+      }
       for(let k=0;k<rows;k++)for(let m=1;m<cols;m++){const s=(m+(k%2)*.5)/cols;if(s<1)line(c,at(s,k/rows),at(s,(k+1)/rows),'#c0876370',.13);}
     }
   }else thatchGrain(c,a,b,d,f,seed,lod);
@@ -195,7 +200,7 @@ export function makeMalthouseSurface(building,frozen,lod=0,seed=0){
     castShadow(c,quad(.12,.30,.88,.96),7.4);castShadow(c,quad(.17,.03,.83,.30),9.2);
     for(const t of [.975,.995])oval(c,point(.5,t),1.3,.45,'#7c5c4466');
     const items=[];
-    items.push({y:mainC[1],draw:()=>gabled(c,L,{rect:[.12,.30,.88,.96],h:7.4,rise:5.2,alongT:true,plinth:3,upper:'plaster',roof:'thatch',lod,frozen,seed,openings:(i,p,lit)=>{
+    items.push({y:mainC[1],draw:()=>gabled(c,L,{rect:[.12,.30,.88,.96],h:7.4,rise:5.2,alongT:true,plinth:3,upper:'plaster',roof:'tile',lod,frozen,seed,openings:(i,p,lit)=>{
       if(i===1||i===3){
         for(const s of [.12,.30,.48,.66,.84])slit(c,p,s,.022,.8,1.5);
         for(const s of [.22,.5,.78])windowOpening(c,p,s,.055,4.2,1.7,lit,lod,'louvre');
