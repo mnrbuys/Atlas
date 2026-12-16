@@ -1,0 +1,29 @@
+name: Apply hovel and malthouse art
+on:
+  push:
+    branches: [visual/hovel-flues-malthouse-tiles]
+    paths: [tools/apply-hovel-malthouse-art.py]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python tools/apply-hovel-malthouse-art.py
+      - run: |
+          node --check src/render/hovel-art.js
+          node --check src/render/brewing-art.js
+          git diff --check
+          git diff --exit-code --quiet && exit 1 || true
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add src/render/hovel-art.js src/render/brewing-art.js
+          git commit -m 'Render defined hovel flues and weathered malthouse tiles'
+          git push
