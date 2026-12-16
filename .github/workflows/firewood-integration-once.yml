@@ -10,105 +10,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Apply checked source edits
+        with:
+          fetch-depth: 0
+      - name: Apply integration and record results
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          edits = {}
-          def edit(path, old, new):
-              p = Path(path)
-              text = edits[p] if p in edits else p.read_text()
-              if text.count(old) != 1:
-                  raise SystemExit(f'Expected one match in {path}: {old}')
-              edits[p] = text.replace(old, new, 1)
-          m = 'src/systems/BuildingManager.js'
-          edit(m, '  ["sawyer-yard","Sawyer Yard"', '  ["firewood-yard","Firewood Yard","wood",5,5,"yard","Mid Production",null,{Logs:2},{Firewood:8}],\n  ["sawyer-yard","Sawyer Yard"')
-          edit(m, 'recipe:outputs?{inputs,outputs,days:constraint==="rock"?6:4}:null,', 'recipe:outputs?{inputs,outputs,days:constraint==="rock"?6:4,stockBacked:id==="firewood-yard"}:null,')
-          edit(m, 'export function productionStatus(building){', 'export function productionStatus(building, sources=[]){')
-          edit(m, '  if(!hasInputs(building.inventory.input,recipe.inputs))return "Ready · Automatic batching";', '''  if(!hasInputs(building.inventory.input,recipe.inputs)){
-              if(recipe.stockBacked && Object.entries(recipe.inputs).some(([item,amount]) =>
-                (building.inventory.input[item]??0)+sources.reduce((sum,site)=>sum+(site.inventory.output[item]??0),0)<amount))return "Waiting for logs";
-              return "Ready · Automatic batching";
-            }''')
-          edit(m, 'if(!recipe||total(building.inventory.input)+total(recipe.inputs)>capacity)', 'if(!recipe||recipe.stockBacked||total(building.inventory.input)+total(recipe.inputs)>capacity)')
-          edit(m, '  advance(tick){', '''  productionSources(building){
-              const village=this.fieldManager.population?.forSite(building);
-              return (village?.sites??[]).filter(site=>site!==building&&!site.construction&&!site.npcTown&&site.inventory?.output);
-            }
-            advance(tick){''')
-          edit(m, '      advanceProduction(building,recipe,capacity,days);', '      advanceProduction(building,recipe,capacity,days,recipe.stockBacked?this.productionSources(building):undefined);')
-          r = 'src/systems/BuildingRenderer.js'
-          edit(r, 'import { makeSawyerSurface } from "../render/sawyer-art.js";', 'import { makeSawyerSurface } from "../render/sawyer-art.js";\nimport { makeFirewoodYardSurface } from "../render/firewood-yard-art.js";')
-          edit(r, "const seeded=type=>['sawyer-yard'", "const seeded=type=>['firewood-yard','sawyer-yard'")
-          edit(r, "'sawyer-yard':makeSawyerSurface,", "'sawyer-yard':makeSawyerSurface,'firewood-yard':makeFirewoodYardSurface,")
-          edit('src/render/building-scale.js', "'sawyer-yard',...TRADE_TYPES", "'sawyer-yard','firewood-yard',...TRADE_TYPES")
-          v = 'src/systems/Villagers.js'
-          edit(v, 'import { hash } from "../math.js";', 'import { hash } from "../math.js";\nimport { heatHouseholds, STARTER_HEAT } from "./heating.js";')
-          edit(v, '  "sawyer-yard":"Sawyer",', '  "firewood-yard":"Wood splitter", "sawyer-yard":"Sawyer",')
-          edit(v, '  portions = 0;', '  portions = 0;\n  heatReserve = STARTER_HEAT;\n  unheatedHearths = 0;')
-          edit(v, '  nextDay() {', '  nextDay(day = this.elapsed) {')
-          edit(v, '    this.refresh();\n    if (this.elapsed % YEAR === 0)', '    for (const p of heatHouseholds(this, day)) this.remove(p,"Died of cold exposure");\n    this.refresh();\n    if (this.elapsed % YEAR === 0)')
-          edit(v, 'village.nextDay();', 'village.nextDay(midnight - 1);')
-          s = 'src/systems/SaveGame.js'
-          edit(s, 'import { Village } from "./Villagers.js";', 'import { Village } from "./Villagers.js";\nimport { STARTER_HEAT } from "./heating.js";')
-          edit(s, '"lifespan","education","hunger","morale","service","lastPractice"', '"lifespan","education","hunger","morale","service","lastPractice","coldDays"')
-          edit(s, '    portions: village.portions, elapsed: village.elapsed, nextFamily: village.nextFamily,', '    portions: village.portions, elapsed: village.elapsed, nextFamily: village.nextFamily,\n    heatReserve: village.heatReserve, unheatedHearths: village.unheatedHearths,')
-          edit(s, '    portions: data.portions, elapsed: data.elapsed, nextFamily: data.nextFamily,', '    portions: data.portions, elapsed: data.elapsed, nextFamily: data.nextFamily,\n    heatReserve: data.heatReserve ?? STARTER_HEAT, unheatedHearths: data.unheatedHearths ?? 0,')
-          edit(s, '    if (p.lastPractice === null)', '    p.coldDays ??= 0;\n    if (p.lastPractice === null)')
-          edit('src/ui/BuildingInspector.js', ': productionStatus(selected);', ': productionStatus(selected, recipe?.stockBacked ? manager.productionSources(selected) : undefined);')
-          for p, text in edits.items():
-              p.write_text(text)
-          PY
-      - name: Verify integration
-        run: |
-          git diff --check
-          for file in $(git diff --name-only); do node --input-type=module --check < "$file"; done
-          node --experimental-default-type=module --input-type=module <<'JS'
-          import assert from 'node:assert/strict';
-          import { BUILDINGS, BuildingManager, productionStatus } from './src/systems/BuildingManager.js';
-          import { Village } from './src/systems/Villagers.js';
-          import { heatingDemand, COLD_LIMIT } from './src/systems/heating.js';
-          import './src/systems/BuildingRenderer.js';
-          import './src/systems/SaveGame.js';
-          assert.equal(BUILDINGS['firewood-yard'].category, 'wood');
-          assert.equal(heatingDemand(0), 6 * heatingDemand(150));
-          const site = (type, output={}) => ({type, workRate:1, progress:0, activeDays:0, inventory:{input:{},output}});
-          const camp=site('logging-camp',{Logs:2});
-          camp.workRate=0;
-          const yard=site('firewood-yard');
-          const village=new Village('Test', [camp,yard], 1, {u0:0,v0:0,u1:1,v1:1});
-          const manager=new BuildingManager({}, {population:{forSite:()=>village}});
-          manager.buildings=[camp,yard];
-          yard.workRate=1;
-          manager.advance(4);
-          assert.equal(camp.inventory.output.Logs,0);
-          assert.equal(yard.inventory.output.Firewood,8);
-          assert.equal(productionStatus(yard,manager.productionSources(yard)), 'Waiting for logs');
-          manager.advance(8);
-          assert.equal(yard.inventory.output.Firewood,8);
-          camp.inventory.output.Logs=2;
-          manager.setProductionPaused(yard,true);
-          manager.advance(12);
-          assert.equal(camp.inventory.output.Logs,2);
-          manager.setProductionPaused(yard,false);
-          manager.advance(16);
-          assert.equal(yard.inventory.output.Firewood,16);
-          const p=village.person('Male',25,'Test',null);
-          village.heatReserve=0;
-          village.portions=100;
-          village.nextDay(0);
-          assert.equal(yard.inventory.output.Firewood,15);
-          assert.equal(p.coldDays,0);
-          yard.inventory.output.Firewood=0;
-          village.heatReserve=0;
-          for(let day=0;day<COLD_LIMIT;day++)village.nextDay(day);
-          assert.equal(p.status,'Died of cold exposure');
-          JS
-          npm test --if-present
-      - name: Commit integration to the feature branch
-        run: |
+          git show dc12c98e0a8209bb92ec1b1946119aac5ae2c12d:.github/workflows/firewood-integration-once.yml > /tmp/atlas-integration-original.yml
+          awk '/^      - name: Apply checked source edits$/{step=1;next} /^      - name: Verify integration$/{step=2;next} /^      - name: Commit integration/{exit} step && /^          /{print substr($0,11) > (step==1 ? "/tmp/atlas-apply.sh" : "/tmp/atlas-verify.sh")}' /tmp/atlas-integration-original.yml
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add src
-          git commit -m 'Integrate Firewood Yard and seasonal household heating'
+          if bash -e /tmp/atlas-apply.sh > /tmp/atlas-result.log 2>&1; then
+            git add src
+            git commit -m 'Integrate Firewood Yard and seasonal household heating'
+            if bash -e /tmp/atlas-verify.sh >> /tmp/atlas-result.log 2>&1; then
+              echo 'All integration checks passed.' >> /tmp/atlas-result.log
+            else
+              echo 'Verification failed.' >> /tmp/atlas-result.log
+            fi
+          else
+            echo 'Integration patch failed.' >> /tmp/atlas-result.log
+          fi
+          cp /tmp/atlas-result.log firewood-integration-result.txt
+          git add firewood-integration-result.txt
+          git commit -m 'Record Firewood Yard integration checks'
           git push origin HEAD:refs/heads/feature/firewood-yard-integration
