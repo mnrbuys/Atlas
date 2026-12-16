@@ -1,6 +1,23 @@
 const total = buffer => Object.values(buffer).reduce((sum, value) => sum + value, 0);
 
-export function advanceProduction(building, recipe, capacity, days) {
+// Move a whole set of missing ingredients or nothing. The caller supplies
+// only completed buildings belonging to the same settlement.
+export function takeProductionInputs(sources, missing) {
+  const buffers = sources.map(site => site.inventory.output);
+  if (missing.some(([item, amount]) => buffers.reduce((sum, b) => sum + (b[item] ?? 0), 0) < amount)) return false;
+  for (const [item, amount] of missing) {
+    let left = amount;
+    for (const buffer of buffers) {
+      if (!left) break;
+      const take = Math.min(left, buffer[item] ?? 0);
+      if (take) buffer[item] -= take;
+      left -= take;
+    }
+  }
+  return true;
+}
+
+export function advanceProduction(building, recipe, capacity, days, sources = []) {
   const {workRate, inventory} = building;
   if (building.productionPaused || building.construction || building.npcTown || !(workRate > 0) || !(days > 0)) return;
   const {input, output} = inventory;
@@ -8,11 +25,12 @@ export function advanceProduction(building, recipe, capacity, days) {
   const batchSize = total(recipe.outputs);
   let work = days * workRate;
   while (work > 0 && total(output) + batchSize <= capacity) {
-    // Use the existing manual-stock supply model, but stage only the missing
-    // ingredients for the current batch. Preserve any stock from old saves.
-    const missing = inputs.map(([item, amount]) => [item, Math.max(0, amount - (input[item] ?? 0))]);
+    const missing = inputs.map(([item, amount]) => [item, Math.max(0, amount - (input[item] ?? 0))]).filter(([, amount]) => amount > 0);
     if (total(input) + missing.reduce((sum, [, amount]) => sum + amount, 0) > capacity) break;
-    for (const [item, amount] of missing) if (amount) input[item] = (input[item] ?? 0) + amount;
+    // Existing recipes retain their automatic stocking behaviour. Recipes
+    // explicitly marked stock-backed must draw from real output inventory.
+    if (recipe.stockBacked && missing.length && !takeProductionInputs(sources, missing)) break;
+    for (const [item, amount] of missing) input[item] = (input[item] ?? 0) + amount;
     const needed = Math.max(0, recipe.days - building.progress);
     const spent = Math.min(work, needed);
     building.activeDays += spent / workRate;
