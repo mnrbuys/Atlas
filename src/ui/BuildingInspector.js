@@ -111,7 +111,7 @@ export function createBuildingInspector(panel, manager, options = {}) {
     const garden = home && selected.garden ? "Garden · " + gardenStatus(selected.garden, manager.fieldManager.tick, population).text : "";
     const state = farm ? [plots.map(f=>f.name+" · "+(isResting(f) ? "Fallow" : f.stage)).join(" / ") || "Designate a nearby field to start farming.", garden].filter(Boolean).join(" · ")
       : grain ? "Farmers deliver harvested crops here."
-      : home ? garden || "No garden yet. Use Draw plot to lay one out beside the house and grow Vegetables." : productionStatus(selected);
+      : home ? garden || "No garden yet. Use Draw plot to lay one out beside the house and grow Vegetables." : productionStatus(selected, recipe?.stockBacked ? manager.productionSources(selected) : undefined);
     const {input, output} = selected.inventory;
     const key = JSON.stringify([selected.id, input, output, state, selected.workRate, !!selected.garden, !!selected.productionPaused]);
     if (previous === key) return;

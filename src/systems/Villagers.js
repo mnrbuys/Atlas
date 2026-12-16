@@ -3,6 +3,7 @@ import { BUILDINGS } from "./BuildingManager.js";
 import { DAYS_PER_MONTH, MONTHS_PER_YEAR } from "./Calendar.js";
 import { PLACEMENT_CELL_SIZE as CELL } from "../world/grid.js";
 import { hash } from "../math.js";
+import { heatHouseholds, STARTER_HEAT } from "./heating.js";
 
 const YEAR = DAYS_PER_MONTH * MONTHS_PER_YEAR;
 const ADULT = 16;
@@ -26,7 +27,7 @@ const TRADES = {
   "water-mill":"Miller", windmill:"Miller", bakery:"Baker", malthouse:"Maltster", "brew-house":"Brewer",
   barn:"Herdsman", "cow-pasture":"Cowherd", "sheep-pasture":"Shepherd", "horse-pasture":"Groom",
   dairy:"Dairy worker", butcher:"Butcher", tannery:"Tanner", "logging-camp":"Woodcutter",
-  "sawyer-yard":"Sawyer", "charcoal-burner":"Charcoal burner", woodworker:"Woodworker",
+  "firewood-yard":"Wood splitter", "sawyer-yard":"Sawyer", "charcoal-burner":"Charcoal burner", woodworker:"Woodworker",
   "hunters-lodge":"Hunter", fishery:"Fisher", "fish-pond":"Fisher", "salt-house":"Salt maker",
   smokehouse:"Fish smoker", "surface-mine":"Miner", "deep-mine":"Miner", mason:"Mason",
   "potters-workshop":"Potter", bloomery:"Smelter", blacksmith:"Blacksmith",
@@ -67,6 +68,8 @@ export class Village {
   records = [];
   history = [];
   portions = 0;
+  heatReserve = STARTER_HEAT;
+  unheatedHearths = 0;
   elapsed = 0;
   revision = 0;
   nextFamily = 1;
@@ -319,7 +322,7 @@ export class Village {
     this.refresh();
   }
 
-  nextDay() {
+  nextDay(day = this.elapsed) {
     this.elapsed++;
     if (this.grace > 0) this.grace--;
     // Give first claim on scarce food to the hungriest residents.
@@ -331,6 +334,7 @@ export class Village {
       if (p.school && isChild(p)) p.education = Math.min(180, p.education + (p.school.workRate || .5));
       this.learnTrade(p);
     }
+    for (const p of heatHouseholds(this, day)) this.remove(p,"Died of cold exposure");
     this.refresh();
     if (this.elapsed % YEAR === 0) this.newYear();
     if (this.elapsed % DAYS_PER_MONTH === 0) this.migrate();
@@ -433,7 +437,7 @@ export class Villagers {
       const start = this.manager.tick;
       this.manager.advance(Math.min(midnight,tick));
       advanceConstruction(this,this.manager.tick-start);
-      if (tick >= midnight) for (const village of this.villages) village.nextDay();
+      if (tick >= midnight) for (const village of this.villages) village.nextDay(midnight - 1);
     }
   }
 }
