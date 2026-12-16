@@ -33,6 +33,9 @@ export function createBuildingInspector(panel, manager, options = {}) {
   const el = name => panel.querySelector("#building-" + name);
   let selected = null;
   let previous = "";
+  const productionButton = el("stock");
+  productionButton.textContent = "Pause production";
+  productionButton.removeAttribute("title");
   const canopySelect = el("canopy-style");
   for (const [value, label] of Object.entries(STALL_CANOPIES)) canopySelect.add(new Option(label,value));
   canopySelect.addEventListener("change", () => {
@@ -97,7 +100,7 @@ export function createBuildingInspector(panel, manager, options = {}) {
     if (selected.type === "market-stall") {
       const canopy = Object.hasOwn(STALL_CANOPIES, selected.stallCanopy) ? selected.stallCanopy : DEFAULT_STALL_CANOPY;
       if (canopySelect.value !== canopy) canopySelect.value = canopy;
-      el("stock").hidden = true;
+      productionButton.hidden = true;
       return;
     }
     const {recipe, capacity} = BUILDINGS[selected.type];
@@ -110,7 +113,7 @@ export function createBuildingInspector(panel, manager, options = {}) {
       : grain ? "Farmers deliver harvested crops here."
       : home ? garden || "No garden yet. Use Draw plot to lay one out beside the house and grow Vegetables." : productionStatus(selected);
     const {input, output} = selected.inventory;
-    const key = JSON.stringify([selected.id, input, output, state, selected.workRate, !!selected.garden]);
+    const key = JSON.stringify([selected.id, input, output, state, selected.workRate, !!selected.garden, !!selected.productionPaused]);
     if (previous === key) return;
     previous = key;
     syncGardenButton();
@@ -121,13 +124,13 @@ export function createBuildingInspector(panel, manager, options = {}) {
     el("output-label").textContent = grain ? "Stored crops" : home ? "Household stores" : "Outputs";
     el("production-title").textContent = farm ? "Assigned fields" : grain ? "Storage" : home ? "Household" : "Production";
     el("recipe").hidden = farm || grain || home;
-    el("state").textContent = recipe && selected.workRate ? state + " · " + selected.workRate + "× output rate" : state;
+    el("state").textContent = recipe && selected.workRate && !selected.productionPaused ? state + " · " + selected.workRate + "× output rate" : state;
     el("input-capacity").textContent = used(input) + " / " + capacity;
     el("output-capacity").textContent = home && !capacity ? String(used(output)) : used(output) + " / " + capacity;
     renderBuffer(el("input"), input, recipe?.inputs ?? {});
     renderBuffer(el("output"), output, recipe?.outputs ?? {});
-    el("stock").hidden = !recipe || !Object.keys(recipe.inputs).length;
-    el("stock").disabled = used(input) + used(recipe?.inputs ?? {}) > capacity;
+    productionButton.hidden = !recipe;
+    productionButton.textContent = selected.productionPaused ? "Resume production" : "Pause production";
   }
 
   const close = () => manager.select(null);
@@ -138,8 +141,8 @@ export function createBuildingInspector(panel, manager, options = {}) {
   el("remove").addEventListener("click", () => {
     if (selected) manager.demolish(selected);
   });
-  el("stock").addEventListener("click", () => {
-    if (selected && manager.stockBatch(selected)) update();
+  productionButton.addEventListener("click", () => {
+    if (selected && manager.setProductionPaused(selected, !selected.productionPaused)) update();
   });
   window.addEventListener("keydown", event => { if (event.key === "Escape" && selected) close(); });
 
@@ -150,7 +153,7 @@ export function createBuildingInspector(panel, manager, options = {}) {
     const building = !!selected?.construction;
     const workshop = !selected?.npcTown && selected?.type === WORKSHOP;
     el("construction").hidden = !building && !workshop;
-    el("stock").hidden = true;
+    productionButton.hidden = true;
     const stall = !selected?.npcTown && !building && selected?.type === "market-stall";
     el("canopy").hidden = !stall;
     el("production").hidden = !!selected?.npcTown || building || workshop || stall || !!BUILDINGS[selected?.type]?.seats || (!!BUILDINGS[selected?.type]?.beds && !Object.keys(selected.inventory.output).length && !selected.garden);
