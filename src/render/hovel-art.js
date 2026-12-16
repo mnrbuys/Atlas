@@ -2,7 +2,7 @@ import { hash } from '../math.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { castShadow } from './building-shadow.js';
 import { mix, up, poly, line, oval, shadow, layout, gabled, door, windowOpening, sackPile, barrel, basket } from './brewing-art.js';
-import { weatheredGable } from './roof-weathering.js';
+import { weatheredGabled } from './roof-weathering.js';
 
 function rand(seed,n){let x=Math.imul((seed|0)+n*127,1664525)+1013904223;x^=x>>>16;return (x>>>0)/4294967296;}
 export function hovelAppearance(id){
@@ -63,7 +63,9 @@ export function makeHovelSurface(building,frozen,lod=0){
     for(const [k,t] of [.0,.35,.7].entries())oval(c,point(...doorSide.map((v,i)=>i===(front%2?0:1)?v+(v<.5?-t*.06:t*.06):v)),1.25-k*.2,.5,'#7c5c4470');
     const items=[];
     items.push({y:point(.5,.5)[1],draw:()=>{
-      gabled(c,L,{rect,h,rise,alongT:small||alongT,plinth:stone?0:small?.42:.8,upper,roof:'thatch',lod,frozen,seed,openings:(i,p,lit,wallH)=>{
+      const paint=stone&&!frozen?weatheredGabled:gabled;
+      const material=['grey','honey','dark'][Math.floor(hash(seed,0,619)*3)]??'grey';
+      paint(c,L,{rect,h,rise,alongT:small||alongT,plinth:stone?0:small?.42:.8,upper,roof:'thatch',material,lod,frozen,seed,openings:(i,p,lit,wallH)=>{
         const len=Math.hypot(p(1,0)[0]-p(0,0)[0],p(1,0)[1]-p(0,0)[1])||1;
         if(small){
           if(i===front){
@@ -88,10 +90,6 @@ export function makeHovelSurface(building,frozen,lod=0){
           for(const s of [.3,.7])windowOpening(c,p,s,ww,2.4,1.25,lit,lod,'shutter');
         }else windowOpening(c,p,.5,ww*.8,wallH+.7,.9,lit,lod,'louvre');
       }});
-      if(stone&&!frozen){
-        const material=['grey','honey','dark'][Math.floor(hash(seed,0,619)*3)]??'grey';
-        weatheredGable(c,L,{rect,h,rise,alongT:small||alongT,material,frozen,lod,seed});
-      }
       if(small){
         const vent=up(point(.5,.29+a.roof*.06),h+rise);
         oval(c,vent,.61,.24,'#594832');

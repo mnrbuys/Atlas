@@ -1,7 +1,7 @@
 import { buildingBounds, structureSurface } from "./building-art.js";
 import { castShadow } from "./building-shadow.js";
-import { layout, gabled, door, up, mix, poly, line, oval, box, shadow } from "./brewing-art.js";
-import { weatheredGable, solidSpire } from './roof-weathering.js';
+import { layout, door, up, mix, poly, line, oval, box, shadow } from "./brewing-art.js";
+import { weatheredGabled, solidSpire } from './roof-weathering.js';
 
 export const schoolHall = {rect:[.15,.11,.85,.85], h:6.8, rise:5.7, alongT:true, plinth:1.2};
 
@@ -84,8 +84,7 @@ export function makeSchoolSurface(building,frozen,lod=0,seed=0) {
     };
     const near=L.turn===0 || L.turn===3;
     if(!near) bench();
-    gabled(c,L,{...schoolHall,upper:"plaster",roof:"tile",lod,frozen,seed,openings:schoolOpenings(c,lod)});
-    weatheredGable(c,L,{...schoolHall,material:'school',frozen,lod,seed});
+    weatheredGabled(c,L,{...schoolHall,upper:"plaster",material:'school',lod,frozen,seed,openings:schoolOpenings(c,lod)});
     bellcote(c,L,frozen,lod,seed);
     if(near) bench();
   },[4,2,1][lod]);

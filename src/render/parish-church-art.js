@@ -2,8 +2,8 @@ import { hash } from '../math.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { castShadow } from './building-shadow.js';
 import { paintFieldstone } from './fieldstone.js';
-import { mix, up, poly, line, oval, shadow, layout, gabled, door } from './brewing-art.js';
-import { solidSpire, weatheredGable } from './roof-weathering.js';
+import { mix, up, poly, line, oval, shadow, layout, door } from './brewing-art.js';
+import { solidSpire, weatheredGabled } from './roof-weathering.js';
 
 // Parish churches (4 x 6): stone slate or timber and thatch, with a west tower.
 const visible=(i,turn)=>{const f=(i+turn)&3;return f===1||f===2;};
@@ -102,7 +102,7 @@ function church(building,frozen,lod,seed,timber){
         if(!timber&&lod<2)oval(c,p(.5,nH-.6),.45,.45,'#221d19');}
     };
     const block=(rect,h,rise,windows,east)=>()=>{
-      gabled(c,L,{rect,h,rise,alongT:true,roof:'thatch',lod,frozen,seed,
+      weatheredGabled(c,L,{rect,h,rise,alongT:true,material:timber?'dark':'slate',lod,frozen,seed,roofSeed:seed+(east?37:0),
         ...(timber?{paintUpper:(c,p,{rise,lod,seed,lit})=>{
           poly(c,[p(0,0),p(1,0),p(1,1),p(0,1)],lit?'#857b6b':'#625a4e');
           paintFieldstone(c,p,1,0,seed,lit?1.05:.78,lod);
@@ -110,7 +110,6 @@ function church(building,frozen,lod,seed,timber){
           line(c,p(0,1),p(1,1),OAK,.5);line(c,p(0,h-.1),p(1,h-.1),OAK,.45);
         }}:{upper:lod<2?'rubble':'stone'}),
         openings:openings(windows,east)});
-      weatheredGable(c,L,{rect,h,rise,material:timber?'dark':'slate',frozen,lod,seed:seed+(east?37:0)});
     };
     add(.5,.83,block(C,cH,cRise,[.5],true));
     add(.5,.49,block(N,nH,nRise,[.2,.5,.8],false));
