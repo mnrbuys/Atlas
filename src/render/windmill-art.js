@@ -3,7 +3,7 @@ import { buildingBounds, structureSurface } from './building-art.js';
 import { castShadow } from './building-shadow.js';
 import { mix, up, poly, line, oval, shadow, layout, box, sackPile, barrel, basket } from './brewing-art.js';
 import { roughBoards } from './rough-timber.js';
-import { weatheredRoof } from './roof-weathering.js';
+import { weatheredRoof, roofFaceLit } from './roof-weathering.js';
 
 const visible=(i,turn)=>{const f=(i+turn)&3;return f===1||f===2;};
 const css=n=>'#'+n.toString(16).padStart(6,'0');
@@ -104,10 +104,7 @@ export function makeWindmillSurface(building,frozen,lod=0,seed=0,preview=false){
         }
       }
       const faces=[[e1[0],e1[3],r2,r0],[e1[1],e1[2],r2,r0]].sort((a,b)=>(a[0][1]+a[1][1])-(b[0][1]+b[1][1]));
-      for(const [i,[a,b,d,f]] of faces.entries()){
-        const lit=mix(a,b,.5)[0]<mix(f,d,.5)[0];
-        weatheredRoof(c,[a,b,d,f],{material:'boards',lit,frozen,lod,seed:seed+i});
-      }
+      for(const [i,face] of faces.entries())weatheredRoof(c,face,{material:'boards',lit:roofFaceLit(face,rise),frozen,lod,seed:seed+i});
       line(c,r0,r2,frozen?'#dfe7e7':'#6d5b48',.36);
     }});
     // Tail ladder and tailpole.
