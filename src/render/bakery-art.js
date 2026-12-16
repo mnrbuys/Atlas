@@ -111,7 +111,7 @@ export function makeBakerySurface(building,frozen,lod=0,seed=0){
           }else{
             panel(.33,.66,2.75,4.65,'#4c3b2e');
             if(lod<2)for(const t of [.43,.54])line(c,p(t,2.82),p(t,4.55),'#9b7a52',.19);
-            line(c,p(.30,2.69),p(.69,2.69),'#a07e57',.27);
+            line(c,p(.30,2.69),p(.69,2.69),'#a07e57',.28);
           }
         }
         const faces=[[e[0],e[1],ridge[1],ridge[0]],[e[3],e[2],ridge[1],ridge[0]]];
