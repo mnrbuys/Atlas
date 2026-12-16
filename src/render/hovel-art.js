@@ -100,7 +100,24 @@ export function makeHovelSurface(building,frozen,lod=0){
       const v=up(alongT?point(.5,.42):point(.42,.5),h+rise-.1);
       poly(c,[[v[0]-.9,v[1]+.1],[v[0]+.9,v[1]+.1],[v[0]+.7,v[1]-.9],[v[0]- .7,v[1]-.9]],frozen?'#c9d1d2':'#5f4a33');
       poly(c,[[v[0]-1.15,v[1]-.85],[v[0],v[1]-1.7],[v[0]+1.15,v[1]-.85]],frozen?'#e3eaea':'#a08756');
-      if(lod<2)line(c,[v[0]-.6,v[1]-.45],[v[0]+.6,v[1]-.45],'#2f2a24',.4);
+      // A soot-darkened flue mouth and a stepped, weathered rim make the
+      // smoke outlet legible without turning the hovel into a tall chimney.
+      poly(c,[[v[0]-.66,v[1]-.79],[v[0]+.66,v[1]-.79],[v[0]+.47,v[1]-.40],[v[0]-.47,v[1]-.40]],'#2b2924');
+      line(c,[v[0]-.73,v[1]-.83],[v[0]+.73,v[1]-.83],frozen?'#e1e6e3':'#c1aa7b',.24);
+      line(c,[v[0]-.72,v[1]-.39],[v[0]+.72,v[1]-.39],'#4d3b2b',.30);
+      if(lod<2){
+        for(const z of [.14,.43,.70]){
+          line(c,[v[0]-.74,v[1]-z],[v[0]-.48,v[1]-z+.05],'#48372c',.14);
+          line(c,[v[0]+.48,v[1]-z+.05],[v[0]+.74,v[1]-z],'#604c38',.14);
+        }
+        line(c,[v[0]-.6,v[1]-.45],[v[0]+.6,v[1]-.45],'#2f2a24',.22);
+      }
+      if(lod===0){
+        for(let i=0;i<5;i++){
+          const x=v[0]-.68+hash(seed,i,921)*1.36,y=v[1]-.85+hash(seed,i,922)*.48;
+          line(c,[x,y],[x+.12,y-.08],'#4c392a88',.09);
+        }
+      }
       if(lod===0)effects.smoke=[v[0],v[1]-1.6];
     }});
     if(lod<2&&small){
