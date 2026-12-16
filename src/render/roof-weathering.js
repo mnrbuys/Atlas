@@ -1,4 +1,6 @@
 import { hash } from '../math.js';
+import { unproject } from '../world/grid.js';
+import { walls } from './brewing-art.js';
 
 const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 const clamp=x=>Math.max(0,Math.min(1,x));
@@ -15,6 +17,15 @@ const shade=(hex,k)=>'#'+hex.slice(1).match(/../g).map(s=>Math.round(parseInt(s,
 function path(c,points){c.beginPath();c.moveTo(...points[0]);for(const p of points.slice(1))c.lineTo(...p);c.closePath();}
 function fill(c,points,col){path(c,points);c.fillStyle=col;c.fill();}
 function line(c,a,b,col,w){c.beginPath();c.moveTo(...a);c.lineTo(...b);c.strokeStyle=col;c.lineWidth=w;c.stroke();}
+
+// Undo the vertical rise before unprojecting the downslope vector. An
+// oblique world-space light distinguishes both diagonal axes as well as
+// both cardinal axes; screen X alone ties on a vertical projected slope.
+export function roofFaceLit([a,b,d,f],rise){
+  const eave=mix(a,b,.5),ridge=mix(f,d,.5);
+  const [u,v]=unproject(eave[0]-ridge[0],eave[1]-ridge[1]-rise);
+  return v-.65*u>0;
+}
 
 // Faces run from the eave [a,b] to the ridge [f,d]. A repeated ridge
 // point is valid for a triangular spire face. Always lay an opaque base.
@@ -77,16 +88,31 @@ export function solidSpire(c,eave,peak,options){
   c.save();c.globalAlpha=1;c.globalCompositeOperation='source-over';
   fill(c,[...chain(pts),...chain([...pts].reverse())],options.frozen?'#b8c5c6':'#504c44');
   c.restore();
+  const rise=mix(eave[0],eave[2],.5)[1]-peak[1];
   const order=[0,1,2,3].sort((i,j)=>mix(eave[i],eave[(i+1)%4],.5)[1]-mix(eave[j],eave[(j+1)%4],.5)[1]);
-  for(const i of order){const a=eave[i],b=eave[(i+1)%4];weatheredRoof(c,[a,b,peak,peak],{...options,lit:mix(a,b,.5)[0]<peak[0],seed:options.seed+i});}
+  for(const i of order){const face=[eave[i],eave[(i+1)%4],peak,peak];weatheredRoof(c,face,{...options,lit:roofFaceLit(face,rise),seed:(options.seed??0)+i});}
 }
 
-export function weatheredGable(c,L,{rect,h,rise,alongT=true,...options}){
-  const e=L.quad(...rect).map(([x,y])=>[x,y-h]);
+function gableGeometry(L,{rect,h,rise,alongT=true}){
+  const g=L.quad(...rect),e=g.map(([x,y])=>[x,y-h]);
   const up=([x,y])=>[x,y-rise];
   const ridge=alongT?[up(mix(e[0],e[1],.5)),up(mix(e[3],e[2],.5))]:[up(mix(e[0],e[3],.5)),up(mix(e[1],e[2],.5))];
+  const gables=alongT?[0,2]:[1,3];
+  const ridgeFor=i=>alongT?ridge[i===0?0:1]:ridge[i===1?1:0];
   const faces=alongT?[[e[0],e[3],ridge[1],ridge[0]],[e[1],e[2],ridge[1],ridge[0]]]:[[e[0],e[1],ridge[1],ridge[0]],[e[3],e[2],ridge[1],ridge[0]]];
   faces.sort((a,b)=>a[0][1]+a[1][1]-b[0][1]-b[1][1]);
-  for(const [i,face] of faces.entries())weatheredRoof(c,face,{...options,lit:mix(face[0],face[1],.5)[0]<mix(...ridge,.5)[0],seed:options.seed+i});
+  return {g,e,ridge,gables,ridgeFor,faces};
+}
+function paintGableRoof(c,{faces,ridge},options){
+  for(const [i,face] of faces.entries())weatheredRoof(c,face,{...options,lit:roofFaceLit(face,options.rise),seed:(options.seed??0)+i});
   line(c,...ridge,options.frozen?'#dfe7e7':'#655b4b',.32);
+}
+export function weatheredGable(c,L,options){
+  paintGableRoof(c,gableGeometry(L,options),options);
+}
+// Reuse the standard walls, but never invoke the standard roof painter.
+export function weatheredGabled(c,L,options){
+  const geometry=gableGeometry(L,options);
+  walls(c,{...options,...geometry,turn:L.turn});
+  paintGableRoof(c,geometry,options);
 }
