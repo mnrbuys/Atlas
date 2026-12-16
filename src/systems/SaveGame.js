@@ -68,6 +68,7 @@ export function serializeGame({calendar, buildings, fields, roadManager, populat
       type: b.type, u: b.u0, v: b.v0, rotation: b.rotation, diagonal: Boolean(b.poly),
       completion: b.completion, required: b.construction?.required ?? null,
       inventory: clone(b.inventory), progress: b.progress, activeDays: b.activeDays,
+      productionPaused: b.productionPaused === true,
       stallCanopy: b.stallCanopy ?? null, stallSeed: b.stallSeed ?? null,
     })),
     fields: fields.fields.filter(f => !baseline.fields.includes(f)).map(f => ({
@@ -135,7 +136,8 @@ export function applyGame(save, {calendar, buildings, fields, roadManager, popul
       site.completion = s.completion;
       site.construction.required = s.required;
     }
-    Object.assign(site, {inventory: clone(s.inventory) ?? {input:{}, output:{}}, progress: s.progress, activeDays: s.activeDays});
+    Object.assign(site, {inventory: clone(s.inventory) ?? {input:{}, output:{}}, progress: s.progress, activeDays: s.activeDays,
+      productionPaused: s.productionPaused === true});
     return site;
   });
   // Staffing is rebuilt from the saved villagers below.
@@ -180,5 +182,6 @@ export function writeSave(entry, storage = globalThis.localStorage) {
 }
 
 export function deleteSave(id, storage = globalThis.localStorage) {
-  storage.setItem(STORE, JSON.stringify(listSaves(storage).filter(save => save.id !== id)));
+  const saves = listSaves(storage).filter(save => save.id !== id);
+  storage.setItem(STORE, JSON.stringify(saves));
 }
