@@ -3,7 +3,7 @@ import { hash, mix } from "../math.js";
 import { BUILDINGS, entranceSegment } from "../systems/BuildingManager.js";
 import { hasInterior, walkPath } from "../systems/Footpaths.js";
 import { gardenActivity } from "./garden-activity.js";
-import { gardenRoute, gardenReturnRoute } from "./garden-gate-route.js";
+import { gardenRoute, resumeGardenRoute } from "./garden-gate-route.js";
 import { isChild } from "../systems/Villagers.js";
 import { project, unproject } from "../world/grid.js";
 import { foliageDepth } from "./depth-foliage.js";
@@ -39,6 +39,10 @@ function crossApron(sprite,site,fraction){
   const [dx,dy]=project(...mid.map((x,i)=>(centre[i]-x)*2*inset+(b[i]-a[i])*(along-.5)));
   sprite.x+=dx*fraction;sprite.y+=dy*fraction;
 }
+function positionOnPath(path,distance){
+  const i=Math.min(Math.floor(distance),path.length-1),a=path[i],b=path[i+1]??a;
+  return a.map((x,j)=>mix(x,b[j],distance-i));
+}
 export function createVillagerRenderer(pixi,layer,findPath){
   const figures=new Map(),textures=new Map();let lastTick=null,revision=findPath.revision;
   function texture(p,frame,lod,action){
@@ -57,6 +61,17 @@ export function createVillagerRenderer(pixi,layer,findPath){
       state.path=path;state.to=to;return;
     }
     state.to=state.at;state.path=findPath(state.at,state.at);
+  }
+  function replanGarden(state,point){
+    const trip=state.gardenTrip,origin=unproject(...point);
+    const path=resumeGardenRoute(findPath,trip,origin);
+    state.at=origin;
+    state.to=trip.phase==='return'?trip.house:trip.spot;
+    state.distance=0;
+    state.blocked=!path.length;
+    // Keep a real position even when no route exists. Never send this
+    // villager on an ordinary errand from inside a fenced plot.
+    state.path=state.blocked?[point]:path;
   }
   function move(p,village,days,zoom,reduced,tick){
     const key=village.npc?p.key:p;let state=figures.get(key);
@@ -78,7 +93,7 @@ export function createVillagerRenderer(pixi,layer,findPath){
     if(!sprite.visible)return;
     sprite.zIndex=foliageDepth(sprite.x,sprite.y,village.sites);
     if(task?.spot?.front&&task.action)sprite.zIndex=Math.max(sprite.zIndex,(task.site.u1+task.site.v1)*100+.001);
-    if(!state.outdoors&&(!task||!task.action||task.action==='Carrying')){
+    if(!state.outdoors&&!state.blocked&&(!task||!task.action||task.action==='Carrying')){
       const distance=task?task.travel:state.distance;
       const remaining=(task?task.path:state.path).length-1-distance;
       if(distance<1)crossApron(sprite,task?task.from:state.at,1-distance);
@@ -108,6 +123,14 @@ export function createVillagerRenderer(pixi,layer,findPath){
       state.stay=stay;state.outdoors=false;
       state.distance=stay>0?0:hash(p.key,6)*Math.max(0,state.path.length-1);
     }
+    if(state.gardenTrip&&state.gardenTrip.house.garden!==state.gardenTrip.garden){
+      // A demolished garden no longer has a fence to route around.
+      const point=state.gardenTrip.phase==='working'?state.spot:positionOnPath(state.path,state.distance);
+      state.at=unproject(...point);
+      state.gardenTrip=null;state.stay=state.gardening=state.distance=0;
+      state.outdoors=state.blocked=false;state.activity=null;
+      nextLeg(state,p,village);
+    }
     if(state.stay>0){
       state.stay-=days;
       if(state.stay>0){
@@ -117,29 +140,25 @@ export function createVillagerRenderer(pixi,layer,findPath){
       }
       state.stay=0;state.outdoors=false;state.activity=null;state.distance=0;
       if(state.gardenTrip?.phase==='working'){
-        const trip=state.gardenTrip;
-        const back=gardenReturnRoute(findPath,trip.house,trip.garden,trip.spot);
-        state.gardenTrip=null;
-        if(back.length>=2){state.path=back;state.at=trip.spot;state.to=trip.house;}
-        else{state.at=trip.spot;nextLeg(state,p,village);}
+        state.gardenTrip.phase='return';
+        replanGarden(state,state.spot);
       }else{
         const path=state.to&&state.to!==state.at?findPath(state.at,state.to):[];
         if(path.length>=2)state.path=path;else nextLeg(state,p,village);
       }
     }else if(revision!==findPath.revision&&state.path.length){
-      // Garden routes are deliberately waypoint-constrained. Recompute the
-      // entire gate route rather than letting repair cut across the fence.
       if(state.gardenTrip){
-        const trip=state.gardenTrip;
-        const path=trip.phase==='approach'
-          ?gardenRoute(findPath,trip.house,trip.garden,trip.spot)
-          :gardenReturnRoute(findPath,trip.house,trip.garden,trip.spot);
-        if(path.length>=2){state.path=path;state.distance=0;state.blocked=false;}
-        else state.blocked=true;
+        // Retry blocked trips and repair moving trips from their exact
+        // current position, including when already past the gate.
+        replanGarden(state,positionOnPath(state.path,state.distance));
       }else{
         const path=findPath.repair(state.path,state.distance,state.at,state.to);
         state.blocked=!path;if(path)state.path=path;
       }
+    }
+    if(state.gardenTrip&&state.blocked){
+      state.resting=true;sprite.visible=true;sprite.position.set(...state.path[0]);
+      return;
     }
     const travel=state.blocked?0:days*(ERRAND_SPEED+hash(p.key,7)*ERRAND_SPREAD);
     const step=walkPath(state.path,state.distance,travel,findPath.speedAt);
@@ -155,14 +174,15 @@ export function createVillagerRenderer(pixi,layer,findPath){
         if(sprite.visible)sprite.position.set(...state.spot);
         return;
       }
-      if(state.gardenTrip?.phase==='return')state.gardenTrip=null;
+      const returned=state.gardenTrip?.phase==='return';
+      if(returned)state.gardenTrip=null;
       const stay=arrived?stayDays(p,arrived,++state.stays):0;
-      const garden=arrived&&arrived===p.home?arrived.garden:null;
+      const garden=!returned&&arrived&&arrived===p.home?arrived.garden:null;
       const activity=garden?gardenActivity(p,garden,tick,state.stays):null;
       if(activity&&stay>0){
         const path=gardenRoute(findPath,arrived,garden,activity.spot);
         if(path.length>=2){
-          state.path=path;state.to=activity.spot;
+          state.path=path;state.to=activity.spot;state.blocked=false;
           state.gardening=Math.min(stay*.5,activity.duration);
           state.activity=activity.action;state.stay=0;
           state.gardenTrip={house:arrived,garden,spot:activity.spot,phase:'approach'};
@@ -173,8 +193,8 @@ export function createVillagerRenderer(pixi,layer,findPath){
     const path=state.path;state.resting=state.distance>=path.length-1;
     sprite.visible=!!path.length&&!(state.resting&&hasInterior(state.to));
     if(!sprite.visible)return;
-    const i=Math.min(Math.floor(state.distance),path.length-1),[x,y]=path[i],[tx,ty]=path[i+1]??path[i],t=state.distance-i;
-    sprite.position.set(mix(x,tx,t),mix(y,ty,t));
+    sprite.position.set(...positionOnPath(path,state.distance));
+    const i=Math.min(Math.floor(state.distance),path.length-1),x=path[i][0],tx=path[i+1]?.[0]??x;
     if(tx!==x)state.left=tx<x;
   }
   function clear(){for(const {sprite} of figures.values())sprite.destroy();figures.clear();lastTick=null;}
