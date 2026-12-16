@@ -64,7 +64,7 @@ export function makeHovelSurface(building,frozen,lod=0){
     const items=[];
     items.push({y:point(.5,.5)[1],draw:()=>{
       const paint=stone&&!frozen?weatheredGabled:gabled;
-      const material=building.type==='hovel-3x3-stone'?'honey':(['grey','honey','dark'][Math.floor(hash(seed,0,619)*3)]??'grey');
+      const material=building.type==='hovel-3x3-stone'?'honey':building.type==='hovel-2x3-stone'?'dark':(['grey','honey','dark'][Math.floor(hash(seed,0,619)*3)]??'grey');
       paint(c,L,{rect,h,rise,alongT:small||alongT,plinth:stone?0:small?.42:.8,upper,roof:'thatch',material,lod,frozen,seed,openings:(i,p,lit,wallH)=>{
         const len=Math.hypot(p(1,0)[0]-p(0,0)[0],p(1,0)[1]-p(0,0)[1])||1;
         if(small){
@@ -98,7 +98,7 @@ export function makeHovelSurface(building,frozen,lod=0){
       }
       // Thatched smoke vent on the ridge; hovels had no chimney.
       const v=up(alongT?point(.5,.42):point(.42,.5),h+rise-.1);
-      poly(c,[[v[0]-.9,v[1]+.1],[v[0]+.9,v[1]+.1],[v[0]+.7,v[1]-.9],[v[0]-.7,v[1]-.9]],frozen?'#c9d1d2':'#5f4a33');
+      poly(c,[[v[0]-.9,v[1]+.1],[v[0]+.9,v[1]+.1],[v[0]+.7,v[1]-.9],[v[0]- .7,v[1]-.9]],frozen?'#c9d1d2':'#5f4a33');
       poly(c,[[v[0]-1.15,v[1]-.85],[v[0],v[1]-1.7],[v[0]+1.15,v[1]-.85]],frozen?'#e3eaea':'#a08756');
       if(lod<2)line(c,[v[0]-.6,v[1]-.45],[v[0]+.6,v[1]-.45],'#2f2a24',.4);
       if(lod===0)effects.smoke=[v[0],v[1]-1.6];
