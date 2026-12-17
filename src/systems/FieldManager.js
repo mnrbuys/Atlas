@@ -5,19 +5,18 @@ import { WOODLAND_BIOMES, MAP_HEIGHT, MAP_WIDTH } from "../config.js";
 import { initFarm, resetRows, isResting, RECOVERY_TARGET, prepareField, workFields, cancelFieldWork } from "./FarmWork.js";
 import { buildings, nearestFarmhouse } from "./BuildingManager.js";
 import { GARDEN, GARDEN_MAX_CELLS, gardenReason, tendGarden } from "./Gardens.js";
+import { livestockOf, stockPasture, tendHerd } from "./Livestock.js";
 import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE, project, unproject } from "../world/grid.js";
-import { coversField, fieldPoly, constrain, fieldArea, fieldCells, fieldContains, fieldOverlapsRect, fieldHasCell,
+import { coversField, fieldPoly, constrain, fieldCells, fieldContains, fieldOverlapsRect, fieldHasCell,
   isSimple, joinPath, projectedPoly, shapeFromPoly, sideAllowed } from "./field-shape.js";
 
 const MIN_CELLS = 4;
 const MAX_SIDE = 10;
 const FARMHOUSE_REQUIRED = "Build a nearby Small Farmhouse or Farmhouse under Construct → Farming & Food before assigning a field.";
 const BARN_REQUIRED = "Build a Barn under Construct → Livestock before designating a pasture.";
-export const PASTURE_TYPES = Object.freeze({pasture:"Unassigned", "cow-pasture":"Cattle", "horse-pasture":"Horses", "sheep-pasture":"Sheep"});
-// Prototype balance: one animal per map tile (64 placement cells), minimum one.
-export function pastureCapacity(field) {
-  return Math.max(1,Math.floor(fieldArea(field)));
-}
+export const PASTURE_TYPES = Object.freeze({pasture:"Unassigned", "cow-pasture":"Cattle", "sheep-pasture":"Sheep"});
+// Capacity depends on the pasture's area and the kind of livestock.
+export { pastureCapacity } from "./Livestock.js";
 
 export const fields = [];
 export const CROPS = Object.freeze({
@@ -177,6 +176,8 @@ export class FieldManager extends EventTarget {
       name: townPlot?.name ?? plotName(pastureType) + id,
       crop: townPlot?.crop ?? "fallow", stage: "Unplowed", fertility: 100};
     if (pastureType) field.pastureType = pastureType;
+    // A cattle or sheep pasture starts with a mature breeding pair.
+    if (livestockOf(field)) stockPasture(field,this.tick);
     if (pastureType === GARDEN) {
       field.house = house;
       field.stock = 0;
@@ -232,10 +233,13 @@ export class FieldManager extends EventTarget {
     field.name = trimmed || plotName(field.pastureType) + field.id;
   }
 
+  // Changing the livestock replaces the herd with a fresh breeding pair.
   assignPasture(field, type) {
     if (field.npcTown || !this.fields.includes(field) || !field.pastureType || !Object.hasOwn(PASTURE_TYPES,field.pastureType)
       || !Object.hasOwn(PASTURE_TYPES,type)) return false;
+    if (field.pastureType === type) return true;
     field.pastureType = type;
+    stockPasture(field,this.tick);
     return true;
   }
 
@@ -275,7 +279,10 @@ export class FieldManager extends EventTarget {
         tendGarden(field,tick-this.tick,this.tick,this.population);
         continue;
       }
-      if (field.pastureType) continue;
+      if (field.pastureType) {
+        tendHerd(field,tick);
+        continue;
+      }
       if (field.npcTown) {
         if (Math.floor(tick)!==Math.floor(this.tick)) townCrop(field,tick);
         continue;
