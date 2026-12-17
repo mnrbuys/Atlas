@@ -1,3 +1,6 @@
+import { pastureGates } from "../render/pasture-art.js";
+import { fieldHasCell } from "./field-shape.js";
+import { fieldFences } from "./FieldFences.js";
 import { mix } from "../math.js";
 import { entranceSegment } from "./BuildingManager.js";
 import { HARBOUR_TYPES, isHarbourStructure } from "./harbour.js";
@@ -46,9 +49,12 @@ export function route(start,end,cost,edgeAllowed=null,bridgeLink=null){
 export function makeFootpaths(buildings,roadManager,roads,water,landAt){
   const bankDistance=water.waterDistance??water.distance;
   const costs=new Map(),routes=new Map(),doors=new Map(),fieldRoutes=new Map(),speeds=new Map();
-  let bridgeIndex;
+  let bridgeIndex, fenceIndex;
+  const fields=buildings.fieldManager;
+  const throughGate=(...step)=>(fenceIndex??=fieldFences(fields?.fields??[],findPath.gatesFor))(...step);
+  fields?.addEventListener?.("footprintchange",clear);
   const bridges=()=>bridgeIndex??=bridgeWalking(roadManager.sections);
-  function clear(){bridgeIndex=undefined;speeds.clear();costs.clear();routes.clear();doors.clear();fieldRoutes.clear();findPath.revision++;}
+  function clear(){fenceIndex=bridgeIndex=undefined;speeds.clear();costs.clear();routes.clear();doors.clear();fieldRoutes.clear();findPath.revision++;}
   buildings.addEventListener("footprintchange",clear);
   buildings.addEventListener("completed",({detail})=>{if(isHarbourStructure(detail?.type))clear();});
   roadManager.addEventListener("roadplaced",clear);roadManager.addEventListener("roaddemolished",clear);
@@ -61,11 +67,14 @@ export function makeFootpaths(buildings,roadManager,roads,water,landAt){
   }
   function search(a,b,weight=cost,edge=null){
     const bridge=bridges();
-    return route(a,b,weight,(x,y,u,v)=>bridge.allows(x,y,u,v)&&(!edge||edge(x,y,u,v)),bridge.linked);
+    return route(a,b,weight,(x,y,u,v)=>bridge.allows(x,y,u,v)&&throughGate(x,y,u,v)&&(!edge||edge(x,y,u,v)),bridge.linked);
   }
+  // The short doorstep segment is appended outside the route search.
+  // Never let it drop a worker straight into an adjoining fenced plot.
+  const fenced=(x,y)=>fields?.fields?.some(f=>f.pastureType!=="garden" && fieldHasCell(f,x/GRID,y/GRID));
   function door(site){if(!doors.has(site)){
     const {mid,out}=entranceSegment(site),[a,b]=mid.map((v,i)=>Math.floor(v*GRID+out[i]*.75));
-    doors.set(site,[[a,b],...steps.map(([i,j])=>[a+i,b+j])].find(point=>cost(...point)&&!bridges().has(...point)));}
+    doors.set(site,[[a,b],...steps.map(([i,j])=>[a+i,b+j])].find(point=>cost(...point)&&!bridges().has(...point)&&!fenced(...point)));}
     return doors.get(site);
   }
   function visit(from,to,a,b){const path=search(a,b);if(!path.length||from===to)return path;
@@ -85,6 +94,10 @@ export function makeFootpaths(buildings,roadManager,roads,water,landAt){
       routes.set(key,path);routes.set(to.id+"/"+from.id,[...path].reverse());}
     return routes.get(key);
   }
+  findPath.gatesFor=field=>pastureGates(field,undefined,({a,b,out},t)=>{
+    const [u,v]=a.map((p,i)=>Math.floor((p+(b[i]-p)*t)*GRID+out[i]*.72));
+    return cost(u,v) && !fields.fields.some(other=>other!==field && fieldHasCell(other,u/GRID,v/GRID));
+  });
   findPath.gardenLeg=(from,to,polygon,inside)=>{
     const a=endpoint(from),b=endpoint(to);
     if(!a||!b||!cost(...b))return [];
@@ -109,7 +122,8 @@ export function makeFootpaths(buildings,roadManager,roads,water,landAt){
     let [x,y]=cell(Math.max(Number(hasInterior(from)),Math.floor(distance)));
     for(let i=start;i<=last;i++){
       const [a,b]=cell(i);
-      if(!cost(a,b)||!bridge.allows(x,y,a,b)||(x!==a&&y!==b&&!bridge.linked(x,y,a,b)&&(!cost(x,b)||!cost(a,y)))){
+      const blockedDoor=i===last && hasInterior(to) && fenced(a,b);
+      if(blockedDoor||!cost(a,b)||!bridge.allows(x,y,a,b)||!throughGate(x,y,a,b)||(x!==a&&y!==b&&!bridge.linked(x,y,a,b)&&(!cost(x,b)||!cost(a,y)))){
         const end=endpoint(to);if(!end)return null;
         const cover=buildings.buildingAt(...unproject(...path[start]));
         const weight=cover?(u,v)=>buildings.buildingAt((u+.5)/GRID,(v+.5)/GRID)===cover?3:cost(u,v):cost;

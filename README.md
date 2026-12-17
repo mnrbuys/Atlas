@@ -88,7 +88,7 @@ Run the simulation and routing checks with `node --test` on Node.js 22 or later.
 
 ## Pastures
 
-Build a **Barn**, designate a **Pasture** with the Pastures/Fields tool, then choose cattle or sheep to bring in a breeding pair. Herd size is unlimited. Select **Transfer animals** and choose another pasture of the same kind or an unassigned plot. Enter a whole number or choose **All**. Transfers are immediate. The animals keep their ages and pending births, while grass and hay stay on each plot. An unassigned destination takes the herd without adding a new pair.
+Build a **Barn**, designate a **Pasture** with the Pastures/Fields tool, then choose cattle or sheep. Each settlement receives a breeding pair the first time it designates each species. Later pastures start empty, even after demolishing the original plot. Transfer livestock out before changing species. Villagers enter and leave fields and pastures through the visible gates. Herd size is unlimited. Select **Transfer animals** and choose another pasture of the same kind or an unassigned plot. Enter a whole number or choose **All**. Transfers are immediate. The animals keep their ages and pending births, while grass and hay stay on each plot. An unassigned destination takes the herd without adding a new pair.
 
 One cow needs one feed unit per day and a sheep needs a quarter unit. A map tile holds 100 units of grass. It regrows by 1.4% of the maximum daily in spring, 2.5% in summer, 0.7% in autumn and zero in winter. A shortfall pauses new pregnancies. Animals already expected are still born.
 

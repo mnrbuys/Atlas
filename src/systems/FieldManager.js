@@ -175,8 +175,8 @@ export class FieldManager extends EventTarget {
       name: townPlot?.name ?? plotName(pastureType) + id,
       crop: townPlot?.crop ?? "fallow", stage: "Unplowed", fertility: 100};
     if (pastureType) field.pastureType = pastureType;
-    // A cattle or sheep pasture starts with a mature breeding pair.
-    if (Object.hasOwn(PASTURE_TYPES,pastureType)) stockPasture(field,this.tick);
+
+    if (Object.hasOwn(PASTURE_TYPES,pastureType)) this.stock(field,townPlot?.npcTown);
     if (pastureType === GARDEN) {
       field.house = house;
       field.stock = 0;
@@ -232,13 +232,21 @@ export class FieldManager extends EventTarget {
     field.name = trimmed || plotName(field.pastureType) + field.id;
   }
 
-  // Changing the livestock replaces the herd with a fresh breeding pair.
+  stock(field,npc=false) {
+    const village = this.population?.near((field.u0+field.u1)/2,(field.v0+field.v1)/2) ?? this;
+    const type = field.pastureType;
+    const starter = npc || !village.starterHerds?.includes(type);
+    if (!npc && starter && type !== "pasture") (village.starterHerds ??= []).push(type);
+    stockPasture(field,this.tick,starter);
+  }
+
   assignPasture(field, type) {
     if (field.npcTown || !this.fields.includes(field) || !field.pastureType || !Object.hasOwn(PASTURE_TYPES,field.pastureType)
       || !Object.hasOwn(PASTURE_TYPES,type)) return false;
     if (field.pastureType === type) return true;
+    if (field.herd?.length) return false;
     field.pastureType = type;
-    stockPasture(field,this.tick);
+    this.stock(field);
     return true;
   }
 

@@ -12,8 +12,13 @@ export function pastureRoadsChanged() { pastureRoadRevision++; }
 // Gates go where a road runs alongside a side of the pasture: up to three,
 // longest stretch first. `edge` indexes the plot's sides in vertex order; for
 // rectangles that is top, right, bottom, left as before.
-export function pastureGates(field, occupied=roadOccupies) {
+export function pastureGates(field, occupied=roadOccupies, accessible=null) {
   const sides=polyEdges(fieldPoly(field));
+  // Centre the visible opening on a crossing the walking grid can use.
+  const align=({edge,t,...rest})=>{
+    const n=sides[edge].cells;
+    return {edge,t:(Math.floor(t*n)+.5)/n,...rest};
+  };
   const runs=[];
   for(const [edge,{a,b,out,cells}] of sides.entries()) {
     const count=Math.max(1,cells);
@@ -30,12 +35,23 @@ export function pastureGates(field, occupied=roadOccupies) {
       start=-1;
     }
   }
-  if(runs.length) return runs.sort((a,b)=>b.length-a.length||a.edge-b.edge||a.t-b.t).slice(0,3);
+  if(runs.length) return runs.sort((a,b)=>b.length-a.length||a.edge-b.edge||a.t-b.t).slice(0,3).map(align);
   const seed=Math.imul(field.id||1,2654435761);
   // Without a road, hang one gate on the longest side.
   const longest=sides.reduce((best,side,i)=>side.cells>sides[best].cells?i:best,0);
   const edge=sides.length===4&&!field.poly?Math.floor(hash(seed,0,427)*4):longest;
-  return [{edge,t:.23+.54*hash(seed,1,427)}];
+  const preferred=align({edge,t:.23+.54*hash(seed,1,427)});
+  if (accessible && !accessible(sides[edge],preferred.t)) {
+    // A neighbouring plot or building may have sealed this side.
+    for (let j=0;j<sides.length;j++) {
+      const index=(edge+j)%sides.length, side=sides[index];
+      for (let i=0;i<side.cells;i++) {
+        const t=(i+.5)/side.cells;
+        if (accessible(side,t)) return [{edge:index,t}];
+      }
+    }
+  }
+  return [preferred];
 }
 
 const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];

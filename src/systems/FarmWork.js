@@ -158,7 +158,7 @@ function claim(worker, fields, from, path) {
 export function workFields(worker, fields, crops, path, start, end) {
   let tick = start;
   while (tick < end-EPS) {
-    const task = worker.farmTask ?? claim(worker,fields,worker.farmPosition ?? worker.work,path);
+    const task = worker.farmTask ?? claim(worker,fields,worker.farmPosition ?? worker.walkPosition ?? worker.work,path);
     if (!task) { worker.farmPosition = null; break; }
     const {field,row,bin} = task;
     if (task.revision !== path.revision && task.travel < task.path.length-1) {

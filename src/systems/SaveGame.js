@@ -36,6 +36,7 @@ const FIELD_STATE = ["name","crop","fertility","autoFallow","produce","product",
 function saveVillage(village, ref) {
   const id = p => p?.id ?? null;
   return {
+    starterHerds: [...(village.starterHerds ?? [])],
     name: village.name, seed: village.seed, u: village.u, v: village.v,
     portions: village.portions, elapsed: village.elapsed, nextFamily: village.nextFamily,
     heatReserve: village.heatReserve, unheatedHearths: village.unheatedHearths,
@@ -64,6 +65,7 @@ export function serializeGame({calendar, buildings, fields, roadManager, populat
   const ref = b => b && index.has(b) ? index.get(b) : null;
   return {
     version: SAVE_VERSION,
+    starterHerds: [...(fields.starterHerds ?? [])],
     calendar: {tick: calendar.tick, speed: calendar.speed},
     camera: {x: camera.x, y: camera.y, zoom: camera.zoom},
     founding: clone(founding),
@@ -100,6 +102,7 @@ function restoreVillage(data, sites) {
   const anchor = {u0: data.u, v0: data.v, u1: data.u, v1: data.v};
   const village = new Village(data.name, data.sites.map(i => sites[i]).filter(Boolean), data.seed, anchor);
   Object.assign(village, {
+    starterHerds: [...(data.starterHerds ?? [])],
     portions: data.portions, elapsed: data.elapsed, nextFamily: data.nextFamily,
     heatReserve: data.heatReserve ?? STARTER_HEAT, unheatedHearths: data.unheatedHearths ?? 0,
     history: data.history ?? [], grace: data.grace ?? 0, square: data.square ?? null,
@@ -162,6 +165,7 @@ export function applyGame(save, {calendar, buildings, fields, roadManager, popul
   population.villages.length = 0;
   for (const data of save.villages) population.villages.push(restoreVillage(data, sites));
 
+  fields.starterHerds = [...(save.starterHerds ?? [])];
   for (const plot of save.fields) {
     const house = plot.house !== null && plot.house !== undefined ? sites[plot.house] ?? null : null;
     const field = fields.create(shapeFromPoly(plot.poly), pastureKind(plot.pastureType), undefined, house);

@@ -199,7 +199,11 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
       if (manager.assignPasture(current,crop.value)) {
         const kind = livestockOf(current), count = current.herd?.length ?? 0;
         messages.textContent = !kind ? "Pasture unassigned."
-          : `${kind.name} designated. ${count === 1 ? "One mature " + kind.one + " has" : "A mature breeding pair has"} been brought in.`;
+          : count ? "A mature breeding pair has been brought in."
+          : "Transfer animals here from another pasture.";
+      } else {
+        crop.value = current.pastureType;
+        messages.textContent = "Transfer the herd before changing livestock.";
       }
       setupPasture();
     } else {

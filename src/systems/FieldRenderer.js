@@ -187,9 +187,10 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
   let lod = 2;
   function gatePlan(field) {
     let plan=gatePlans.get(field);
-    if (plan?.revision!==pastureRoadRevision) {
-      const gates=pastureGates(field);
-      plan={revision:pastureRoadRevision,gates,key:gates.map(({edge,t})=>`${edge}:${t}`).join(',')};
+    const revision=manager.path?.revision ?? 0;
+    if (plan?.revision!==revision || plan.roads!==pastureRoadRevision) {
+      const gates=field.pastureType===GARDEN ? pastureGates(field) : (manager.path?.gatesFor ?? pastureGates)(field);
+      plan={revision,roads:pastureRoadRevision,gates,key:gates.map(({edge,t})=>`${edge}:${t}`).join(',')};
       gatePlans.set(field,plan);
     }
     return plan;

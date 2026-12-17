@@ -40,7 +40,7 @@ export function feedingSpot(field) {
   return stacks.get(field);
 }
 
-export function stockPasture(field, tick) {
+export function stockPasture(field, tick, starter = true) {
   field.feedTask?.cancel();
   field.grass ??= grassLimit(field);
   field.hay ??= 0;
@@ -51,7 +51,7 @@ export function stockPasture(field, tick) {
   field.herd = [];
   field.pregnancies = [];
   const kind = livestockOf(field);
-  if (!kind) return;
+  if (!kind || !starter) return;
   for (let i = 0; i < 2; i++) field.herd.push({born: tick - kind.mature - i * DAYS_PER_MONTH});
 }
 
@@ -126,6 +126,7 @@ export function herdSummary(field, tick) {
   const info = [plural(total,kind.one,kind.many) + " · " + adults + " mature · " + plural(young,kind.young,kind.youngs) + " growing."];
   if (expecting) info.push(plural(expecting,kind.young,kind.youngs) + " expected.");
   if (total && field.hungry) info.push("Feed shortage. Breeding paused.");
+  else if (!total) info.push("Transfer animals here from another pasture.");
   else if (adults < 2) info.push("Breeding needs two mature animals.");
   return info.join(" ");
 }
