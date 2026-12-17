@@ -6,6 +6,7 @@ import { snowRoof } from './settlement.js';
 const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 const clamp=x=>Math.max(0,Math.min(1,x));
 const palettes={
+  terracotta:['#b45536','#c06443','#aa492e','#b75c40','#a74935'],
   clay:['#985b40','#a46a4c','#88533e','#ad7350','#905b48'],
   umber:['#6e4b37','#795541','#624331','#83604a','#6b4b3b'],
   charcoal:['#554a40','#5e5247','#4a4038','#675b4f','#51463d'],
@@ -36,7 +37,8 @@ export function weatheredRoof(c,face,{material,lit,frozen,lod=0,seed=0}){
   const [a,b,d,f]=face,at=(s,t)=>mix(mix(a,b,s),mix(f,d,s),t);
   const pal=palettes[material],light=lit?1:.77;
   const thatch=material==='grey'||material==='honey'||material==='dark';
-  const tiled=material==='clay'||material==='umber'||material==='charcoal'||material==='school'||material==='slate';
+  const terracotta=material==='terracotta';
+  const tiled=terracotta||material==='clay'||material==='umber'||material==='charcoal'||material==='school'||material==='slate';
   const base=frozen?(lit?'#dce4e4':'#b8c5c6'):shade(pal[0],light);
   c.save();c.globalAlpha=1;c.globalCompositeOperation='source-over';
   fill(c,face,base);
@@ -62,6 +64,21 @@ export function weatheredRoof(c,face,{material,lit,frozen,lod=0,seed=0}){
       if(thatch&&material==='honey')for(let i=0;i<count;i++){
         const t=.79+hash(seed,i,612)*.1;
         line(c,at(i/count,t),at((i+1)/count,t+.025),'#4d3e2b50',.23);
+      }
+    }else if(terracotta){
+      // Pronounced overlapping courses with staggered joints and a sunlit lip.
+      const rows=[6,4,3][lod],cols=[9,6,4][lod];
+      for(let j=0;j<rows;j++){
+        const t=j/rows,h=(j+1)/rows;
+        for(let i=0;i<=cols;i++){
+          const offset=i-(j%2)*.5;
+          const l=clamp(offset/cols),r=clamp((offset+1)/cols);
+          if(l>=r)continue;
+          fill(c,[at(l,t),at(r,t),at(r,h),at(l,h)],pick(j*23+i));
+          if(lod<2&&l>0)line(c,at(l,t),at(l,h),'#512016ac',.15);
+        }
+        line(c,at(0,t),at(1,t),'#50221bd9',.25);
+        if(lod<2)line(c,at(0,t+.16/rows),at(1,t+.16/rows),'#ffc08b99',.13);
       }
     }else{
       const rows=lod===0?8:lod===1?5:3,cols=lod===0?10:lod===1?6:4;
@@ -113,6 +130,16 @@ function gableGeometry(L,{rect,h,rise,alongT=true}){
 }
 function paintGableRoof(c,{faces,ridge},options){
   for(const [i,face] of faces.entries())weatheredRoof(c,face,{...options,lit:roofFaceLit(face,options.rise),seed:(options.seed??0)+i});
+  if(options.material==='terracotta'&&!options.frozen){
+    const [a,b]=ridge;
+    line(c,a,b,'#642d20',.88);
+    line(c,[a[0],a[1]-.15],[b[0],b[1]-.15],'#cb7048',.53);
+    if(options.lod<2)for(let i=1;i<7;i++){
+      const [x,y]=mix(a,b,i/7);
+      line(c,[x,y-.47],[x,y+.36],'#713325',.16);
+    }
+    return;
+  }
   line(c,...ridge,options.frozen?'#dfe7e7':'#655b4b',.32);
 }
 export function weatheredGable(c,L,options){

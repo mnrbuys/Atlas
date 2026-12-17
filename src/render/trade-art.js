@@ -354,7 +354,7 @@ const SPECS={
       const rect=[.08,.08,.9,.64],h=6,rise=4.6;
       castShadow(c,k.quad(...rect),h+rise*.62);
       doorMud(k,.47,.68);
-      add(.49,.36,()=>weatheredGabled(c,L,{rect,h,rise,alongT:false,material:'clay',plinth:.9,
+      add(.49,.36,()=>weatheredGabled(c,L,{rect,h,rise,alongT:false,material:'terracotta',plinth:.9,
         lod,seed,frozen,openings:(i,p,lit)=>{
           const oak=lit?'#62422e':'#402c20';
           if(i===1||i===3){
