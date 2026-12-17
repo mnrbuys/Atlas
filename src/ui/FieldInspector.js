@@ -1,6 +1,8 @@
 import { CROPS, PASTURE_TYPES, fieldGrowthPercent } from "../systems/FieldManager.js";
 import { isResting, RECOVERY_TARGET } from "../systems/FarmWork.js";
 import { GARDEN, gardenStatus } from "../systems/Gardens.js";
+import { DAYS_PER_MONTH } from "../systems/Calendar.js";
+import { BREEDING_STOCK } from "../systems/Slaughter.js";
 import { canTransfer, feedState, herdSummary, livestockOf, rotationPlan, ROTATE_DAYS } from "../systems/Livestock.js";
 import { fieldArea, fieldCells } from "../systems/field-shape.js";
 import { project, unproject } from "../world/grid.js";
@@ -119,12 +121,19 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
   const transfer = control("herd-transfer"), form = control("herd-form");
   const destination = control("herd-target"), amount = control("herd-count");
   const units = n => Number(n.toFixed(2)).toString();
+  const slaughter=control("allow-slaughter");
+  slaughter.addEventListener("change",()=>{
+    current.allowSlaughter=slaughter.checked;
+    if (!slaughter.checked && !current.slaughterTask?.carrying) current.slaughterTask?.cancel();
+    updatePasture();
+  });
   const rotate=control("auto-rotate");
   rotate.addEventListener("change",()=>{
     current.autoRotate=rotate.checked;
     updatePasture();
   });
   function setupPasture() {
+    slaughter.checked=current.allowSlaughter!==false;
     rotate.checked=!!current.autoRotate;
     control("pasture-controls").hidden = !!current.npcTown;
     supplement.checked = !!current.supplementFeed;
@@ -147,7 +156,12 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
       : plan?.next ? "At "+ROTATE_DAYS+" days of feed, move to "+plan.next.name+"."
       : plan?.enrolled ? "Waiting for another pasture to recover."
       : "Enable on another local pasture of the same kind or an unassigned plot.";
-    const snapshot = [rotation,current.pastureType,text,units(feed.grass),units(feed.hay),feed.season,status].join("/");
+    const job=current.slaughterTask;
+    const policy="Keep "+BREEDING_STOCK+" healthy adults. At most one per species every "+DAYS_PER_MONTH+" days across the settlement.";
+    const activity=job?.carrying ? "Taking a carcass to the barn." : job ? "Herdsman at work."
+      : count ? current.slaughterStatus : "";
+    const slaughterText=slaughter.checked ? [policy,activity].filter(Boolean).join(" ") : "All animals protected.";
+    const snapshot = [slaughterText,rotation,current.pastureType,text,units(feed.grass),units(feed.hay),feed.season,status].join("/");
     if (snapshot === previous) return;
     previous = snapshot;
     work.textContent = text;
@@ -160,6 +174,7 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
     control("feed-rate").textContent = count ? "Herd needs "+units(feed.demand)+" units/day." : "No animals grazing.";
     control("feed-status").textContent = status;
     control("rotation-status").textContent = rotation;
+    control("slaughter-status").textContent = slaughterText;
     crop.value=current.pastureType;
     if (!count) {
       form.hidden=true;

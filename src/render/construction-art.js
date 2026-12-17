@@ -25,7 +25,7 @@ const plans = {
   malthouse:[hall([.12,.3,.88,.96],7.4,5.2,{alongT:true,plinth:3}),hall([.17,.03,.83,.3],9.2,4,{hip:true,stone:true})],
   "brew-house":[hall([.05,.3,.63,.92],8,5.8,{boards:true}),hall([.64,.38,.78,.86],4.4,1.2,{open:true,alongT:true})],
   dairy:[hall([.12,.12,.72,.64],5.4,4.2)],
-  butcher:[hall([.1,.1,.74,.6],5.8,4.6,{boards:true})],
+  butcher:[hall([.08,.08,.9,.64],6,4.6,{plinth:.9})],
   tannery:[hall([.06,.06,.5,.42],4.8,4,{boards:true,alongT:true})],
   "logging-camp":[hall([.08,.08,.44,.42],4.2,3.8,{boards:true})],
   "sawyer-yard":[hall([.06,.06,.5,.36],4,1.5,{open:true})],

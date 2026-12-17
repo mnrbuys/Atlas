@@ -107,7 +107,7 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth){
     const height=PEASANT_HEIGHT*((p.small??isChild(p))?.74:1),lod=peasantLOD(height*zoom);
     const working=state.outdoors&&state.activity&&!task&&!reduced;
     const frame=reduced||(!task&&state.resting&&!working)||lod<2?0:Math.floor((working?tick*3:state.stride*4))%8;
-    const action=lod>=2?(task?.action??(working?state.activity:null)):null;
+    const action=lod>=2?(task?.carrying && task.slaughter ? "Carcass" : task?.action??(working?state.activity:null)):null;
     sprite.texture=texture(p,frame,lod,action);
     sprite.alpha=Math.min(1,(zoom-DETAIL_THRESHOLD)*2);
     const scale=height/sprite.texture.height;sprite.scale.set(state.left?-scale:scale,scale);

@@ -276,6 +276,7 @@ export class FieldManager extends EventTarget {
     if (!field.pastureType && !field.npcTown) cancelFieldWork(field);
     field.feedTask?.cancel();
     if (field.house?.garden === field) delete field.house.garden;
+    field.slaughterTask?.cancel();
     this.fields.splice(index,1);
     this.dispatchEvent(new CustomEvent("footprintchange", {detail: field}));
     if (this.selected === field) this.select(null);

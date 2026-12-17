@@ -42,7 +42,7 @@ const catalog = [
   ["cow-pasture","Cow Pasture","livestock",12,8,"pasture","Husbandry",null,{Fodder:1},{"Raw Milk":2}],
   ["sheep-pasture","Sheep Pasture","livestock",12,8,"pasture","Husbandry",null,{Fodder:1},{Wool:2}],
   ["dairy","Dairy","livestock",4,4,"cottage","Food Production",null,{"Raw Milk":2},{Cheese:1}],
-  ["butcher","Butcher","livestock",4,4,"workshop","Food Production",null,{Livestock:1},{Meat:2,Hides:1}],
+  ["butcher","Butcher","livestock",4,4,"workshop","Food Production",null,{Carcasses:1},{Meat:4}],
   ["tannery","Tannery","livestock",5,6,"yard","Mid Production",null,{Hides:2},{Leather:1}],
   ["logging-camp","Logging Camp","wood",5,5,"yard","Extraction","wood",{},{Logs:2}],
   ["firewood-yard","Firewood Yard","wood",5,5,"yard","Mid Production",null,{Logs:2},{Firewood:8}],
@@ -76,7 +76,7 @@ const FARMHOUSE_WORKERS=new Map([["farmhouse",4],["small-farmhouse",2]]);
 const HOVEL_BEDS={"hovel-2x2":2,"hovel-2x3":3,"hovel-3x3":4};
 export const BUILDINGS=Object.freeze(Object.fromEntries(catalog.map(([id,name,category,width,height,appearance,role,constraint,inputs,outputs])=>[id,{
   id,name,category,width,height,appearance,role,constraint,architecture:ARCHITECTURE[id]??appearance,
-  recipe:outputs?{inputs,outputs,days:constraint==="rock"?6:4,stockBacked:id==="firewood-yard"}:null,
+  recipe:outputs?{inputs,outputs,days:constraint==="rock"?6:4,stockBacked:id==="firewood-yard"||id==="butcher"}:null,
   capacity:CAPACITY[id]??(role==="Storage"||role==="Logistics"?60:20),
   beds:HOVEL_BEDS[id.replace(/-stone$/, "")],
   seats:id==="school"?8:0,
@@ -244,7 +244,9 @@ export function productionStatus(building, sources=[]){
   if(total(building.inventory.output)+total(recipe.outputs)>capacity)return "Output buffer full";
   if(!hasInputs(building.inventory.input,recipe.inputs)){
     if(recipe.stockBacked && Object.entries(recipe.inputs).some(([item,amount]) =>
-      (building.inventory.input[item]??0)+sources.reduce((sum,site)=>sum+(site.inventory.output[item]??0),0)<amount))return "Waiting for logs";
+      (building.inventory.input[item]??0)+sources.reduce((sum,site)=>sum+(site.inventory.output[item]??0),0)<amount)){
+      return building.type==="butcher" ? "Waiting for carcasses from a barn" : "Waiting for logs";
+    }
     return "Ready · Automatic batching";
   }
   return "Working · "+Math.floor(building.progress/recipe.days*100)+"%";

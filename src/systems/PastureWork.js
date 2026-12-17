@@ -1,4 +1,5 @@
 import { unproject } from "../world/grid.js";
+import { planSlaughter, workSlaughter } from "./Slaughter.js";
 import { travel } from "./Footpaths.js";
 import { feedingSpot, feedState } from "./Livestock.js";
 
@@ -68,13 +69,16 @@ function haul(task, path, days, tick) {
 export function supplyPastures(fields, population, path, start, end) {
   const groups = new Map();
   for (const field of fields) {
-    if (field.npcTown || !field.supplementFeed || !field.herd?.length) {
-      field.feedTask?.cancel();
+    if (!field.supplementFeed || !field.herd?.length) field.feedTask?.cancel();
+    if (field.npcTown || (!field.herd?.length && !field.slaughterTask)) {
+      field.slaughterTask?.cancel();
       continue;
     }
     const village = population?.near((field.u0+field.u1)/2,(field.v0+field.v1)/2);
     if (!village || !path) {
       field.feedTask?.cancel();
+      field.slaughterTask?.cancel();
+      field.slaughterStatus = "Needs a nearby settlement with a staffed barn.";
       field.feedStatus = "Needs a nearby settlement with a staffed barn.";
       continue;
     }
@@ -88,6 +92,7 @@ export function supplyPastures(fields, population, path, start, end) {
     // Oldest delivery first, so one large herd cannot monopolise a barn.
     plots.sort((a,b) => (a.lastDelivery ?? -1) - (b.lastDelivery ?? -1));
     for (const field of plots) {
+      if (!field.supplementFeed || !field.herd.length) continue;
       const task = field.feedTask;
       if (task && (!workers.includes(task.worker) || !bins.includes(task.bin))) task.cancel();
       if (field.feedTask) continue;
@@ -106,8 +111,10 @@ export function supplyPastures(fields, population, path, start, end) {
         }
       }
     }
+    planSlaughter(plots,village,sites,workers,path,end);
     for (const worker of workers) {
-      if (worker.farmTask?.feed) haul(worker.farmTask,path,end-start,end);
+      if (worker.farmTask?.slaughter) workSlaughter(worker.farmTask,path,end-start,end);
+      else if (worker.farmTask?.feed) haul(worker.farmTask,path,end-start,end);
     }
   }
 }

@@ -96,6 +96,12 @@ One cow needs one feed unit per day and a sheep needs a quarter unit. A map tile
 
 Enable **Supplement feed** to have a local barn worker collect barley, rye grain or wheat grain from a reachable granary. Each grain unit supplies 12 feed units. A worker carries up to six grain units and requests another load when the hay reserve falls to five days of full rations. Animals eat a mix of grass and hay while both last and can rely on either alone. Turning off deliveries leaves any hay already stacked in the pasture.
 
+### Slaughter and the butcher
+
+**Slaughter surplus adults** is on by default for player pastures. Turn it off in the pasture inspector to keep the herd intact. After feed deliveries, a barn herdsman can take the oldest eligible adult, leaving at least four healthy adults on that pasture. Young, pregnant and recovering animals are protected. Slaughter stops during a feed shortage. All barns in one settlement share a limit of one animal per species every 30 days, including after rotation. Workers stop collecting when two carcasses are stored or on their way.
+
+Build a **Butcher** under **Construct → Livestock**. This 4 × 4 shop employs up to two workers. One carcass from a local barn yields four units of edible Meat (96 portions) in four days with one unskilled worker. More workers and higher skill shorten the processing time. Carcasses are not edible until processed. Livestock deaths from starvation yield no carcasses.
+
 ## Cropland
 
 Build a **Small Farmhouse** or **Farmhouse** under **Construct → Farming & Food**. Assign adults there, then open **Pastures/Fields → Field**. Drag a rectangle or mark corners on open ground in the same village. The nearest local farmhouse takes responsibility for the plot. The field inspector shows its number, workforce and progress.

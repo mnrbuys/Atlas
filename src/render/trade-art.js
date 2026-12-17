@@ -5,6 +5,7 @@ import { roadSurfacePattern } from './road-material.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { castShadow } from './building-shadow.js';
 import { mix, up, poly, line, oval, shadow, layout, box, roofFace, walls, door, windowOpening, leanTo, sackPile, barrel, basket } from './brewing-art.js';
+import { weatheredGabled } from './roof-weathering.js';
 import { roughWall } from './rough-timber.js';
 
 // Trades, industry, storage and the tavern. Every building shares the same
@@ -343,30 +344,59 @@ const SPECS={
       (k,p)=>barrel(k.c,p,1.4,.6),
     ],
   },
-  // Butcher: a shop with a let-down shutter board for a counter, meat hanging
-  // from hooks under the eaves, a block and cleaver, and a pen at the back.
+  // The butcher’s lower shutter serves as the counter and the
+  // upper leaf projects over the hooks. Keep the lane to the door clear.
   butcher:{
+    resolution:[5,2.5,1.25],
+    gravelPatches:[[.62,.8,.26,.18],[.22,.8,.16,.12]],
     build(k,add){
-      const R=[.1,.1,.74,.6];castShadow(k.c,k.quad(...R),6.2);doorMud(k,.62,.66);
-      add(.42,.35,()=>hall(k,{rect:R,h:5.8,rise:4.6,alongT:false,plinth:.8,upper:'studs',openings:(i,p,lit,H)=>{
-        if(i===2){
-          doorAt(k,p,.75);
-          // Shop window with the lower shutter let down as a counter.
-          const a=.14,b=.58;poly(k.c,[p(a,1.6),p(b,1.6),p(b,3.8),p(a,3.8)],'#2c241d');
-          const o=k.point(.4,.7),c0=k.point(.4,.6),dx=o[0]-c0[0],dy=o[1]-c0[1];
-          poly(k.c,[p(a,1.6),p(b,1.6),[p(b,1.6)[0]+dx,p(b,1.6)[1]+dy+.15],[p(a,1.6)[0]+dx,p(a,1.6)[1]+dy+.15]],'#9b7650');
-          if(k.lod<2){for(let n=0;n<4;n++){const q=p(a+.06+n*.11,3.5);line(k.c,q,up(q,-.6),'#3e2f22',.1);oval(k.c,up(q,-1),.22,.38,n%2?'#9a3f33':'#b5564a');}}
-          poly(k.c,[p(a-.02,3.9),p(b+.02,3.9),[p(b+.02,3.9)[0]+dx*.6,p(b+.02,3.9)[1]+dy*.6-.5],[p(a-.02,3.9)[0]+dx*.6,p(a-.02,3.9)[1]+dy*.6-.5]],lit?'#7a5b3d':'#5d4630');
-        }else win(k,p,.5,2.6,lit);
-      }}));
-      add(.86,.3,()=>{const L=[k.point(.78,.12),k.point(.97,.12),k.point(.97,.46),k.point(.78,.46)];for(const [a,b] of [[0,1],[1,2],[2,3],[3,0]])hurdle(k.c,L[a],L[b],1.1,k.lod);if(k.lod<2){const p=k.point(.88,.3);oval(k.c,up(p,.55),.85,.5,'#d4a596');oval(k.c,[p[0]+.8,p[1]-.75],.35,.3,'#c99486');}});
+      const {c,L,point,lod,seed,frozen}=k;
+      const rect=[.08,.08,.9,.64],h=6,rise=4.6;
+      castShadow(c,k.quad(...rect),h+rise*.62);
+      doorMud(k,.47,.68);
+      add(.49,.36,()=>weatheredGabled(c,L,{rect,h,rise,alongT:false,material:'clay',plinth:.9,
+        lod,seed,frozen,openings:(i,p,lit)=>{
+          const oak=lit?'#62422e':'#402c20';
+          if(i===1||i===3){
+            // Braced gable and a high, shuttered ventilation opening.
+            for(const side of [-1,1])line(c,p(.5,h+.15),p(.5+.25*side,h+rise*.45),oak,.38);
+            win(k,p,.5,6.55,lit,'louvre',1.05,1.65);
+            for(const s of [.26,.74])win(k,p,s,2.3,lit,'shutter',1.05,1.7);
+            return;
+          }
+          if(i!==2){for(const s of [.28,.72])win(k,p,s,2.5,lit,'louvre',1,1.7);return;}
+          doorAt(k,p,.52,1.75,3.95);
+          const a=.04,b=.41;
+          const ledge=(s,z,d)=>mix(p(s,z),up(point(.9-.82*s,.84),z),d);
+          poly(c,[p(a,1.6),p(b,1.6),p(b,4.4),p(a,4.4)],'#30231e');
+          poly(c,[p(a,1.6),p(b,1.6),ledge(b,1.6,.6),ledge(a,1.6,.6)],'#ac8254');
+          line(c,ledge(a,1.55,.6),ledge(b,1.55,.6),oak,.35);
+          if(lod<2)for(let n=0;n<4;n++){
+            const q=p(a+.055+n*.087,4.14);
+            line(c,q,up(q,-.63),'#766853',.13);
+            const cut=up(q,-1.35-hash(seed,n,320)*.33);
+            oval(c,cut,.4,.74,n%2?'#a74f3b':'#bc6149');
+            if(lod===0)oval(c,up(cut,.23),.18,.28,'#d69478');
+          }
+          const flap=[p(a,4.85),p(b,4.85),ledge(b,4.7,.43),ledge(a,4.7,.43)];
+          poly(c,flap,frozen?'#c5c8bd':'#885f3b');
+          line(c,flap[2],flap[3],oak,.28);
+          if(lod===0)for(const s of [.12,.2,.28,.36])line(c,p(s,4.85),ledge(s,4.7,.43),'#49331f',.13);
+          // Painted oxblood guild board with a bright cleaver.
+          poly(c,[p(.66,2),p(.95,2),p(.95,4.55),p(.66,4.55)],oak);
+          poly(c,[p(.68,2.2),p(.93,2.2),p(.93,4.35),p(.68,4.35)],'#823a2f');
+          line(c,p(.7,2.57),p(.84,3.72),'#e4bd7a',.27);
+          poly(c,[p(.77,3.25),p(.86,4),p(.91,3.2),p(.82,2.62)],'#ede2c4');
+        }}));
+      if(lod<2){
+        add(.82,.86,()=>stump(c,point(.82,.86),true));
+        add(.13,.82,()=>{barrel(c,point(.13,.82),1.55,.7);bucket(c,point(.23,.88));});
+        add(.38,.04,()=>rack(c,point(.38,.04),1.9,3.25,(q,i)=>{
+          line(c,q,up(q,-.68),DARK,.13);
+          oval(c,up(q,-1.18),.31,.58,i%2?'#883831':'#ad5746');
+        },lod));
+      }
     },
-    slots:[[.08,.88],[.92,.84],[.55,.95]],
-    props:[
-      (k,p)=>stump(k.c,p,true),
-      (k,p)=>rack(k.c,p,1.2,2.6,(q,i)=>{line(k.c,q,up(q,-.4),'#3e2f22',.1);oval(k.c,up(q,-.9),.26,.5,i%2?'#9a3f33':'#b5564a');},k.lod),
-      (k,p)=>{barrel(k.c,p,1.4,.6);bucket(k.c,[p[0]+1.2,p[1]+.4],'#8b2f28');},
-    ],
   },
   // Tannery: a low workshop by a grid of tanning pits, hides stretched on
   // frames, an oak-bark heap and lime barrels.

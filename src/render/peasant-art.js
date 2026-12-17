@@ -52,6 +52,16 @@ export function paintPeasant(female,colour,frame=0,lod=3,action){
     }else if(action==='Harvesting'){
       const x=23+reach*13,y=23+reach*13;stroke('#5e3b24',3,[x,y],[x+7,y+5]);stroke('#e1dbb9',3,[x+7,y+5],[x+16,y+5],[x+20,y],[x+17,y-6]);arm(x,y);
       for(let i=0;i<5;i++)stroke('#e3b957',2,[25,38],[19+i*3,27]);
+    }else if(action==='Slaughtering'){
+      const x=25+reach*7,y=24+reach*5;
+      stroke('#5d412d',2.5,[x,y],[x+5,y-4]);
+      shape('#979588',[[x+4,y-4],[x+10,y-9],[x+13,y-5],[x+7,y]]);
+      arm(x,y);
+    }else if(action==='Carcass'){
+      // A heavy linen-wrapped load bound with two cords.
+      shape('#c3ab89',[[18,14],[28,11],[39,17],[38,29],[30,33],[17,27]]);
+      stroke('#705137',1.8,[24,13],[23,29]);stroke('#705137',1.8,[34,14],[32,32]);
+      arm(31,30);
     }else if(action==='Carrying'){
       oval('#7d5429',28,24,10,13);oval('#d9b66d',28,22,9,11);stroke('#755625',3,[23,13],[33,13]);arm(30,29);
     }

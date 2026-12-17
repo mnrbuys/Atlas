@@ -31,11 +31,12 @@ const PERSON_FIELDS = ["id","key","gender","age","name","surname","family","stat
 // Gardens also keep their care, part-grown produce and running harvest count.
 // Pastures keep their herd (birth days) and the due days of expected young.
 const FIELD_STATE = ["name","crop","fertility","autoFallow","produce","product","delivered","plowRequested",
-  "stock","care","harvested","herd","pregnancies","grass","hay","supplementFeed","autoRotate","starved","hungry","lastDelivery"];
+  "stock","care","harvested","herd","pregnancies","grass","hay","supplementFeed","autoRotate","allowSlaughter","starved","hungry","lastDelivery"];
 
 function saveVillage(village, ref) {
   const id = p => p?.id ?? null;
   return {
+    lastSlaughter: {...village.lastSlaughter},
     starterHerds: [...(village.starterHerds ?? [])],
     name: village.name, seed: village.seed, u: village.u, v: village.v,
     portions: village.portions, elapsed: village.elapsed, nextFamily: village.nextFamily,
@@ -54,10 +55,14 @@ function saveVillage(village, ref) {
 
 export function serializeGame({calendar, buildings, fields, roadManager, population, baseline, founding, camera}) {
   const own = buildings.buildings.filter(b => !baseline.buildings.includes(b));
-  // Trips restart after loading. Return carried grain to the saved granary
-  // only, leaving the running game and its delivery untouched.
+  // Trips restart after loading. Save carried grain back at its source and
+  // slaughtered stock at its destination without mutating the live trip.
   const inventories = new Map(own.map(b => [b,clone(b.inventory)]));
-  for (const {feedTask} of fields.fields) {
+  for (const {feedTask,slaughterTask} of fields.fields) {
+    if (slaughterTask?.carrying && inventories.has(slaughterTask.barn)) {
+      const output=inventories.get(slaughterTask.barn).output;
+      output.Carcasses=(output.Carcasses??0)+1;
+    }
     if (feedTask?.load && inventories.has(feedTask.bin))
       inventories.get(feedTask.bin).output[feedTask.item] += feedTask.load;
   }
@@ -102,6 +107,7 @@ function restoreVillage(data, sites) {
   const anchor = {u0: data.u, v0: data.v, u1: data.u, v1: data.v};
   const village = new Village(data.name, data.sites.map(i => sites[i]).filter(Boolean), data.seed, anchor);
   Object.assign(village, {
+    lastSlaughter: {...data.lastSlaughter},
     starterHerds: [...(data.starterHerds ?? [])],
     portions: data.portions, elapsed: data.elapsed, nextFamily: data.nextFamily,
     heatReserve: data.heatReserve ?? STARTER_HEAT, unheatedHearths: data.unheatedHearths ?? 0,
