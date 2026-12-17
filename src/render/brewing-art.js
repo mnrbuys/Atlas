@@ -5,6 +5,7 @@ import { thatchGrain, wallGrain } from './farm-materials.js';
 import { snowRoof } from './settlement.js';
 import { castShadow } from './building-shadow.js';
 import { paintFieldstone } from './fieldstone.js';
+import { weatheredGabled, solidSpire } from './roof-weathering.js';
 
 const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
 const up=([x,y],z)=>[x,y-z];
@@ -200,7 +201,7 @@ export function makeMalthouseSurface(building,frozen,lod=0,seed=0){
     castShadow(c,quad(.12,.30,.88,.96),7.4);castShadow(c,quad(.17,.03,.83,.30),9.2);
     for(const t of [.975,.995])oval(c,point(.5,t),1.3,.45,'#7c5c4466');
     const items=[];
-    items.push({y:mainC[1],draw:()=>gabled(c,L,{rect:[.12,.30,.88,.96],h:7.4,rise:5.2,alongT:true,plinth:3,upper:'plaster',roof:'tile',lod,frozen,seed,openings:(i,p,lit)=>{
+    items.push({y:mainC[1],draw:()=>weatheredGabled(c,L,{rect:[.12,.30,.88,.96],h:7.4,rise:5.2,alongT:true,plinth:3,upper:'plaster',material:'umber',lod,frozen,seed,openings:(i,p,lit)=>{
       if(i===1||i===3){
         for(const s of [.12,.30,.48,.66,.84])slit(c,p,s,.022,.8,1.5);
         for(const s of [.22,.5,.78])windowOpening(c,p,s,.055,4.2,1.7,lit,lod,'louvre');
@@ -222,7 +223,7 @@ export function makeMalthouseSurface(building,frozen,lod=0,seed=0){
           slit(c,p,.5,.03,5.6,1.6);
         }
       }});
-      pyramid(c,e,up(point(.5,.165),h+5.4),frozen,lod,seed+20,'tile');
+      solidSpire(c,e,up(point(.5,.165),h+5.4),{material:'umber',frozen,lod,seed:seed+20});
       effects.smoke=cowl(c,L,.5,.165,.065,.04,h+3.8,frozen,lod,seed+30);
     }});
     const slots=[[.05,.52],[.95,.70],[.2,.995],[.8,.995]];
@@ -244,7 +245,7 @@ export function makeBrewhouseSurface(building,frozen,lod=0,seed=0){
     for(const t of [.94,.975,1])oval(c,point(.36,t),1.25,.46,'#7c5c4466');
     const items=[];
     items.push({y:hall[1],draw:()=>{
-      gabled(c,L,{rect:[.05,.30,.63,.92],h,rise,alongT:false,plinth:1,upper:'studs',roof:'thatch',lod,frozen,seed,openings:(i,p,lit)=>{
+      weatheredGabled(c,L,{rect:[.05,.30,.63,.92],h,rise,alongT:false,plinth:1,upper:'studs',material:'charcoal',lod,frozen,seed,openings:(i,p,lit)=>{
         if(i===0||i===2){
           door(c,p,.42,.09,4.4,lod);
           for(const s of [.14,.76])windowOpening(c,p,s,.05,3.2,1.7,lit,lod,'shutter');
