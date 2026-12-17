@@ -1,6 +1,7 @@
-import { CROPS, PASTURE_TYPES, fieldGrowthPercent, pastureCapacity } from "../systems/FieldManager.js";
+import { CROPS, PASTURE_TYPES, fieldGrowthPercent } from "../systems/FieldManager.js";
 import { isResting, RECOVERY_TARGET } from "../systems/FarmWork.js";
 import { GARDEN, gardenStatus } from "../systems/Gardens.js";
+import { herdCounts, herdSummary, livestockOf, pastureCapacity } from "../systems/Livestock.js";
 import { fieldArea, fieldCells } from "../systems/field-shape.js";
 import { project, unproject } from "../world/grid.js";
 
@@ -98,7 +99,8 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
     fertility.parentElement.hidden = pasture || garden || npc;
     stage.parentElement.hidden = pasture;
     farm.parentElement.hidden = pasture || garden || npc;
-    work.hidden = pasture || npc;
+    // Pastures (including town pastures) report their herd here.
+    work.hidden = npc && !pasture;
     crop.disabled = npc;
     demolition.textContent = "Demolish " + kind;
     keep.textContent = "Keep " + kind;
@@ -111,9 +113,15 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
     if (pasture) showCapacity(current);
     if (garden) season.textContent = GARDEN_SEASON;
   }
+  // Capacity follows the pasture's area: one cow or four sheep per map tile.
   function showCapacity(field) {
-    const max = pastureCapacity(field);
-    season.textContent = `Maximum capacity: ${max} ${max === 1 ? "animal" : "animals"}`;
+    const kind = livestockOf(field);
+    if (kind) {
+      const max = pastureCapacity(field);
+      season.textContent = `Maximum capacity: ${max} ${max === 1 ? kind.one : kind.many}`;
+    } else {
+      season.textContent = `Capacity: up to ${pastureCapacity(field,"cow-pasture")} cattle or ${pastureCapacity(field,"sheep-pasture")} sheep`;
+    }
   }
   manager.addEventListener("selection",syncSelection);
   manager.addEventListener("footprintchange",({detail})=>anchors.delete(detail));
@@ -129,7 +137,11 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
   crop.addEventListener("change", () => {
     if (!current || isGarden(current)) return;
     if (current.pastureType) {
-      if (manager.assignPasture(current,crop.value)) messages.textContent = crop.value === "pasture" ? "Pasture unassigned." : PASTURE_TYPES[crop.value] + " designated.";
+      if (manager.assignPasture(current,crop.value)) {
+        const kind = livestockOf(current), count = current.herd?.length ?? 0;
+        messages.textContent = !kind ? "Pasture unassigned."
+          : `${kind.name} designated. ${count === 1 ? "One mature " + kind.one + " has" : "A mature breeding pair has"} been brought in.`;
+      }
       showCapacity(current);
     } else {
       manager.changeCrop(current,crop.value);
@@ -162,10 +174,16 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
           season.textContent = GARDEN_SEASON;
           previous = snapshot;
         }
-      } else if (current?.npcTown && !current.pastureType) {
+      } else if (current?.pastureType) {
+        const text = herdSummary(current,manager.tick);
+        if (text !== previous) {
+          work.textContent = text;
+          previous = text;
+        }
+      } else if (current?.npcTown) {
         stage.textContent = current.stage;
         season.textContent = CROPS[current.crop].label;
-      } else if (current && !current.pastureType) {
+      } else if (current) {
         const resting = isResting(current);
         const percent = resting ? Math.floor(current.fertility) : Math.round(current.fertility);
         const {farmhouse,stage:phase,pass,produce,delivered,product,bin,plowRequested} = current;
@@ -235,7 +253,10 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
           const pasture = pastureName(field);
           const growth = pasture ? "" : isResting(field) ? "Fallow" : field.stage + (field.pass || field.stage==="Growing"
             ? " "+fieldGrowthPercent(field,manager.tick)+"%" : "");
-          text = pasture ? (lod===0 && field.name !== pasture ? field.name + " · " + pasture : pasture)
+          // Herd size against capacity, e.g. "Sheep pasture · 7/12".
+          let herd = "";
+          if (livestockOf(field)) { const {total,capacity} = herdCounts(field,manager.tick); herd = " · "+total+"/"+capacity; }
+          text = pasture ? (lod===0 && field.name !== pasture ? field.name + " · " + pasture : pasture) + herd
             : lod === 0 ? field.name + " · " + growth : "\uD83C\uDF3E " + CROPS[field.crop].name + " · " + growth;
         }
         if (marker.textContent !== text) marker.textContent = text;

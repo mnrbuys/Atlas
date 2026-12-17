@@ -13,6 +13,8 @@ const finite = x => Number.isFinite(x) ? x : null;
 const infinite = x => x === null || x === undefined ? Infinity : x;
 const missing = (list, alive) => list.flatMap((item, i) => alive(item) ? [] : [i]);
 const clone = value => JSON.parse(JSON.stringify(value ?? null));
+// Horses were removed from pastures; older saves reopen those as unassigned.
+const pastureKind = type => type === "horse-pasture" ? "pasture" : type;
 
 // Everything that exists before the player acts. Captured once at start-up.
 export function captureBaseline({buildings, fields, roadManager}) {
@@ -27,8 +29,9 @@ export function captureBaseline({buildings, fields, roadManager}) {
 const PERSON_FIELDS = ["id","key","gender","age","name","surname","family","status","tier","birthday",
   "lifespan","education","hunger","morale","service","lastPractice","coldDays"];
 // Gardens also keep their care, part-grown produce and running harvest count.
+// Pastures keep their herd (birth days) and the due days of expected young.
 const FIELD_STATE = ["name","crop","fertility","autoFallow","produce","product","delivered","plowRequested",
-  "stock","care","harvested"];
+  "stock","care","harvested","herd","pregnancies"];
 
 function saveVillage(village, ref) {
   const id = p => p?.id ?? null;
@@ -77,7 +80,7 @@ export function serializeGame({calendar, buildings, fields, roadManager, populat
       poly: fieldPoly(f), pastureType: f.pastureType ?? null,
       // A garden belongs to one of the player's houses.
       house: f.house ? ref(f.house) : null,
-      ...Object.fromEntries(FIELD_STATE.map(k => [k, f[k] ?? null])),
+      ...Object.fromEntries(FIELD_STATE.map(k => [k, clone(f[k])])),
       // A pass in progress restarts from the stage it began in.
       stage: f.pass?.from ?? f.stage,
       sowAt: finite(f.sowAt), ripeAt: finite(f.ripeAt), plowAt: finite(f.plowAt),
@@ -154,9 +157,9 @@ export function applyGame(save, {calendar, buildings, fields, roadManager, popul
 
   for (const plot of save.fields) {
     const house = plot.house !== null && plot.house !== undefined ? sites[plot.house] ?? null : null;
-    const field = fields.create(shapeFromPoly(plot.poly), plot.pastureType, undefined, house);
+    const field = fields.create(shapeFromPoly(plot.poly), pastureKind(plot.pastureType), undefined, house);
     if (!field) { problems.push((plot.name ?? "A field") + " could not be laid out again."); continue; }
-    for (const key of FIELD_STATE) if (plot[key] !== null && plot[key] !== undefined) field[key] = plot[key];
+    for (const key of FIELD_STATE) if (plot[key] !== null && plot[key] !== undefined) field[key] = clone(plot[key]);
     field.stage = plot.stage;
     field.sowAt = infinite(plot.sowAt);
     field.ripeAt = infinite(plot.ripeAt);

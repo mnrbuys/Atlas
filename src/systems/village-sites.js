@@ -108,7 +108,7 @@ function buildTown(manager,roads,origin,seed,name) {
 function farmland(fields,origin,seed,name) {
   // Distribute strips and clipped paddocks around the outer streets.
   const crops = ["wheat","barley","rye","flax"];
-  const livestock = ["sheep-pasture","cow-pasture","horse-pasture"];
+  const livestock = ["sheep-pasture","cow-pasture"];
   for (let i=0;i<7;i++) {
     const angle = seed*1.7+i*2.4;
     const pasture = i%2 ? livestock[(seed+(i-1)/2)%livestock.length] : null;

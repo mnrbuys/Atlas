@@ -5,6 +5,7 @@ import { makeFieldSurface, paintWork } from "../render/field-detail.js";
 import { makeGardenArt } from "../render/garden-art.js";
 import { harvestCount, harvestSurface } from "../render/harvest-art.js";
 import { makeHedgePieces, pastureGates, pastureRoadRevision, isPasture } from "../render/pasture-art.js";
+import { herdKey, herdSprites } from "../render/livestock-art.js";
 import { hedgeDepth } from "./hedge-depth.js";
 import { project, terrainDetailTier } from "../world/grid.js";
 
@@ -47,6 +48,14 @@ function hedgePieces(pixi, field, frost, lod, gates) {
   }));
 }
 
+// Cattle or sheep in a pasture: one sprite per animal, standing on its own
+// spot so it sorts in front of or behind the hedges and nearby buildings.
+function herdPieces(pixi, field, tick, lod, frost) {
+  return herdSprites(field,tick,lod,frost).map(({surface,at}) => ({
+    sprite:spriteOf(pixi,surface,...project(...at)), a:at, b:at,
+  }));
+}
+
 // A house garden: flat beds in the field layer, with the wooden fence and
 // the taller features (fruit tree, skeps, coop, sty…) as depth-sorted pieces.
 function gardenView(pixi, field, lod, frost, phase, gates) {
@@ -63,7 +72,7 @@ function gardenView(pixi, field, lod, frost, phase, gates) {
   return view;
 }
 
-function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, growth, wind, gates, pasture) {
+function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, growth, wind, gates, pasture, tick) {
   let view;
   function surfaceFor(stage) {
     const plot = {...field,stage};
@@ -92,6 +101,7 @@ function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, 
     view.crops = surface.crops;
   }
   view.pieces = hedgePieces(pixi,field,frost,lod,gates);
+  if (pasture) view.pieces.push(...herdPieces(pixi,field,tick,lod,frost));
   view.cropBounds = fieldCorners(field);
   return view;
 }
@@ -172,8 +182,10 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
         const phase = garden ? gardenPhase(manager.tick) : null;
         const growth = !pasture && !garden && !field.pass && lod === 0 ? Math.floor(fieldGrowthPercent(field,manager.tick)/10)/10 : 0;
         const wind = !pasture && !garden && lod === 0 && camera.zoom >= 3 && !camera.reducedMotion;
+        // A pasture is redrawn when an animal is born or grows a stage.
         const key = (garden ? [GARDEN,phase,frost,plan.key]
-          : pasture ? [field.pastureType,frost,plan.key] : [field.crop,field.stage,frost,autumn,lod === 0 ? season : null,growth,wind,plan.key]).join("/");
+          : pasture ? [field.pastureType,frost,plan.key,herdKey(field,manager.tick,lod)]
+          : [field.crop,field.stage,frost,autumn,lod === 0 ? season : null,growth,wind,plan.key]).join("/");
         const entry = plots.get(field.id) ?? {views:new Map(), shown:null};
         plots.delete(field.id);
         plots.set(field.id,entry);
@@ -184,7 +196,7 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
             release(cached.view);
           }
           const view = garden ? gardenView(pixi,field,lod,frost,phase,plan.gates)
-            : buildView(pixi,field,lod,frost,autumn,season,terrain,waterways,growth,wind,plan.gates,pasture);
+            : buildView(pixi,field,lod,frost,autumn,season,terrain,waterways,growth,wind,plan.gates,pasture,manager.tick);
           cached = {key,pass:field.pass,view};
           entry.views.set(lod,cached);
         }
