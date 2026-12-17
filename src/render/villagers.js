@@ -43,7 +43,7 @@ function positionOnPath(path,distance){
   const i=Math.min(Math.floor(distance),path.length-1),a=path[i],b=path[i+1]??a;
   return a.map((x,j)=>mix(x,b[j],distance-i));
 }
-export function createVillagerRenderer(pixi,layer,findPath){
+export function createVillagerRenderer(pixi,layer,findPath,walkerDepth){
   const figures=new Map(),textures=new Map();let lastTick=null,revision=findPath.revision;
   function texture(p,frame,lod,action){
     const female=p.female??(p.gender==='Female'),colour=p.key%6,key=[female,colour,frame,lod,action].join('/');
@@ -92,14 +92,15 @@ export function createVillagerRenderer(pixi,layer,findPath){
       if(!village.npc)p.walkPosition=sprite.visible?unproject(sprite.x,sprite.y):state.to;
     }
     if(!sprite.visible)return;
-    sprite.zIndex=foliageDepth(sprite.x,sprite.y,village.sites);
-    if(task?.spot?.front&&task.action)sprite.zIndex=Math.max(sprite.zIndex,(task.site.u1+task.site.v1)*100+.001);
+    let depth=foliageDepth(sprite.x,sprite.y,village.sites);
+    if(task?.spot?.front&&task.action)depth=Math.max(depth,(task.site.u1+task.site.v1)*100+.001);
     if(!state.outdoors&&!state.blocked&&(!task||!task.action||task.action==='Carrying')){
       const distance=task?task.travel:state.distance;
       const remaining=(task?task.path:state.path).length-1-distance;
       if(distance<1)crossApron(sprite,task?task.from:state.at,1-distance);
       if(remaining<1&&(!task||task.action==='Carrying'))crossApron(sprite,task?task.target:state.to,1-remaining);
     }
+    sprite.zIndex=walkerDepth ? walkerDepth(sprite.x,sprite.y,depth) : depth;
     // Elevation and centreline alignment are visual only. Keep the route,
     // depth key, and work hand-off on the unraised ground plane.
     if(findPath.bridgeDisplay)sprite.position.set(...findPath.bridgeDisplay(sprite.x,sprite.y));

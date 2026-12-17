@@ -157,7 +157,7 @@ export class ChunkManager {
     this.drawDepthFoliage = makeDepthFoliage(pixi, structureWorld.children[1]);
     const paths = makeFootpaths(buildingManager, roadManager, roadLayer, waterways, landAt);
     fieldManager.path = paths;
-    this.villagers = createVillagerRenderer(pixi, structureWorld.children[1], paths);
+    this.villagers = createVillagerRenderer(pixi, structureWorld.children[1], paths, this.fieldRenderer.walkerDepth);
     this.seasons = new Map();
     this.seasonOrder = "";
     this.seasonLayerFor = style => {

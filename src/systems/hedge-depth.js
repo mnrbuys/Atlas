@@ -22,3 +22,19 @@ export function hedgeDepth(a,b,buildings){
   depth=Math.max(depth,lo);
   return lo<=hi?Math.min(depth,hi):depth;
 }
+
+// A sloping hedge has one sprite depth but its ground line varies across
+// the screen. Compare the walker's feet with that line at the walker's x.
+// Use the actual sorted depth so nearby buildings still influence both.
+export function walkerHedgeDepth(x,y,base,segments) {
+  let front=-Infinity, back=Infinity;
+  for (const {start:[ax,ay],end:[bx,by],sprite} of segments) {
+    if (x<Math.min(ax,bx)-1 || x>Math.max(ax,bx)+1) continue;
+    const t=ax===bx ? .5 : Math.max(0,Math.min(1,(x-ax)/(bx-ax)));
+    const gap=y-(ay+(by-ay)*t);
+    if (Math.abs(gap)>6) continue;
+    if (gap>=0) front=Math.max(front,sprite.zIndex+.0001);
+    else back=Math.min(back,sprite.zIndex-.0001);
+  }
+  return Math.max(front,Math.min(base,back));
+}

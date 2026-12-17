@@ -7,7 +7,7 @@ import { harvestCount, harvestSurface } from "../render/harvest-art.js";
 import { makeHedgePieces, pastureGates, pastureRoadRevision, isPasture } from "../render/pasture-art.js";
 import { grassLimit, feedingSpot } from "./Livestock.js";
 import { herdKey, herdSprites, haySurface } from "../render/livestock-art.js";
-import { hedgeDepth } from "./hedge-depth.js";
+import { hedgeDepth, walkerHedgeDepth } from "./hedge-depth.js";
 import { project, terrainDetailTier } from "../world/grid.js";
 
 const SOIL_COLORS = {Plowed:0x644638,Sown:0x8b9d54,Growing:0x466941,Ripe:0xbc964a,Stubble:0xb4a078};
@@ -46,6 +46,7 @@ function hedgePieces(pixi, field, frost, lod, gates) {
   return makeHedgePieces(local,frost,lod,gates).map(({surface,a,b}) => ({
     sprite:spriteOf(pixi,surface,x,y),
     a:[a[0]+u0,a[1]+v0], b:[b[0]+u0,b[1]+v0],
+    start:project(a[0]+u0,a[1]+v0), end:project(b[0]+u0,b[1]+v0),
   }));
 }
 
@@ -184,6 +185,15 @@ function release(view) {
 export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
   const layer = world.addChild(new pixi.Container({sortableChildren:true}));
   const plots = new Map(), gatePlans = new WeakMap();
+  // Index the visible boundary pieces by screen column for nearby walkers.
+  const columns = new Map();
+  function indexHedge(piece) {
+    const x=piece.start[0], end=piece.end[0];
+    for(let i=Math.floor((Math.min(x,end)-1)/16);i<=Math.floor((Math.max(x,end)+1)/16);i++) {
+      if(!columns.has(i)) columns.set(i,[]);
+      columns.get(i).push(piece);
+    }
+  }
   let lod = 2;
   function gatePlan(field) {
     let plan=gatePlans.get(field);
@@ -205,11 +215,16 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
   });
 
   return {
+    walkerDepth(x,y,base) {
+      const pieces=columns.get(Math.floor(x/16));
+      return pieces ? walkerHedgeDepth(x,y,base,pieces) : base;
+    },
     get lod() { return lod; },
     motionPlants() { return []; },
     motionCropFields() { return layer.children.filter(view => view.crops?.length); },
     update(camera, recipe, _chunkLod, opacity) {
       lod = 2 - terrainDetailTier(camera.zoom, 2 - lod);
+      columns.clear();
       layer.alpha = opacity;
       // The building layer (depth-sorted); hedges join it so they sort with buildings.
       const depthLayer = world.children[world.getChildIndex(layer)+1]?.children[1] ?? layer;
@@ -262,7 +277,9 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
           changed = true;
         }
         const alpha = depthLayer === layer ? 1 : opacity;
-        for (const {sprite,a,b} of cached.view.pieces) {
+        for (const piece of cached.view.pieces) {
+          const {sprite,a,b}=piece;
+          if (piece.start) indexHedge(piece);
           if (sprite.parent !== depthLayer) {depthLayer.addChild(sprite);changed = true;}
           const depth = hedgeDepth(a,b,buildings);
           if (sprite.zIndex !== depth || sprite.alpha !== alpha) changed = true;

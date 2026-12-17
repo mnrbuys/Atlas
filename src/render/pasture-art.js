@@ -150,7 +150,9 @@ export function makeHedgePieces(building,frozen,lod,gates) {
       const half=Math.min(2.4/length,(g.t-previous)*.44,(next-g.t)*.44);
       return [g.t-half,g.t+half];
     });
-    const count=Math.max(1,Math.round(tiles/step)),cuts=[0];
+    // Edge-on runs have no horizontal span to interpolate across.
+    const spacing=a[0]===b[0] ? CELL*Math.SQRT2 : step;
+    const count=Math.max(1,Math.round(tiles/spacing)),cuts=[0];
     for(let k=1;k<count;k++){let t=k/count;for(const [s,e] of openings)if(t>s&&t<e)t=e;if(t>cuts.at(-1)+1e-6&&t<1-1e-6)cuts.push(t);}
     cuts.push(1);
     for(let k=0;k<cuts.length-1;k++) {
