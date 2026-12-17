@@ -41,7 +41,6 @@ const catalog = [
   ["barn","Barn","livestock",4,6,"barn","Storage"],
   ["cow-pasture","Cow Pasture","livestock",12,8,"pasture","Husbandry",null,{Fodder:1},{"Raw Milk":2}],
   ["sheep-pasture","Sheep Pasture","livestock",12,8,"pasture","Husbandry",null,{Fodder:1},{Wool:2}],
-  ["horse-pasture","Horse Pasture","livestock",12,8,"pasture","Husbandry"],
   ["dairy","Dairy","livestock",4,4,"cottage","Food Production",null,{"Raw Milk":2},{Cheese:1}],
   ["butcher","Butcher","livestock",4,4,"workshop","Food Production",null,{Livestock:1},{Meat:2,Hides:1}],
   ["tannery","Tannery","livestock",5,6,"yard","Mid Production",null,{Hides:2},{Leather:1}],
