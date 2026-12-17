@@ -31,11 +31,11 @@ test("winter demand scales with herd size, uses both sources, never goes negativ
   tendHerd(a,4,0);
   tendHerd(b,4,0);
   assert.deepEqual([a.grass,a.hay,b.grass],[96,1,84]);
-  tendHerd(b,40);
-  assert.equal(feedState(b,40).available,0);
+  tendHerd(b,26); // one day after the winter reserve runs out
+  assert.equal(feedState(b,26).available,0);
   assert.ok(b.hungry);
   b.hay=20;
-  tendHerd(b,41);
+  tendHerd(b,27);
   assert.equal(b.hay,16);
   assert.equal(b.hungry,false);
 });
@@ -115,6 +115,7 @@ test("one barn worker brings real grain only after two walks and returns interru
 test("save and reload preserve feed and restart in-flight deliveries without duplicating grain",()=>{
   const {work,field,bin}=delivery();
   field.grass=17;field.hay=3;
+  field.autoRotate=true;field.herd[0].hunger=2.5;field.starved=1;
   work(0,.5);
   const context={fields:{fields:[field]},buildings:{buildings:[bin]},population:{villages:[]},roadManager:{placedRoads:[]},
     baseline:{buildings:[],fields:[],sections:[],roads:new Set()},calendar:{tick:.5,speed:1},camera:{}};
@@ -125,6 +126,7 @@ test("save and reload preserve feed and restart in-flight deliveries without dup
   const problems=applyGame(save,{...context,calendar:{restore(){}},buildings:{create:()=>({}),select(){},dispatchEvent(){}},
     fields:{create:()=>restored,select(){}}});
   assert.deepEqual(problems,[]);
+  assert.deepEqual([restored.autoRotate,restored.herd[0].hunger,restored.starved],[true,2.5,1]);
   assert.deepEqual([restored.grass,restored.hay,restored.supplementFeed],[17,3,true]);
 });
 
@@ -205,4 +207,107 @@ test("cattle can reach hay on a two-cell-wide plot without moving between turns 
   const feeding=[...at];
   move(15,true);
   assert.deepEqual(at,feeding);
+});
+
+function rotation(...fields) {
+  const manager=new FieldManager({},0);
+  manager.fields=fields;
+  for (const f of fields) f.autoRotate=true;
+  return manager;
+}
+
+test("rotation follows placement order, wraps around and leaves feed behind",()=>{
+  const a=plot(), b=plot(2,"pasture"), c=plot(3,"pasture");
+  const manager=rotation(a,b,c);
+  const pair=a.herd.slice();
+  a.grass=3;
+  a.hay=5;
+  manager.advance(.5);
+  assert.equal(a.herd.length,2);
+  manager.advance(1);
+  assert.deepEqual(b.herd,pair);
+  assert.deepEqual([a.grass,a.hay],[2,4]);
+  assert.equal(b.pregnancies.length,1);
+  b.grass=5;
+  manager.advance(2);
+  assert.deepEqual(c.herd,pair);
+  c.grass=0;
+  a.grass=80;
+  manager.advance(3);
+  assert.deepEqual(a.herd,pair);
+  assert.equal(b.herd.length+c.herd.length,0);
+});
+
+test("rotation skips disabled, depleted, NPC, incompatible and distant pastures",()=>{
+  const a=plot(), other=plot(4,"sheep-pasture");
+  const [off,empty,npc,far,ready]=[2,3,5,25,6].map(i=>plot(i,"pasture"));
+  const manager=rotation(a,off,empty,other,npc,far,ready);
+  manager.population={near:u=>u<10?"home":"away"};
+  off.autoRotate=false;
+  npc.npcTown="York";
+  a.grass=empty.grass=0;
+  manager.advance(1);
+  assert.equal(ready.herd.length,2);
+  assert.ok([a,off,empty,npc,far].every(f=>!f.herd.length));
+  assert.equal(other.herd.length,2);
+  ready.autoRotate=false;
+  ready.grass=0;
+  manager.advance(2);
+  assert.ok(ready.hungry);
+});
+
+test("starvation follows individuals through transfers and removes their pending births",()=>{
+  const a=plot(), b=plot(2);
+  const manager=new FieldManager({},0);
+  manager.fields=[a,b];
+  a.grass=b.grass=0;
+  a.herd[0].hunger=6;
+  a.pregnancies=[3];
+  assert.ok(manager.transferAnimals(a,b,1));
+  manager.advance(1);
+  assert.equal(b.starved,1);
+  assert.equal(b.herd.length,2);
+  assert.equal(b.pregnancies.length,0);
+  manager.advance(6.99);
+  assert.equal(b.herd.length,2);
+  manager.advance(7);
+  assert.equal(b.herd.length,0);
+  assert.equal(b.starved,3);
+  assert.equal(a.herd.length,0);
+  manager.advance(20);
+  assert.equal(b.herd.length,0);
+});
+
+test("partial rations slow starvation and adequate hay restores reserves",()=>{
+  const f=plot();
+  f.grass=1;
+  tendHerd(f,1);
+  assert.equal(f.herd[0].hunger,.5);
+  f.hay=4;
+  tendHerd(f,2);
+  assert.equal(f.herd[0].hunger,0);
+  assert.equal(f.hungry,false);
+});
+
+test("when all pastures run short the herd stays put until a reserve recovers",()=>{
+  const a=plot(), b=plot(2,"pasture");
+  const manager=rotation(a,b);
+  a.grass=b.grass=0;
+  manager.advance(6);
+  assert.equal(a.herd[0].hunger,6);
+  b.hay=4;
+  manager.advance(7);
+  assert.equal(b.herd.length,2);
+  assert.equal(b.herd[0].hunger,5);
+});
+
+test("a sheep flock rotates as soon as a fractional day reaches three rations",()=>{
+  const a=plot(1,"sheep-pasture"), b=plot(2,"pasture");
+  const manager=rotation(a,b);
+  a.grass=1.625;
+  manager.advance(.25);
+  assert.equal(a.herd.length,0);
+  assert.equal(b.pastureType,"sheep-pasture");
+  assert.equal(b.herd.length,2);
+  assert.equal(a.grass,1.5);
 });

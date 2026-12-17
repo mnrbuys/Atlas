@@ -1,7 +1,7 @@
 import { CROPS, PASTURE_TYPES, fieldGrowthPercent } from "../systems/FieldManager.js";
 import { isResting, RECOVERY_TARGET } from "../systems/FarmWork.js";
 import { GARDEN, gardenStatus } from "../systems/Gardens.js";
-import { canTransfer, feedState, herdSummary, livestockOf } from "../systems/Livestock.js";
+import { canTransfer, feedState, herdSummary, livestockOf, rotationPlan, ROTATE_DAYS } from "../systems/Livestock.js";
 import { fieldArea, fieldCells } from "../systems/field-shape.js";
 import { project, unproject } from "../world/grid.js";
 
@@ -119,7 +119,13 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
   const transfer = control("herd-transfer"), form = control("herd-form");
   const destination = control("herd-target"), amount = control("herd-count");
   const units = n => Number(n.toFixed(2)).toString();
+  const rotate=control("auto-rotate");
+  rotate.addEventListener("change",()=>{
+    current.autoRotate=rotate.checked;
+    updatePasture();
+  });
   function setupPasture() {
+    rotate.checked=!!current.autoRotate;
     control("pasture-controls").hidden = !!current.npcTown;
     supplement.checked = !!current.supplementFeed;
     form.hidden = true;
@@ -135,7 +141,13 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
       : task ? (task.load ? "Delivering feed from " : "Collecting grain at ")+"granary #"+task.bin.id+"."
       : current.feedStatus ?? "Awaiting a herdsman.";
     const text = herdSummary(current,manager.tick);
-    const snapshot = [text,units(feed.grass),units(feed.hay),feed.season,status].join("/");
+    const plan=rotationPlan(current,manager.fields,manager.population,manager.tick);
+    const rotation=!rotate.checked ? "Enable on each pasture in the cycle."
+      : !count ? "In rotation · Waiting for livestock."
+      : plan?.next ? "At "+ROTATE_DAYS+" days of feed, move to "+plan.next.name+"."
+      : plan?.enrolled ? "Waiting for another pasture to recover."
+      : "Enable on another local pasture of the same kind or an unassigned plot.";
+    const snapshot = [rotation,current.pastureType,text,units(feed.grass),units(feed.hay),feed.season,status].join("/");
     if (snapshot === previous) return;
     previous = snapshot;
     work.textContent = text;
@@ -147,6 +159,12 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
     control("feed-hay").textContent = "Hay "+units(feed.hay);
     control("feed-rate").textContent = count ? "Herd needs "+units(feed.demand)+" units/day." : "No animals grazing.";
     control("feed-status").textContent = status;
+    control("rotation-status").textContent = rotation;
+    crop.value=current.pastureType;
+    if (!count) {
+      form.hidden=true;
+      transfer.setAttribute("aria-expanded","false");
+    }
     amount.max = count;
     transfer.disabled = !count;
   }

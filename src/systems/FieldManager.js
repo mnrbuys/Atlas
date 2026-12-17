@@ -6,7 +6,7 @@ import { initFarm, resetRows, isResting, RECOVERY_TARGET, prepareField, workFiel
 import { buildings, nearestFarmhouse } from "./BuildingManager.js";
 import { GARDEN, GARDEN_MAX_CELLS, gardenReason, tendGarden } from "./Gardens.js";
 import { supplyPastures } from "./PastureWork.js";
-import { moveHerd, stockPasture, tendHerd } from "./Livestock.js";
+import { moveHerd, stockPasture, tendPastures } from "./Livestock.js";
 import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE, project, unproject } from "../world/grid.js";
 import { coversField, fieldPoly, constrain, fieldCells, fieldContains, fieldOverlapsRect, fieldHasCell,
   isSimple, joinPath, projectedPoly, shapeFromPoly, sideAllowed } from "./field-shape.js";
@@ -286,14 +286,14 @@ export class FieldManager extends EventTarget {
     // A garden goes with its house.
     for (const field of this.fields.filter(f => f.pastureType === GARDEN && !buildings.includes(f.house)))
       this.demolish(field);
-    const jobs = new Map();
+    const jobs = new Map(), pastures = [];
     for (const field of this.fields) {
       if (field.pastureType === GARDEN) {
         tendGarden(field,tick-this.tick,this.tick,this.population);
         continue;
       }
       if (field.pastureType) {
-        tendHerd(field,tick,this.tick);
+        pastures.push(field);
         continue;
       }
       if (field.npcTown) {
@@ -311,7 +311,8 @@ export class FieldManager extends EventTarget {
       if (!jobs.has(field.farmhouse)) jobs.set(field.farmhouse,{village,plots:[]});
       jobs.get(field.farmhouse).plots.push(field);
     }
-    supplyPastures(this.fields,this.population,this.path,this.tick,tick);
+    tendPastures(pastures,this.population,this.tick,tick);
+    supplyPastures(pastures,this.population,this.path,this.tick,tick);
     for (const [farm,{village,plots}] of jobs) {
       // A worker has one time budget shared across all of the farm's plots.
       plots.sort((a,b)=>Number(b.stage==="Harvesting")-Number(a.stage==="Harvesting"));

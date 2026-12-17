@@ -45,6 +45,7 @@ export function stockPasture(field, tick, starter = true) {
   field.grass ??= grassLimit(field);
   field.hay ??= 0;
   field.supplementFeed ??= false;
+  field.autoRotate ??= false;
   field.lastGrazed = tick;
   field.hungry = false;
   delete field.feedStatus;
@@ -76,8 +77,14 @@ export function moveHerd(from,to,count,tick) {
   const moved = from.herd.splice(0,count);
   const mature = livestockOf(from).mature;
   const carriers = moved.filter(a => tick - a.born >= mature).length;
-  to.herd = to.herd.concat(moved);
-  to.pregnancies = to.pregnancies.concat(from.pregnancies.splice(0,carriers));
+  const incoming = from.pregnancies.splice(0,carriers);
+  // Keep carriers at the head of the merged herd in due-date array
+  // order. Younger stock must not displace a carrier as they mature.
+  const resident = to.herd.splice(0,to.pregnancies.length);
+  const arriving = moved.splice(0,incoming.length);
+  const others = to.herd.concat(moved).sort((a,b)=>a.born-b.born);
+  to.herd = resident.concat(arriving,others);
+  to.pregnancies = to.pregnancies.concat(incoming);
   if (!from.herd.length) {
     from.feedTask?.cancel();
     from.hungry = false;
@@ -85,10 +92,82 @@ export function moveHerd(from,to,count,tick) {
   return true;
 }
 
+export const ROTATE_DAYS = 3;
+export const STARVATION_DAYS = 7;
+
+function settlement(field,population) {
+  return population?.near((field.u0+field.u1)/2,(field.v0+field.v1)/2);
+}
+
+// Walk in placement order, wrapping around without reordering rested plots.
+// Count the receiving herd too so moving cannot worsen the shortage.
+export function rotationPlan(from,fields,population,tick) {
+  if (!from.autoRotate || from.npcTown || !from.herd?.length) return null;
+  const home=settlement(from,population), index=fields.indexOf(from);
+  const {available,demand}=feedState(from,tick);
+  const days=available/demand;
+  let enrolled=false, reserve=null;
+  for (let i=1;i<fields.length;i++) {
+    const to=fields[(index+i)%fields.length];
+    if (!to.autoRotate || !canTransfer(from,to) || settlement(to,population)!==home) continue;
+    enrolled=true;
+    const feed=feedState(to,tick);
+    const coverage=feed.available/(feed.demand+demand);
+    if (coverage>ROTATE_DAYS) return {next:to,due:days<=ROTATE_DAYS};
+    // In an emergency even a small reserve can save a starving herd.
+    if (days<1 && coverage>=1 && !reserve) reserve=to;
+  }
+  return {next:reserve,due:!!reserve,enrolled};
+}
+
+export function tendPastures(plots,population,start,tick) {
+  const cycle=plots.filter(f=>f.autoRotate && !f.npcTown);
+  function rotate(now) {
+    for (const field of cycle) {
+      const plan=rotationPlan(field,cycle,population,now);
+      if (plan?.due) moveHerd(field,plan.next,field.herd.length,now);
+    }
+  }
+  rotate(start);
+  while (start<tick) {
+    const end=Math.min(tick,Math.floor(start)+1);
+    for (const field of plots) tendHerd(field,end,start);
+    start=end;
+    rotate(end);
+  }
+}
+
+// Share scarce feed equally. A day's half ration costs half a day of
+// reserves. A full day on adequate rations restores one day of reserves.
+function hunger(field,kind,tick,fed,missed) {
+  let carrier=0, survivors=0;
+  for (const animal of field.herd) {
+    const adult=tick-animal.born>=kind.mature;
+    if (missed || animal.hunger)
+      animal.hunger=Math.max(0,(animal.hunger??0)-fed)+missed;
+    if (animal.hunger>=STARVATION_DAYS-1e-9) {
+      field.starved=(field.starved??0)+1;
+      if (adult && carrier<field.pregnancies.length) field.pregnancies.splice(carrier,1);
+      continue;
+    }
+    if (adult) carrier++;
+    field.herd[survivors++]=animal;
+  }
+  field.herd.length=survivors;
+  if (!survivors) {
+    field.hungry=false;
+    field.feedTask?.cancel();
+  }
+}
+
 function breed(field, tick, kind) {
   const pending = field.pregnancies;
   for (let i = pending.length-1; i >= 0; i--) {
-    if (pending[i] <= tick) field.herd.push({born:pending.splice(i,1)[0]});
+    if (pending[i] > tick) continue;
+    const [parent]=field.herd.splice(i,1);
+    const [born]=pending.splice(i,1);
+    field.herd.splice(pending.length,0,parent);
+    field.herd.push({born});
   }
   if (field.hungry) return;
   const pairs = Math.floor(herdCounts(field,tick).adults / 2);
@@ -104,7 +183,7 @@ export function tendHerd(field, tick, start = field.lastGrazed ?? tick) {
   // Split at midnight for the same seasonal rates and births at every speed.
   while (start < tick) {
     const end = Math.min(tick,Math.floor(start)+1);
-    const {grass,limit,growth,demand} = feedState(field,start);
+    const {grass,limit,growth,demand,available} = feedState(field,start);
     const need = demand * (end-start);
     const grown = grass + growth * (end-start);
     // A mixed ration stretches the grass. If it runs out, use hay alone.
@@ -112,6 +191,11 @@ export function tendHerd(field, tick, start = field.lastGrazed ?? tick) {
     field.hay = Math.max(0,field.hay-eaten);
     field.grass = Math.min(limit,Math.max(0,grown+eaten-need));
     field.hungry = grown + eaten + 1e-9 < need;
+    if (kind && demand) {
+      const missed=field.hungry ? (need-grown-eaten)/demand : 0;
+      const fed=field.hungry ? available/(demand-growth) : end-start;
+      hunger(field,kind,start,fed,missed);
+    }
     if (kind && Number.isInteger(end)) breed(field,end,kind);
     start = end;
   }
@@ -128,5 +212,8 @@ export function herdSummary(field, tick) {
   if (total && field.hungry) info.push("Feed shortage. Breeding paused.");
   else if (!total) info.push("Transfer animals here from another pasture.");
   else if (adults < 2) info.push("Breeding needs two mature animals.");
+  const worst=field.herd.reduce((n,a)=>Math.max(n,a.hunger??0),0);
+  if (worst>0) info.push((field.hungry ? "Starvation risk" : "Recovering")+" · "+worst.toFixed(1)+" of "+STARVATION_DAYS+" days of missed feed.");
+  if (field.starved) info.push(field.starved+" lost to starvation here.");
   return info.join(" ");
 }
