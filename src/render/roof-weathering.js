@@ -7,6 +7,8 @@ const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 const clamp=x=>Math.max(0,Math.min(1,x));
 const palettes={
   clay:['#985b40','#a46a4c','#88533e','#ad7350','#905b48'],
+  umber:['#6e4b37','#795541','#624331','#83604a','#6b4b3b'],
+  charcoal:['#554a40','#5e5247','#4a4038','#675b4f','#51463d'],
   school:['#73695b','#7b7061','#675e54','#817364','#706359'],
   slate:['#666561','#6e6c65','#595b58','#747169','#62635f'],
   boards:['#756049','#685746','#80694f','#64584a','#786652'],
@@ -34,7 +36,7 @@ export function weatheredRoof(c,face,{material,lit,frozen,lod=0,seed=0}){
   const [a,b,d,f]=face,at=(s,t)=>mix(mix(a,b,s),mix(f,d,s),t);
   const pal=palettes[material],light=lit?1:.77;
   const thatch=material==='grey'||material==='honey'||material==='dark';
-  const tiled=material==='clay'||material==='school'||material==='slate';
+  const tiled=material==='clay'||material==='umber'||material==='charcoal'||material==='school'||material==='slate';
   const base=frozen?(lit?'#dce4e4':'#b8c5c6'):shade(pal[0],light);
   c.save();c.globalAlpha=1;c.globalCompositeOperation='source-over';
   fill(c,face,base);
