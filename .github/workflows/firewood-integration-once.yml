@@ -1,0 +1,24 @@
+name: Publish verified Firewood Yard source
+on:
+  push:
+    branches: [feature/firewood-yard-integration]
+    paths: [.github/workflows/firewood-integration-once.yml]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Publish clean branch
+        run: |
+          grep -q '^Integration checks passed:' firewood-integration-result.txt
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c feature/firewood-yard-ready 6c58a0a476cc913710ae1b442cb1f998362b1e36
+          git cherry-pick f7432817c475a51bc4d30febffd2a498a1f58367
+          git diff --check HEAD^ HEAD
+          git diff --exit-code f7432817c475a51bc4d30febffd2a498a1f58367 HEAD -- src
+          git push origin HEAD:refs/heads/feature/firewood-yard-ready
