@@ -4,6 +4,7 @@ import { castShadow } from './building-shadow.js';
 import { paintFieldstone } from './fieldstone.js';
 import { roughWall } from './rough-timber.js';
 import { up, poly, line, oval, shadow, layout, gabled, door, windowOpening, sackPile, barrel } from './brewing-art.js';
+import { weatheredGabled } from './roof-weathering.js';
 
 // Storehouses. Both use the shared wall, roof, shadow and prop painters so
 // they match the granary, mills and salt house. The door is on the t = 1
@@ -95,7 +96,9 @@ function tudorWall(c,p,{base,h,rise=0,lod,seed,lit,len}){
 
 // Large storehouse (4 x 5): a two-storey store with a rubble-stone ground
 // floor and a Tudor timber-framed upper storey (dark oak over limewashed
-// daub) under a steep thatched roof. Wide double cart doors on the front, a
+// daub) under a steep roof of weathered, mottled clay tiles (the same
+// weathered tile painter as the malthouse and brew house, in a warmer clay
+// so the three read apart). Wide double cart doors on the front, a
 // loft taking-in door with a hoist beam above, and ventilation slits along
 // the sides. Crates, sacks, barrels and a handcart are stacked in the yard.
 export function makeStorehouseSurface(building,frozen,lod=0,seed=0){
@@ -105,7 +108,7 @@ export function makeStorehouseSurface(building,frozen,lod=0,seed=0){
     const R=[.12,.1,.88,.8],stone=3.6,h=8.6,rise=6;
     castShadow(c,k.quad(...R),h+rise*.62);
     const items=[];
-    items.push({y:k.point(.5,.45)[1],draw:()=>gabled(c,L,{rect:R,h,rise,alongT:true,roof:'thatch',lod,frozen,seed,
+    items.push({y:k.point(.5,.45)[1],draw:()=>weatheredGabled(c,L,{rect:R,h,rise,alongT:true,material:'clay',lod,frozen,seed,
       paintUpper:(c,p,{rise,lod,seed,lit})=>{
         poly(c,[p(0,0),p(1,0),p(1,stone),p(0,stone)],lit?'#857b6b':'#625a4e');
         paintFieldstone(c,p,stone,0,seed,lit?1.08:.8,lod);
