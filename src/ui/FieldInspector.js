@@ -1,7 +1,7 @@
 import { CROPS, PASTURE_TYPES, fieldGrowthPercent } from "../systems/FieldManager.js";
 import { isResting, RECOVERY_TARGET } from "../systems/FarmWork.js";
 import { GARDEN, gardenStatus } from "../systems/Gardens.js";
-import { herdCounts, herdSummary, livestockOf, pastureCapacity } from "../systems/Livestock.js";
+import { canTransfer, feedState, herdSummary, livestockOf } from "../systems/Livestock.js";
 import { fieldArea, fieldCells } from "../systems/field-shape.js";
 import { project, unproject } from "../world/grid.js";
 
@@ -110,19 +110,78 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
     size.textContent = cells + " cells";
     size.title = area + (area === 1 ? " map tile" : " map tiles");
     size.setAttribute("aria-label", size.textContent + ", " + size.title);
-    if (pasture) showCapacity(current);
+    feedPanel.hidden = !pasture;
+    if (pasture) setupPasture();
     if (garden) season.textContent = GARDEN_SEASON;
   }
-  // Capacity follows the pasture's area: one cow or four sheep per map tile.
-  function showCapacity(field) {
-    const kind = livestockOf(field);
-    if (kind) {
-      const max = pastureCapacity(field);
-      season.textContent = `Maximum capacity: ${max} ${max === 1 ? kind.one : kind.many}`;
-    } else {
-      season.textContent = `Capacity: up to ${pastureCapacity(field,"cow-pasture")} cattle or ${pastureCapacity(field,"sheep-pasture")} sheep`;
-    }
+  const control = id => panel.querySelector("#"+id);
+  const feedPanel = control("pasture-feed"), supplement = control("supplement-feed");
+  const transfer = control("herd-transfer"), form = control("herd-form");
+  const destination = control("herd-target"), amount = control("herd-count");
+  const units = n => Number(n.toFixed(2)).toString();
+  function setupPasture() {
+    control("pasture-controls").hidden = !!current.npcTown;
+    supplement.checked = !!current.supplementFeed;
+    form.hidden = true;
+    transfer.setAttribute("aria-expanded","false");
+    updatePasture();
   }
+  function updatePasture() {
+    const feed = feedState(current,manager.tick);
+    const count = current.herd?.length ?? 0;
+    const task = current.feedTask;
+    const status = !supplement.checked ? "Herdsmen can bring grain from a granary."
+      : !count ? "Waiting for livestock."
+      : task ? (task.load ? "Delivering feed from " : "Collecting grain at ")+"granary #"+task.bin.id+"."
+      : current.feedStatus ?? "Awaiting a herdsman.";
+    const text = herdSummary(current,manager.tick);
+    const snapshot = [text,units(feed.grass),units(feed.hay),feed.season,status].join("/");
+    if (snapshot === previous) return;
+    previous = snapshot;
+    work.textContent = text;
+    season.textContent = feed.season[0].toUpperCase()+feed.season.slice(1)+" · "+
+      (feed.growth ? "Grass grows by "+units(feed.growth)+" units/day" : "Grass growth paused");
+    control("feed-total").textContent = units(feed.available)+" units";
+    control("feed-grass").textContent = "Grass "+units(feed.grass)+" / "+units(feed.limit);
+    control("feed-bar").value = 100*feed.grass/feed.limit;
+    control("feed-hay").textContent = "Hay "+units(feed.hay);
+    control("feed-rate").textContent = count ? "Herd needs "+units(feed.demand)+" units/day." : "No animals grazing.";
+    control("feed-status").textContent = status;
+    amount.max = count;
+    transfer.disabled = !count;
+  }
+  supplement.addEventListener("change",()=>{
+    current.supplementFeed = supplement.checked;
+    if (!supplement.checked) current.feedTask?.cancel();
+    delete current.feedStatus;
+    updatePasture();
+  });
+  transfer.addEventListener("click",()=>{
+    form.hidden = !form.hidden;
+    transfer.setAttribute("aria-expanded",String(!form.hidden));
+    if (form.hidden) return;
+    destination.replaceChildren();
+    for (const plot of manager.fields.filter(f=>canTransfer(current,f))) {
+      const {available} = feedState(plot,manager.tick);
+      destination.add(new Option(plot.name+" · "+units(available)+" feed",plot.id));
+    }
+    control("herd-empty").hidden = !!destination.length;
+    control("herd-options").hidden = !destination.length;
+    amount.value = 1;
+    if (destination.length) destination.focus();
+  });
+  control("herd-all").addEventListener("click",()=>{ amount.value = current.herd.length; });
+  form.addEventListener("submit",event=>{
+    event.preventDefault();
+    const target = manager.fields.find(f=>f.id===Number(destination.value));
+    const count = amount.valueAsNumber, kind = livestockOf(current);
+    if (!manager.transferAnimals(current,target,count)) {
+      messages.textContent = "Check the destination and herd size.";
+      return;
+    }
+    setupPasture();
+    messages.textContent = "Moved "+count+" "+(count===1 ? kind.one : kind.many)+" to "+target.name+".";
+  });
   manager.addEventListener("selection",syncSelection);
   manager.addEventListener("footprintchange",({detail})=>anchors.delete(detail));
   edit.addEventListener("click", () => fieldTool.edit(current));
@@ -142,7 +201,7 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
         messages.textContent = !kind ? "Pasture unassigned."
           : `${kind.name} designated. ${count === 1 ? "One mature " + kind.one + " has" : "A mature breeding pair has"} been brought in.`;
       }
-      showCapacity(current);
+      setupPasture();
     } else {
       manager.changeCrop(current,crop.value);
       messages.textContent = "";
@@ -175,11 +234,7 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
           previous = snapshot;
         }
       } else if (current?.pastureType) {
-        const text = herdSummary(current,manager.tick);
-        if (text !== previous) {
-          work.textContent = text;
-          previous = text;
-        }
+        updatePasture();
       } else if (current?.npcTown) {
         stage.textContent = current.stage;
         season.textContent = CROPS[current.crop].label;
@@ -253,9 +308,7 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
           const pasture = pastureName(field);
           const growth = pasture ? "" : isResting(field) ? "Fallow" : field.stage + (field.pass || field.stage==="Growing"
             ? " "+fieldGrowthPercent(field,manager.tick)+"%" : "");
-          // Herd size against capacity, e.g. "Sheep pasture · 7/12".
-          let herd = "";
-          if (livestockOf(field)) { const {total,capacity} = herdCounts(field,manager.tick); herd = " · "+total+"/"+capacity; }
+          const herd = livestockOf(field) ? " · "+field.herd.length : "";
           text = pasture ? (lod===0 && field.name !== pasture ? field.name + " · " + pasture : pasture) + herd
             : lod === 0 ? field.name + " · " + growth : "\uD83C\uDF3E " + CROPS[field.crop].name + " · " + growth;
         }

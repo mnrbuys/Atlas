@@ -31,7 +31,7 @@ const PERSON_FIELDS = ["id","key","gender","age","name","surname","family","stat
 // Gardens also keep their care, part-grown produce and running harvest count.
 // Pastures keep their herd (birth days) and the due days of expected young.
 const FIELD_STATE = ["name","crop","fertility","autoFallow","produce","product","delivered","plowRequested",
-  "stock","care","harvested","herd","pregnancies"];
+  "stock","care","harvested","herd","pregnancies","grass","hay","supplementFeed","hungry","lastDelivery"];
 
 function saveVillage(village, ref) {
   const id = p => p?.id ?? null;
@@ -53,6 +53,13 @@ function saveVillage(village, ref) {
 
 export function serializeGame({calendar, buildings, fields, roadManager, population, baseline, founding, camera}) {
   const own = buildings.buildings.filter(b => !baseline.buildings.includes(b));
+  // Trips restart after loading. Return carried grain to the saved granary
+  // only, leaving the running game and its delivery untouched.
+  const inventories = new Map(own.map(b => [b,clone(b.inventory)]));
+  for (const {feedTask} of fields.fields) {
+    if (feedTask?.load && inventories.has(feedTask.bin))
+      inventories.get(feedTask.bin).output[feedTask.item] += feedTask.load;
+  }
   const index = new Map(own.map((b, i) => [b, i]));
   const ref = b => b && index.has(b) ? index.get(b) : null;
   return {
@@ -72,7 +79,7 @@ export function serializeGame({calendar, buildings, fields, roadManager, populat
     buildings: own.map(b => ({
       type: b.type, u: b.u0, v: b.v0, rotation: b.rotation, diagonal: Boolean(b.poly),
       completion: b.completion, required: b.construction?.required ?? null,
-      inventory: clone(b.inventory), progress: b.progress, activeDays: b.activeDays,
+      inventory: inventories.get(b), progress: b.progress, activeDays: b.activeDays,
       productionPaused: b.productionPaused === true,
       stallCanopy: b.stallCanopy ?? null, stallSeed: b.stallSeed ?? null,
     })),

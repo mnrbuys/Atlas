@@ -5,7 +5,8 @@ import { WOODLAND_BIOMES, MAP_HEIGHT, MAP_WIDTH } from "../config.js";
 import { initFarm, resetRows, isResting, RECOVERY_TARGET, prepareField, workFields, cancelFieldWork } from "./FarmWork.js";
 import { buildings, nearestFarmhouse } from "./BuildingManager.js";
 import { GARDEN, GARDEN_MAX_CELLS, gardenReason, tendGarden } from "./Gardens.js";
-import { livestockOf, stockPasture, tendHerd } from "./Livestock.js";
+import { supplyPastures } from "./PastureWork.js";
+import { moveHerd, stockPasture, tendHerd } from "./Livestock.js";
 import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE, project, unproject } from "../world/grid.js";
 import { coversField, fieldPoly, constrain, fieldCells, fieldContains, fieldOverlapsRect, fieldHasCell,
   isSimple, joinPath, projectedPoly, shapeFromPoly, sideAllowed } from "./field-shape.js";
@@ -15,8 +16,6 @@ const MAX_SIDE = 10;
 const FARMHOUSE_REQUIRED = "Build a nearby Small Farmhouse or Farmhouse under Construct → Farming & Food before assigning a field.";
 const BARN_REQUIRED = "Build a Barn under Construct → Livestock before designating a pasture.";
 export const PASTURE_TYPES = Object.freeze({pasture:"Unassigned", "cow-pasture":"Cattle", "sheep-pasture":"Sheep"});
-// Capacity depends on the pasture's area and the kind of livestock.
-export { pastureCapacity } from "./Livestock.js";
 
 export const fields = [];
 export const CROPS = Object.freeze({
@@ -177,7 +176,7 @@ export class FieldManager extends EventTarget {
       crop: townPlot?.crop ?? "fallow", stage: "Unplowed", fertility: 100};
     if (pastureType) field.pastureType = pastureType;
     // A cattle or sheep pasture starts with a mature breeding pair.
-    if (livestockOf(field)) stockPasture(field,this.tick);
+    if (Object.hasOwn(PASTURE_TYPES,pastureType)) stockPasture(field,this.tick);
     if (pastureType === GARDEN) {
       field.house = house;
       field.stock = 0;
@@ -243,6 +242,11 @@ export class FieldManager extends EventTarget {
     return true;
   }
 
+  transferAnimals(from,to,count) {
+    if (!this.fields.includes(from) || !this.fields.includes(to)) return false;
+    return moveHerd(from,to,count,this.tick);
+  }
+
   changeCrop(field, crop) {
     if (field.npcTown || field.pastureType || field.produce || field.stage === "Harvesting" ||
         !Object.hasOwn(CROPS,crop) || field.crop === crop) return;
@@ -262,6 +266,7 @@ export class FieldManager extends EventTarget {
     const index = this.fields.indexOf(field);
     if (index < 0) return;
     if (!field.pastureType && !field.npcTown) cancelFieldWork(field);
+    field.feedTask?.cancel();
     if (field.house?.garden === field) delete field.house.garden;
     this.fields.splice(index,1);
     this.dispatchEvent(new CustomEvent("footprintchange", {detail: field}));
@@ -280,7 +285,7 @@ export class FieldManager extends EventTarget {
         continue;
       }
       if (field.pastureType) {
-        tendHerd(field,tick);
+        tendHerd(field,tick,this.tick);
         continue;
       }
       if (field.npcTown) {
@@ -298,6 +303,7 @@ export class FieldManager extends EventTarget {
       if (!jobs.has(field.farmhouse)) jobs.set(field.farmhouse,{village,plots:[]});
       jobs.get(field.farmhouse).plots.push(field);
     }
+    supplyPastures(this.fields,this.population,this.path,this.tick,tick);
     for (const [farm,{village,plots}] of jobs) {
       // A worker has one time budget shared across all of the farm's plots.
       plots.sort((a,b)=>Number(b.stage==="Harvesting")-Number(a.stage==="Harvesting"));

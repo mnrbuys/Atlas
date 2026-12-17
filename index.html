@@ -243,6 +243,30 @@
   <progress id="field-fertility" max="100" value="100" aria-label="Soil fertility"></progress>
   <label class="field-rest"><input id="field-auto-fallow" type="checkbox">Leave fallow until 50% fertility</label>
   <p id="field-work"></p>
+  <section id="pasture-feed" hidden aria-label="Feeding and rotation">
+    <div class="feed-heading"><strong>Available feed</strong><output id="feed-total"></output></div>
+    <progress id="feed-bar" max="100" value="100" aria-label="Grass cover"></progress>
+    <div class="feed-heading"><span id="feed-grass"></span><span id="feed-hay"></span></div>
+    <p id="feed-rate"></p>
+    <div id="pasture-controls">
+      <label class="field-rest"><input type="checkbox" id="supplement-feed">Supplement feed</label>
+      <p id="feed-status"></p>
+      <button id="herd-transfer" type="button" aria-expanded="false" aria-controls="herd-form">Transfer animals</button>
+      <form id="herd-form" hidden>
+        <p id="herd-empty" hidden>Designate another pasture for the same livestock or leave it unassigned.</p>
+        <div id="herd-options">
+          <label for="herd-target">Destination pasture</label>
+          <select id="herd-target" required></select>
+          <label for="herd-count">Animals to move</label>
+          <div class="field-actions">
+            <input type="number" id="herd-count" min="1" step="1" value="1" required>
+            <button type="button" id="herd-all">All</button>
+            <button type="submit" id="herd-send">Transfer</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </section>
   <p id="field-message" role="status"></p>
   <div class="field-actions">
     <button id="field-replow" type="button">Re-plow Field</button>

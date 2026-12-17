@@ -1,8 +1,8 @@
 import { hash } from "../math.js";
 import { structureSurface } from "./building-art.js";
 import { edgeDistance, fieldCells, fieldContains, fieldPoly } from "../systems/field-shape.js";
-import { livestockOf } from "../systems/Livestock.js";
-import { PLACEMENT_CELL_SIZE as CELL } from "../world/grid.js";
+import { feedingSpot, livestockOf } from "../systems/Livestock.js";
+import { project, unproject, PLACEMENT_CELL_SIZE as CELL } from "../world/grid.js";
 
 // Cattle and sheep standing in a pasture. Each animal is its own small
 // sprite so it depth-sorts with the hedges and buildings around it, the same
@@ -14,7 +14,7 @@ import { PLACEMENT_CELL_SIZE as CELL } from "../world/grid.js";
 // field colours with no outlines, lit from above.
 
 // Far views draw fewer animals; the inspector still reports the full herd.
-const SHOWN = [80, 40, 16];
+const SHOWN = [Infinity, 40, 16];
 const RESOLUTION = [6, 3, 1.5];
 const STAGES = [.45, .6, .72, .86, 1];
 
@@ -39,7 +39,7 @@ function spots(field, count, spacing) {
   const poly = fieldPoly(field), seed = field.id | 0;
   const cells = fieldCells(field).map(([u, v]) => [u + CELL / 2, v + CELL / 2]);
   if (!cells.length) return [];
-  const margin = .2;
+  const margin = Math.min(.2,(field.u1-field.u0)*.24,(field.v1-field.v0)*.24);
   const inner = cells.filter(([u, v]) => edgeDistance(poly, u, v) >= margin);
   const pool = inner.length ? inner : cells;
   const groups = Math.max(1, Math.min(4, Math.ceil(count / 7)));
@@ -59,13 +59,13 @@ function spots(field, count, spacing) {
     // A crowded or narrow pasture: any free cell, then any cell at all.
     if (!spot) {
       const start = Math.floor(hash(seed, i, 954) * pool.length);
-      for (let k = 0; k < pool.length && !spot; k++) {
+      for (let k = 0; k < Math.min(24,pool.length) && !spot; k++) {
         const p = pool[(start + k * 7) % pool.length];
         if (fits(p, spacing * .7)) spot = p;
       }
     }
     spot ??= pool[Math.floor(hash(seed, i, 955) * pool.length)];
-    placed.push(spot);
+    placed.push([...spot]);
   }
   return placed;
 }
@@ -105,7 +105,7 @@ function cowBody(c) {
   c.quadraticCurveTo(-2.2, -1.45, -2.2, -2.35);
   c.closePath();
 }
-function paintCow(c, coat, pose, lod, seed, young) {
+function paintCow(c, coat, pose, lod, seed, young, step) {
   const [body, dark, light] = coat;
   const patched = !young && hash(seed, 1, 961) > .78;
   if (pose === "lying") {
@@ -127,7 +127,7 @@ function paintCow(c, coat, pose, lod, seed, young) {
     return;
   }
   // Far legs, in shade.
-  for (const [x0, x1] of [[-1.6, -1.5], [1.2, 1.32]]) stroke(c, [x0, -1.45], [x1, -.05], dark, .4);
+  for (const [x0, x1] of [[-1.6, -1.5], [1.2, 1.32]]) stroke(c, [x0, -1.45], [x1 - Math.sign(x0)*step, -.05], dark, .4);
   // Tail with a tuft.
   stroke(c, [-2.15, -2.45], [-2.3, -1.0], dark, .15);
   if (lod === 0) ellipse(c, -2.3, -.92, .13, .22, "#2f2721");
@@ -155,7 +155,8 @@ function paintCow(c, coat, pose, lod, seed, young) {
   }
   c.restore();
   // Near legs: thicker above the hock, dark hooves.
-  for (const [x0, x1] of [[-1.2, -1.08], [1.5, 1.62]]) {
+  for (const [x0, foot] of [[-1.2, -1.08], [1.5, 1.62]]) {
+    const x1 = foot + Math.sign(x0)*step;
     shape(c, [[x0 - .3, -1.5], [x0 + .28, -1.5], [x1 + .16, -.08], [x1 - .14, -.08]], body);
     if (lod === 0) stroke(c, [x0 + .14, -1.35], [x1 + .1, -.3], dark + "77", .12);
     ellipse(c, x1 + .02, -.05, .22, .09, "#2a221c");
@@ -182,7 +183,7 @@ function paintCow(c, coat, pose, lod, seed, young) {
   }
 }
 
-function paintSheep(c, coat, pose, lod, seed, young) {
+function paintSheep(c, coat, pose, lod, seed, young, step) {
   const [wool, shade, light] = young ? ["#ddd5c2", "#b8ad97", "#e8e1d0"] : coat;
   const face = hash(seed, 2, 971) > .55 ? "#3f362f" : "#9c8e78";
   if (pose === "lying") {
@@ -199,8 +200,8 @@ function paintSheep(c, coat, pose, lod, seed, young) {
     return;
   }
   // Thin dark legs; the far pair in shade.
-  for (const x of [-.8, .6]) stroke(c, [x, -.55], [x + .04, -.03], "#3a322b", .17);
-  for (const x of [-.55, .85]) stroke(c, [x, -.55], [x + .04, -.03], "#4a4037", .2);
+  for (const x of [-.8, .6]) stroke(c, [x, -.55], [x + .04 - Math.sign(x)*step*.58, -.03], "#3a322b", .17);
+  for (const x of [-.55, .85]) stroke(c, [x, -.55], [x + .04 + Math.sign(x)*step*.58, -.03], "#4a4037", .2);
   // Fleece: a body of overlapping tufts, shaded underneath and lit on top.
   ellipse(c, 0, -.98, 1.22, .58, wool);
   if (lod === 0) {
@@ -234,22 +235,122 @@ export function herdSprites(field, tick, lod, frozen) {
   const seed = field.id | 0;
   return shown.map((animal, i) => {
     const s = STAGES[stage(animal, kind, tick)], young = s < 1;
-    const facing = hash(seed, i, 981) > .5 ? 1 : -1;
-    const r = hash(seed, i, 982);
-    const pose = young && r < .3 ? "lying" : r < .62 ? "grazing" : "standing";
+
     const coats = COAT[cow ? "cow" : "sheep"];
     // Cattle are mixed browns and the odd black; most sheep are pale, a few dark.
     const coat = cow ? coats[Math.floor(hash(seed, i, 983) * coats.length)]
       : coats[hash(seed, i, 985) > .9 ? 3 : Math.floor(hash(seed, i, 986) * 3)];
     const reach = (cow ? 4 : 2.4) * s;
-    const surface = structureSurface([-reach - .6, -reach - .4, reach + .8, .9], c => {
+    const paint = step => structureSurface([-reach - .8, -reach - .4, reach + .8, .9], c => {
+      const pose = step ? "standing" : "grazing";
       c.lineCap = c.lineJoin = "round";
       shadow(c, (cow ? 2.4 : 1.4) * s, (cow ? .6 : .38) * s);
-      c.scale(facing * s, s);
-      (cow ? paintCow : paintSheep)(c, coat, pose, lod, seed * 131 + i, young);
+      c.scale(s, s);
+      (cow ? paintCow : paintSheep)(c, coat, pose, lod, seed * 131 + i, young, step);
       // Frost settles on backs in hard weather.
-      if (frozen && lod === 0 && pose !== "lying") ellipse(c, cow ? -.2 : 0, cow ? -2.7 : -1.5, cow ? 1.4 : .8, cow ? .14 : .1, "#e9eef0aa");
+      if (frozen && lod === 0) ellipse(c, cow ? -.2 : 0, cow ? -2.7 : -1.5, cow ? 1.4 : .8, cow ? .14 : .1, "#e9eef0aa");
     }, RESOLUTION[lod] ?? 1.5);
-    return {surface, at: places[i]};
+    const at = places[i];
+    return {at, surface:paint(0), walk:lod < 2 ? [paint(-.32),paint(.32)] : [],
+      move:grazingWalk(field,at,i,tick,(cow ? 3 : 1.5)*s)};
   });
+}
+
+export function haySurface(field, frozen, lod) {
+  return structureSurface([-5,-8,5,2], c => {
+    const seed=field.id;
+    ellipse(c,.55,.2,4,1.4,"#231e1559");
+    ellipse(c,0,0,3.5,1.2,"#917039");
+    // Loose straw at the foot, then overlapping skirts around a central pole.
+    if (lod===0) for (let i=0;i<58;i++) {
+      const t=hash(seed,i,810)*Math.PI*2, r=2+hash(seed,i,811)*2;
+      const x=Math.cos(t)*r, y=Math.sin(t)*r*.39;
+      stroke(c,[x,y],[x+.75*Math.cos(t+.5),y+.25*Math.sin(t+.5)],i%2?"#b59650":"#d5b76e",.13);
+    }
+    stroke(c,[0,-4],[0,-7],"#61432b",.31);
+    for (let j=0;j<3;j++) {
+      const y=-j*1.45, r=3.3-j*.51;
+      ellipse(c,0,y-.3,r,1.12,j===0?"#997239":"#b8934e");
+      shape(c,[[-r,y-.3],[-r*.53,y-2.2],[-.2,y-3.25],[r*.59,y-2.2],[r,y-.3]],"#c6a058");
+      if (lod===2) continue;
+      for (let i=0;i<48;i++) {
+        const u=i/24-1, x=r*u;
+        const base=y+Math.sqrt(1-u*u)*.95-hash(seed,i+j*48,812)*.47;
+        const top=y-2.6+Math.abs(u)*.72;
+        const color=u+hash(seed,i+j*48,813)*.8;
+        stroke(c,[x*.47,top],[x,base],color<.15?"#e3c477":color<.85?"#cda352":"#957039",.21);
+      }
+    }
+    if (frozen) shape(c,[[-2,-4.5],[-.2,-6.3],[1.8,-4.6],[.5,-5],[-.3,-4.6]],"#e5e9de");
+  }, RESOLUTION[lod]);
+}
+
+// Only walk a segment with clearance along its whole length. Testing just
+// its ends lets animals cut through a hedge on L-shaped plots.
+function safeWalk(field, poly, a, b) {
+  const n = Math.ceil(Math.hypot(a[0]-b[0],a[1]-b[1]) / .04) || 1;
+  for (let i=1; i<=n; i++) {
+    const u = a[0]+(b[0]-a[0])*i/n, v = a[1]+(b[1]-a[1])*i/n;
+    if (!fieldContains(field,u,v) || edgeDistance(poly,u,v)<.04) return false;
+  }
+  return true;
+}
+
+export function grazingWalk(field, at, index, tick, muzzle) {
+  const poly = fieldPoly(field), seed = field.id*131+index;
+  const stack = feedingSpot(field), [sx,sy] = project(...stack);
+  const side = index%2 ? 1 : -1;
+  // Alternate sides of the rick, leaving room for the head and shoulders.
+  const offsets = [index%4 < 2 ? .65 : -1.8, 2, -2];
+  const slot = offsets.flatMap(dy=>[side,-side].map(sign=>unproject(sx+sign*(muzzle+2),sy+dy)))
+    .find(point=>safeWalk(field,poly,at,point));
+  const feeder = !!slot;
+  const groups = Math.max(1,Math.ceil(field.herd.length/4));
+  const towardHay = feeder && project(...slot)[0]<sx ? 1 : -1;
+  let target, last=tick, pause=hash(seed,1,982)*2, steps=0, trip=0;
+  let facing=side, hay=false;
+  return (now, still=false) => {
+    const elapsed = Math.max(0,Math.min(.5,now-last));
+    last = now;
+    // Leave the stack for short grazing bouts while grass is available.
+    const turn = Math.floor((still ? 0 : now)/14)%groups===Math.floor(index/4);
+    const feeding = feeder && field.hay>0 && turn && (still || !field.grass || (now+index*6)%14<10);
+    if (feeding !== hay) {
+      hay = feeding;
+      target = feeding ? slot : null;
+      pause = 0;
+    }
+    if (still) {
+      if (feeding) { at[0]=slot[0]; at[1]=slot[1]; facing=towardHay; }
+      return {facing,frame:0};
+    }
+    if (!target && !feeding && (pause-=elapsed)<=0) {
+      const [x,y] = project(...at);
+      for (let attempt=0; attempt<16; attempt++) {
+        const angle = hash(seed,++trip,990)*2*Math.PI;
+        const distance = 3+hash(seed,trip,991)*7;
+        const next = unproject(x+Math.cos(angle)*distance,y+Math.sin(angle)*distance*.6);
+        if (safeWalk(field,poly,at,next) && (!feeder || safeWalk(field,poly,next,slot))) {
+          target=next;
+          break;
+        }
+      }
+      pause = 1+hash(seed,trip,992)*2;
+    }
+    if (!target) return {facing,frame:0};
+    const du=target[0]-at[0], dv=target[1]-at[1];
+    const [dx,dy]=project(du,dv), distance=Math.hypot(dx,dy);
+    const move=Math.min(distance,elapsed*3.2);
+    if (distance>0) {
+      at[0]+=du*move/distance;
+      at[1]+=dv*move/distance;
+      facing = dx<0 ? -1 : 1;
+      steps+=move;
+    }
+    if (move>=distance) {
+      target=null;
+      if (feeding) facing=towardHay;
+    }
+    return {facing,frame:target ? 1+Math.floor(steps*1.6)%2 : 0};
+  };
 }

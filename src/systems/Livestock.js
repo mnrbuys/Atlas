@@ -1,75 +1,131 @@
-import { DAYS_PER_MONTH, MONTHS_PER_YEAR } from "./Calendar.js";
-import { fieldArea } from "./field-shape.js";
+import { DAYS_PER_MONTH, MONTHS_PER_YEAR, MONTHS } from "./Calendar.js";
+import { fieldArea, fieldCells, fieldPoly, edgeDistance } from "./field-shape.js";
+import { PLACEMENT_CELL_SIZE as CELL } from "../world/grid.js";
 
-// Pasture livestock. Each pasture holds one herd: every animal records the
-// day it was born, so age (and maturity) follows the calendar. Mature
-// animals breed in pairs; young take time to grow before they can breed.
-// The herd, including unborn young, never exceeds what the pasture's area
-// can carry.
 const YEAR = DAYS_PER_MONTH * MONTHS_PER_YEAR;
 export const LIVESTOCK = Object.freeze({
-  "cow-pasture": Object.freeze({name:"Cattle", one:"cow", many:"cattle", young:"calf", youngs:"calves",
-    perTile:1, mature:2*YEAR, gestation:9*DAYS_PER_MONTH}),
-  "sheep-pasture": Object.freeze({name:"Sheep", one:"sheep", many:"sheep", young:"lamb", youngs:"lambs",
-    perTile:4, mature:YEAR, gestation:5*DAYS_PER_MONTH}),
+  "cow-pasture": {name:"Cattle", one:"cow", many:"cattle", young:"calf", youngs:"calves",
+    ration:1, mature:2*YEAR, gestation:9*DAYS_PER_MONTH},
+  "sheep-pasture": {name:"Sheep", one:"sheep", many:"sheep", young:"lamb", youngs:"lambs",
+    ration:.25, mature:YEAR, gestation:5*DAYS_PER_MONTH},
 });
-
 export const livestockOf = field => LIVESTOCK[field?.pastureType] ?? null;
 
-// Animals per map tile (64 placement cells): one cow or four sheep; minimum one.
-export function pastureCapacity(field, type = field.pastureType) {
-  const kind = LIVESTOCK[type];
-  return Math.max(1, Math.floor(fieldArea(field) * (kind?.perTile ?? 1)));
+// One unit feeds one cow or four sheep for a day. Area limits the grass
+// reserve only. Grass and delivered feed stay with the land during rotation.
+const growth = {winter:0, spring:.014, summer:.025, autumn:.007};
+export const grassLimit = field => fieldArea(field) * 100;
+export function feedState(field, tick) {
+  const season = MONTHS[Math.floor(tick / DAYS_PER_MONTH) % MONTHS_PER_YEAR].season;
+  const limit = grassLimit(field);
+  const grass = field.grass ?? limit, hay = field.hay ?? 0;
+  const demand = (field.herd?.length ?? 0) * (livestockOf(field)?.ration ?? 0);
+  return {grass, hay, available:grass + hay, demand, limit, season, growth:limit * growth[season]};
 }
 
-// A newly assigned pasture is stocked with a mature breeding pair (or a
-// single animal if the pasture only has room for one). Reassigning the
-// pasture replaces the herd.
+// Pick an interior cell with room on all sides for the stack and its feeders.
+// The herd and the delivery path use the same spot even on concave plots.
+const stacks = new WeakMap();
+export function feedingSpot(field) {
+  if (!stacks.has(field)) {
+    const poly = fieldPoly(field);
+    let best = -Infinity, point;
+    for (const [u,v] of fieldCells(field)) {
+      const x = u + CELL/2, y = v + CELL/2;
+      const score = edgeDistance(poly,x,y) - .01*Math.hypot(x-(field.u0+field.u1)/2,y-(field.v0+field.v1)/2);
+      if (score > best) { best = score; point = [x,y]; }
+    }
+    stacks.set(field,point);
+  }
+  return stacks.get(field);
+}
+
 export function stockPasture(field, tick) {
-  const kind = livestockOf(field);
+  field.feedTask?.cancel();
+  field.grass ??= grassLimit(field);
+  field.hay ??= 0;
+  field.supplementFeed ??= false;
+  field.lastGrazed = tick;
+  field.hungry = false;
+  delete field.feedStatus;
   field.herd = [];
   field.pregnancies = [];
+  const kind = livestockOf(field);
   if (!kind) return;
-  const count = Math.min(2, pastureCapacity(field));
-  for (let i = 0; i < count; i++) field.herd.push({born: tick - kind.mature - i * DAYS_PER_MONTH});
+  for (let i = 0; i < 2; i++) field.herd.push({born: tick - kind.mature - i * DAYS_PER_MONTH});
 }
 
 export function herdCounts(field, tick) {
   const kind = livestockOf(field), herd = field.herd ?? [];
   const adults = kind ? herd.filter(animal => tick - animal.born >= kind.mature).length : 0;
-  return {adults, young: herd.length - adults, total: herd.length, expecting: (field.pregnancies ?? []).length,
-    capacity: pastureCapacity(field)};
+  return {adults, young: herd.length - adults, total: herd.length, expecting: field.pregnancies?.length ?? 0};
 }
 
-// Advance one pasture to `tick`: deliver any young that are due, then start
-// new pregnancies. Breeding needs at least two mature animals; each pair
-// carries one young at a time, and only while there is room for it.
-export function tendHerd(field, tick) {
+export function canTransfer(from,to) {
+  return !!livestockOf(from) && !from.npcTown && to && from !== to && !to.npcTown
+    && (to.pastureType === from.pastureType || to.pastureType === "pasture");
+}
+
+export function moveHerd(from,to,count,tick) {
+  if (!canTransfer(from,to) || !Number.isSafeInteger(count) || count < 1 || count > (from.herd?.length ?? 0)) return false;
+  to.pastureType = from.pastureType;
+  to.herd ??= [];
+  to.pregnancies ??= [];
+  // Transfer actual animals in herd order. Due dates belong to the
+  // first mature carriers, including when a breeding pair is separated.
+  const moved = from.herd.splice(0,count);
+  const mature = livestockOf(from).mature;
+  const carriers = moved.filter(a => tick - a.born >= mature).length;
+  to.herd = to.herd.concat(moved);
+  to.pregnancies = to.pregnancies.concat(from.pregnancies.splice(0,carriers));
+  if (!from.herd.length) {
+    from.feedTask?.cancel();
+    from.hungry = false;
+  }
+  return true;
+}
+
+function breed(field, tick, kind) {
+  const pending = field.pregnancies;
+  for (let i = pending.length-1; i >= 0; i--) {
+    if (pending[i] <= tick) field.herd.push({born:pending.splice(i,1)[0]});
+  }
+  if (field.hungry) return;
+  const pairs = Math.floor(herdCounts(field,tick).adults / 2);
+  while (pending.length < pairs) pending.push(tick + kind.gestation);
+}
+
+export function tendHerd(field, tick, start = field.lastGrazed ?? tick) {
   const kind = livestockOf(field);
-  if (!kind) return;
   field.herd ??= [];
   field.pregnancies ??= [];
-  const capacity = pastureCapacity(field);
-  field.pregnancies.sort((a, b) => a - b);
-  while (field.pregnancies.length && field.pregnancies[0] <= tick) {
-    const due = field.pregnancies.shift();
-    if (field.herd.length < capacity) field.herd.push({born: due});
+  field.hay ??= 0;
+  if (kind && !field.pregnancies.length && (field.grass>0 || field.hay>0)) breed(field,start,kind);
+  // Split at midnight for the same seasonal rates and births at every speed.
+  while (start < tick) {
+    const end = Math.min(tick,Math.floor(start)+1);
+    const {grass,limit,growth,demand} = feedState(field,start);
+    const need = demand * (end-start);
+    const grown = grass + growth * (end-start);
+    // A mixed ration stretches the grass. If it runs out, use hay alone.
+    const eaten = Math.min(field.hay,Math.max(need/2,need-grown));
+    field.hay = Math.max(0,field.hay-eaten);
+    field.grass = Math.min(limit,Math.max(0,grown+eaten-need));
+    field.hungry = grown + eaten + 1e-9 < need;
+    if (kind && Number.isInteger(end)) breed(field,end,kind);
+    start = end;
   }
-  const {adults} = herdCounts(field, tick);
-  const pairs = adults >= 2 ? Math.floor(adults / 2) : 0;
-  while (field.pregnancies.length < pairs && field.herd.length + field.pregnancies.length < capacity)
-    field.pregnancies.push(tick + kind.gestation);
+  field.lastGrazed = tick;
 }
 
-// Inspector text for a pasture's herd.
 export function herdSummary(field, tick) {
   const kind = livestockOf(field);
-  if (!kind) return "Choose Cattle or Sheep to stock this pasture.";
-  const {adults, young, total, expecting, capacity} = herdCounts(field, tick);
+  if (!kind) return "Choose livestock or transfer animals here from another pasture.";
+  const {adults, young, total, expecting} = herdCounts(field, tick);
   const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
-  const info = [`${total} of ${capacity} ${kind.many}: ${adults} mature, ${plural(young, kind.young, kind.youngs)} growing.`];
-  if (expecting) info.push(plural(expecting, kind.young, kind.youngs) + " expected.");
-  if (adults < 2) info.push("Breeding needs at least two mature " + kind.many + ".");
-  else if (total >= capacity) info.push("The pasture is full; lay out another pasture to grow the herd.");
+  const info = [plural(total,kind.one,kind.many) + " · " + adults + " mature · " + plural(young,kind.young,kind.youngs) + " growing."];
+  if (expecting) info.push(plural(expecting,kind.young,kind.youngs) + " expected.");
+  if (total && field.hungry) info.push("Feed shortage. Breeding paused.");
+  else if (adults < 2) info.push("Breeding needs two mature animals.");
   return info.join(" ");
 }

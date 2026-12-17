@@ -98,7 +98,7 @@ export function createVillagerRenderer(pixi,layer,findPath){
       const distance=task?task.travel:state.distance;
       const remaining=(task?task.path:state.path).length-1-distance;
       if(distance<1)crossApron(sprite,task?task.from:state.at,1-distance);
-      if(remaining<1&&(!task||task.action==='Carrying'))crossApron(sprite,task?task.bin:state.to,1-remaining);
+      if(remaining<1&&(!task||task.action==='Carrying'))crossApron(sprite,task?task.target:state.to,1-remaining);
     }
     // Elevation and centreline alignment are visual only. Keep the route,
     // depth key, and work hand-off on the unraised ground plane.

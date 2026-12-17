@@ -86,6 +86,14 @@ Walking routes favour roads, avoid buildings and use bridges at waterways. Farm 
 
 Run the simulation and routing checks with `node --test` on Node.js 22 or later.
 
+## Pastures
+
+Build a **Barn**, designate a **Pasture** with the Pastures/Fields tool, then choose cattle or sheep to bring in a breeding pair. Herd size is unlimited. Select **Transfer animals** and choose another pasture of the same kind or an unassigned plot. Enter a whole number or choose **All**. Transfers are immediate. The animals keep their ages and pending births, while grass and hay stay on each plot. An unassigned destination takes the herd without adding a new pair.
+
+One cow needs one feed unit per day and a sheep needs a quarter unit. A map tile holds 100 units of grass. It regrows by 1.4% of the maximum daily in spring, 2.5% in summer, 0.7% in autumn and zero in winter. A shortfall pauses new pregnancies. Animals already expected are still born.
+
+Enable **Supplement feed** to have a local barn worker collect barley, rye grain or wheat grain from a reachable granary. Each grain unit supplies 12 feed units. A worker carries up to six grain units and requests another load when the hay reserve falls to five days of full rations. Animals eat a mix of grass and hay while both last and can rely on either alone. Turning off deliveries leaves any hay already stacked in the pasture.
+
 ## Cropland
 
 Build a **Small Farmhouse** or **Farmhouse** under **Construct → Farming & Food**. Assign adults there, then open **Pastures/Fields → Field**. Drag a rectangle or mark corners on open ground in the same village. The nearest local farmhouse takes responsibility for the plot. The field inspector shows its number, workforce and progress.

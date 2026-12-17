@@ -5,7 +5,8 @@ import { makeFieldSurface, paintWork } from "../render/field-detail.js";
 import { makeGardenArt } from "../render/garden-art.js";
 import { harvestCount, harvestSurface } from "../render/harvest-art.js";
 import { makeHedgePieces, pastureGates, pastureRoadRevision, isPasture } from "../render/pasture-art.js";
-import { herdKey, herdSprites } from "../render/livestock-art.js";
+import { grassLimit, feedingSpot } from "./Livestock.js";
+import { herdKey, herdSprites, haySurface } from "../render/livestock-art.js";
 import { hedgeDepth } from "./hedge-depth.js";
 import { project, terrainDetailTier } from "../world/grid.js";
 
@@ -48,12 +49,51 @@ function hedgePieces(pixi, field, frost, lod, gates) {
   }));
 }
 
-// Cattle or sheep in a pasture: one sprite per animal, standing on its own
-// spot so it sorts in front of or behind the hedges and nearby buildings.
+// Reuse the animal textures and move only the feet and depth anchors.
 function herdPieces(pixi, field, tick, lod, frost) {
-  return herdSprites(field,tick,lod,frost).map(({surface,at}) => ({
-    sprite:spriteOf(pixi,surface,...project(...at)), a:at, b:at,
-  }));
+  return herdSprites(field,tick,lod,frost).map(({surface,at,walk,move}) => {
+    const sprite = spriteOf(pixi,surface);
+    sprite.anchor.set(-surface.left/surface.width,-surface.top/surface.height);
+    const frames = [sprite.texture,...walk.map(s => pixi.Texture.from(s.canvas,true))];
+    return {sprite, a:at, b:at, frames, move};
+  });
+}
+
+function updatePasture(pixi,view,field,lod,frost,tick,reduced) {
+  // Advance on simulation time, independently of crop and hedge textures.
+  const time = Math.floor(tick*40)/40;
+  const size = Math.min(3,Math.ceil((field.hay ?? 0)/24));
+  const wear = Math.round(10*(1-field.grass/grassLimit(field)))/10;
+  if (view.time===time && size===view.stackSize && view.wear.alpha===wear && reduced===view.reduced) return false;
+  view.time=time;
+  view.reduced=reduced;
+  let changed = view.wear.alpha!==wear || view.stackSize!==size;
+  view.wear.alpha=wear;
+  if (size && !view.stack) {
+    const at=feedingSpot(field), surface=haySurface(field,frost,lod);
+    const sprite=spriteOf(pixi,surface);
+    sprite.anchor.set(-surface.left/surface.width,-surface.top/surface.height);
+    sprite.position.set(...project(...at));
+    view.stack=sprite;
+    view.pieces.push({sprite,a:at,b:at});
+  }
+  if (view.stack && size!==view.stackSize) {
+    view.stack.visible=!!size;
+    view.stack.width=6+size*2;
+    view.stack.height=view.stack.width;
+  }
+  view.stackSize=size;
+  for (const {sprite,move,frames,a} of view.pieces) {
+    if (!move) continue;
+    const {frame,facing}=move(time,reduced || lod===2);
+    const [x,y]=project(...a);
+    if (sprite.x===x && sprite.y===y && sprite.texture===frames[frame] && Math.sign(sprite.scale.x)===facing) continue;
+    sprite.texture=frames[frame];
+    sprite.scale.x=Math.abs(sprite.scale.x)*facing;
+    sprite.position.set(x,y);
+    changed=true;
+  }
+  return changed;
 }
 
 // A house garden: flat beds in the field layer, with the wooden fence and
@@ -101,7 +141,11 @@ function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, 
     view.crops = surface.crops;
   }
   view.pieces = hedgePieces(pixi,field,frost,lod,gates);
-  if (pasture) view.pieces.push(...herdPieces(pixi,field,tick,lod,frost));
+  if (pasture) {
+    view.wear = view.addChild(new pixi.Graphics());
+    view.wear.poly(fieldCorners(field).flat()).fill({color:0x927448,alpha:frost ? .13 : .42});
+    view.pieces.push(...herdPieces(pixi,field,tick,lod,frost));
+  }
   view.cropBounds = fieldCorners(field);
   return view;
 }
@@ -129,7 +173,11 @@ function detach(view) {
 }
 function release(view) {
   detach(view);
-  for (const {sprite} of view.pieces) sprite.destroy({texture:true,textureSource:true});
+  for (const {sprite,frames} of view.pieces) {
+    if (frames) for (const texture of frames) if (texture!==sprite.texture) texture.destroy(true);
+    sprite.destroy({texture:true,textureSource:true});
+  }
+  view.wear?.destroy();
   view.destroy({texture:true,textureSource:true});
 }
 
@@ -200,6 +248,7 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
           cached = {key,pass:field.pass,view};
           entry.views.set(lod,cached);
         }
+        if (pasture && updatePasture(pixi,cached.view,field,lod,frost,manager.tick,camera.reducedMotion)) changed = true;
         if (!pasture && !garden && updateHarvest(pixi,cached.view,field,lod)) changed = true;
         if (cached.view.paintWork?.()) {
           cached.view.texture.source.update();
