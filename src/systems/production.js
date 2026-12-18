@@ -17,6 +17,9 @@ export function takeProductionInputs(sources, missing) {
   return true;
 }
 
+// Nothing is conjured. Every ingredient must already sit in the input
+// buffer (carried in by the building's workers, see Haulage.js) or, when no
+// path network exists yet, be drawn from real stock in `sources`.
 export function advanceProduction(building, recipe, capacity, days, sources = []) {
   const {workRate, inventory} = building;
   if (building.productionPaused || building.construction || building.npcTown || !(workRate > 0) || !(days > 0)) return;
@@ -27,9 +30,7 @@ export function advanceProduction(building, recipe, capacity, days, sources = []
   while (work > 0 && total(output) + batchSize <= capacity) {
     const missing = inputs.map(([item, amount]) => [item, Math.max(0, amount - (input[item] ?? 0))]).filter(([, amount]) => amount > 0);
     if (total(input) + missing.reduce((sum, [, amount]) => sum + amount, 0) > capacity) break;
-    // Existing recipes retain their automatic stocking behaviour. Recipes
-    // explicitly marked stock-backed must draw from real output inventory.
-    if (recipe.stockBacked && missing.length && !takeProductionInputs(sources, missing)) break;
+    if (missing.length && !takeProductionInputs(sources, missing)) break;
     for (const [item, amount] of missing) input[item] = (input[item] ?? 0) + amount;
     const needed = Math.max(0, recipe.days - building.progress);
     const spent = Math.min(work, needed);

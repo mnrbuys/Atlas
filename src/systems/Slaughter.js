@@ -6,7 +6,8 @@ import { feedingSpot, livestockOf } from "./Livestock.js";
 
 export const BREEDING_STOCK = 4;
 const BUFFER = 2;
-const space = barn => Object.values(barn.inventory.output).reduce((a,b)=>a+b,0)<BUILDINGS.barn.capacity;
+// Each slaughter brings home a carcass and a hide, so leave room for both.
+const space = barn => Object.values(barn.inventory.output).reduce((a,b)=>a+b,0)+2<=BUILDINGS.barn.capacity;
 
 // Livestock keeps pregnant mothers first, in the order of their due dates.
 // Leave four healthy adults even when some of the others are recovering.
@@ -32,9 +33,11 @@ function claim(worker,field,path,village) {
     cancel(){
       // Once slaughtered, settle the load exactly once, even if this
       // worker is reassigned or the pasture is demolished on the way back.
+      // The hide goes to the barn with the carcass for the tannery.
       if (this.carrying) {
         const output=barn.inventory.output;
         output.Carcasses=(output.Carcasses??0)+1;
+        output.Hides=(output.Hides??0)+1;
         this.carrying=false;
       }
       worker.walkPosition=unproject(...this.position);
