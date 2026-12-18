@@ -140,6 +140,7 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
 
   return {
     roads,
+    waterways,
     riverNames: riverNameAnchors(terrain, chunks.waterways, shoreline),
     async loadSubregions(data) {
       subregions = await buildSubregions(data, terrain, waterways, shoreline);

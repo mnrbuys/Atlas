@@ -337,3 +337,16 @@ header{
   #realm-ribbon .realm-ribbon-face{min-width:76px;padding:3px 8px}
   body[data-view="countryside"] footer .touch-hint{display:none}
 }
+
+/* River navigation */
+#map>.river-navigation{position:absolute;inset:0;pointer-events:none}
+.legend:has(details[open]){max-height:calc(100dvh - var(--header) - var(--footer) - 88px);overflow-y:auto;scrollbar-width:thin}
+#navigation-key{border-block:1px solid var(--line);margin:0 0 9px;padding:7px 0;font-size:10px;color:var(--light);line-height:1.65}
+#navigation-classes div{display:flex;gap:7px;align-items:center}
+#navigation-classes div::before{content:"";width:15px;height:4px;border-radius:2px;background:var(--route);outline:1px solid #ffffff80}
+.navigation-limit{color:var(--gold)}
+#navigation-river{width:100%;max-width:185px;font:inherit;color:var(--light);background:#23291f;padding:4px 2px;border:1px solid var(--line);border-radius:3px;margin-top:4px}
+#navigation-summary{color:var(--muted);white-space:pre-line}
+#navigation-summary:not(:empty){margin-top:4px}
+.navigation-tip{position:fixed;pointer-events:none;z-index:12;white-space:pre-line;font-size:11px;line-height:1.6;background:#1b2119f5;border:1px solid #d7b77b88;border-radius:5px;box-shadow:0 3px 12px #14160b55;padding:8px 12px}
+.navigation-tip::first-line{font-weight:650;color:var(--gold);font-size:12px}

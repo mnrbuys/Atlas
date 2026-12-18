@@ -497,3 +497,13 @@ export function geoToTerrain(longitude, latitude) {
 export function geoToTile(longitude, latitude) {
   return geoToTerrain(longitude, latitude).map(value => value * TERRAIN_TILE_SPAN);
 }
+
+// Invert the rotation and scale in geoToTerrain for positions on the atlas.
+export function tileToGeo(u, v) {
+  const a = u / (TERRAIN_SCALE * TERRAIN_TILE_SPAN) - 224.31652547;
+  const b = v / (TERRAIN_SCALE * TERRAIN_TILE_SPAN) - 373.03477338;
+  return [
+    (a * .9743700648 + b * .2249510543) / 83.95690458 / .5735764364 - 4,
+    55 - (b * .9743700648 - a * .2249510543) / 83.95690458,
+  ];
+}

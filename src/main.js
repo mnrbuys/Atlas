@@ -3,6 +3,7 @@ import { TERRAIN_FADE_END, TERRAIN_FADE_START } from "./config.js";
 import { TerrainGen } from "./TerrainGen.js";
 import { bindCameraControls } from "./camera/controls.js";
 import { approach, clamp, fade } from "./math.js";
+import { makeRiverNavigation } from "./render/river-navigation.js";
 import { makeContours } from "./render/contours.js";
 import { makeClouds } from "./render/clouds.js";
 import { createMapRenderer } from "./render/map-renderer.js";
@@ -67,6 +68,7 @@ async function start() {
   const contourToggle = document.getElementById("contours-toggle");
   contourToggle.checked = false;
   const contours = makeContours(map, terrain, contourToggle, document.getElementById("contour-spacing"));
+  const navigation = makeRiverNavigation(map, terrain, renderer, camera);
 
   makePaperGrain();
   makeCompass();
@@ -282,6 +284,7 @@ async function start() {
     renderer.resize(camera.width, camera.height);
     clouds.resize(camera.width, camera.height);
     contours.resize(camera.width, camera.height);
+    navigation.resize();
     fieldTool.resize(camera.width, camera.height);
     roadTool.resize(camera.width, camera.height);
     weatherEffects.resize(camera.width, camera.height);
@@ -355,6 +358,7 @@ async function start() {
     renderer.animate(camera, now, animate, villagersChanged && !redraw, calendar.speed > 0 ? local : null);
     clouds.draw(camera, now, moved);
     contours.draw(camera, now, moved);
+    navigation.draw(pointer);
     fieldTool.draw(now, moved, renderer.fieldLod);
     roadTool.draw(moved);
     inspector.update(camera, renderer.fieldLod);
