@@ -5,7 +5,7 @@ import { STALL_CANOPIES, randomStallAppearance } from "../world/market-stall.js"
 import { fieldCells, fieldContains, fieldOverlapsRect, fieldsOverlap } from "./field-shape.js";
 import { DEPTH, QUAY, assessJetty, assessQuay, harbourLayout, isHarbourStructure } from "./harbour.js";
 import { advanceProduction } from "./production.js";
-import { supplyWorkshops } from "./Haulage.js";
+import { supplyWorkshops, wanted } from "./Haulage.js";
 
 export const BUILD_CATEGORIES = Object.freeze([
   {id:"housing",name:"Housing",icon:"\uD83C\uDFE0"},
@@ -80,12 +80,16 @@ const catalog = [
 const ARCHITECTURE={"water-mill":"mill",blacksmith:"forge",bloomery:"forge",farmhouse:"longhouse","small-farmhouse":"longhouse",granary:"longhouse",barn:"hip-barn",bakery:"bakery","sawyer-yard":"saw-shed","deep-mine":"mine-headgear"};
 // Storage capacity where it differs from the role default.
 const CAPACITY={"small-granary":15,"small-storehouse":30,storehouse:120};
+// Goods a service building keeps on hand. The innkeeper fetches ale from
+// the brew house or a store and keeps up to two barrels' worth of five.
+const STOCKS={tavern:{Ale:5}};
 const FARMHOUSE_WORKERS=new Map([["farmhouse",4],["small-farmhouse",2]]);
 const HOVEL_BEDS={"hovel-2x2":2,"hovel-2x3":3,"hovel-3x3":4};
 export const BUILDINGS=Object.freeze(Object.fromEntries(catalog.map(([id,name,category,width,height,appearance,role,constraint,inputs,outputs])=>[id,{
   id,name,category,width,height,appearance,role,constraint,architecture:ARCHITECTURE[id]??appearance,
   // Every recipe with ingredients draws on real stock; nothing is conjured.
   recipe:outputs?{inputs,outputs,days:constraint==="rock"?6:4,stockBacked:Object.keys(inputs).length>0}:null,
+  stocks:STOCKS[id]??null,
   capacity:CAPACITY[id]??(role==="Storage"||role==="Logistics"?60:20),
   beds:HOVEL_BEDS[id.replace(/-stone$/, "")],
   seats:id==="school"?8:0,
@@ -513,12 +517,29 @@ export class BuildingManager extends EventTarget {
   // what they make themselves.
   productionSources(building){
     const village=this.fieldManager.population?.forSite(building);
-    const inputs=Object.keys(BUILDINGS[building.type]?.recipe?.inputs??{});
+    const inputs=Object.keys(wanted(BUILDINGS[building.type])??{});
     return (village?.sites??[]).filter(site=>{
       if(site===building||site.construction||site.npcTown||!site.inventory?.output)return false;
       const def=BUILDINGS[site.type];
       return def&&(def.role==="Storage"||def.role==="Logistics"||inputs.some(item=>Object.hasOwn(def.recipe?.outputs??{},item)));
     });
+  }
+  // Without a path network, a staffed service building tops up its stock
+  // directly from the settlement, up to two barrels' worth.
+  #restock(building,{stocks,capacity}){
+    const input=building.inventory.input;
+    let room=capacity-total(input);
+    for(const [item,amount] of Object.entries(stocks)){
+      let need=Math.min(amount*2-(input[item]??0),room);
+      for(const source of this.productionSources(building)){
+        if(need<=0)break;
+        const output=source.inventory.output,take=Math.min(need,Math.floor(output[item]??0));
+        if(take<=0)continue;
+        output[item]-=take;
+        input[item]=(input[item]??0)+take;
+        need-=take;room-=take;
+      }
+    }
   }
   advance(tick){
     if(tick<=this.tick)return;const start=this.tick,days=tick-this.tick;this.tick=tick;
@@ -527,8 +548,12 @@ export class BuildingManager extends EventTarget {
     const carried=supplyWorkshops(this.fieldManager.population,this.fieldManager.path,start,tick,BUILDINGS);
     for(const building of this.buildings){
       if(building.construction || !building.workRate || building.type==="builders-workshop")continue;
-      const {recipe,capacity}=BUILDINGS[building.type];
-      if(!recipe){if(!FARMHOUSE_WORKERS.has(building.type))building.activeDays+=days;continue;}
+      const def=BUILDINGS[building.type],{recipe,capacity}=def;
+      if(!recipe){
+        if(def.stocks&&!carried&&!building.npcTown)this.#restock(building,def);
+        if(!FARMHOUSE_WORKERS.has(building.type))building.activeDays+=days;
+        continue;
+      }
       advanceProduction(building,recipe,capacity,days,carried?[]:this.productionSources(building));
     }
   }

@@ -1,5 +1,5 @@
 import { BUILDINGS } from "../systems/BuildingManager.js";
-import { HIGH_MORALE, LOW_MORALE, centre, experience, fullName, generations, isChild, level, occupation, skill, workRate } from "../systems/Villagers.js";
+import { HIGH_MORALE, LOW_MORALE, centre, entertainment, experience, fullName, generations, isChild, level, occupation, skill, workRate } from "../systems/Villagers.js";
 import { project, unproject } from "../world/grid.js";
 import { paintPeasant } from "../render/peasant-art.js";
 
@@ -70,7 +70,7 @@ export function createVillagerInspector(map, camera, population, renderer, focus
   function showRoster(v) {
     const body = page(v.name,"Village register");
     const stats = element("div",null,"register-stats");
-    for (const [label,value] of [["Villagers",v.residents.length],["Morale",v.morale+"%"],["Food portions",v.food]]) {
+    for (const [label,value] of [["Villagers",v.residents.length],["Morale",v.morale+"%"],["Food portions",v.food],["Ale",v.ale]]) {
       const cell = element("div");
       cell.append(element("small",label),element("strong",String(value)));
       stats.append(cell);
@@ -112,7 +112,9 @@ export function createVillagerInspector(map, camera, population, renderer, focus
     }
     if (p.farmTask) {
       const {field,action,bin} = p.farmTask;
-      const activity = p.farmTask.slaughter ? (p.farmTask.carrying ? "Returning a carcass to the barn" :
+      // Workshop and tavern supply runs have no field.
+      const activity = p.farmTask.haul ? (p.farmTask.load ? action+" to "+siteName(p.farmTask.site) : action+" at "+siteName(p.farmTask.source)) :
+        p.farmTask.slaughter ? (p.farmTask.carrying ? "Returning a carcass to the barn" :
         (action ? "Slaughtering surplus livestock at " : "Collecting surplus livestock at ")+field.name) :
         p.farmTask.feed ? (action === "Carrying" ? "Bringing feed to "+field.name : "Collecting feed at granary #"+bin.id) :
         p.farmTask.unloading ? "Unloading at granary #"+bin.id :
@@ -126,10 +128,12 @@ export function createVillagerInspector(map, camera, population, renderer, focus
     bar.max = 100; bar.low = LOW_MORALE; bar.high = HIGH_MORALE; bar.optimum = 100; bar.value = p.morale;
     bar.setAttribute("aria-label","Morale");
     body.append(morale,bar);
+    const cheer = entertainment(p);
     for (const [label,value,good] of [
       ["Housing",p.home ? "Hovel" : "Homeless",p.home],
       ["Food",p.hunger ? p.hunger+" days without food" : "Fed",!p.hunger],
       ["Service",p.service ? "Church" : "No church",p.service],
+      ["Entertainment",isChild(p) ? "Children's games" : cheer ? "Ale at the tavern" : "No tavern or ale",cheer > 0],
     ]) {
       const line = element("div",null,"need-line");
       line.append(element("span",label),element("b",value,good ? "" : "shortage"));
