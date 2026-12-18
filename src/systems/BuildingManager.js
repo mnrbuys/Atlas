@@ -418,7 +418,7 @@ export class BuildingManager extends EventTarget {
       if(depth!==DEPTH.LAND&&inset(edge,u,v)>=PLACEMENT_CELL_SIZE)return blocked("Only the jetty row can stand in the water — move the fishery back onto the bank.");
     }
     if(this.#occupiedCell)for(const [x,y] of cells){
-      const index=terrain.index(Math.floor(x),Math.floor(y));
+      const index=this.terrain.index(Math.floor(x),Math.floor(y));
       const reason=this.#occupiedCell(x,y,index,PLACEMENT_CELL_SIZE);
       if(reason&&!WATER_REASON.test(reason))return blocked(reason);
     }
