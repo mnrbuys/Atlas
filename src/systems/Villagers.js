@@ -11,6 +11,20 @@ const STARVATION = 21;
 const PORTIONS = 24;
 export const HIGH_MORALE = 85;
 export const LOW_MORALE = 75;
+// Morale out of 100: a home 30, a church 15, a full belly 40 and an
+// evening at the tavern 15. Without a tavern adults top out at 85, just
+// enough to attract newcomers; ale gives the village some slack.
+const MORALE_HOME = 30;
+const MORALE_SERVICE = 15;
+const MORALE_FOOD = 40;
+const MORALE_PER_HUNGRY_DAY = 8;
+export const ENTERTAINMENT = 15;
+// Adults go back to the tavern every other day. Without ale the good
+// cheer fades over five days.
+export const ENTERTAINMENT_FADE = 3;
+const THIRSTY = ENTERTAINMENT - 2 * ENTERTAINMENT_FADE;
+// One unit of ale is a barrel's worth of servings.
+export const ALE_SERVINGS = 8;
 // New settlers bring three months of provisions and stay through their
 // first year, even while they are still sleeping in the open. Before the
 // stores run out they need a hunter's lodge, a fishery or farms; they can
@@ -47,6 +61,8 @@ export const level = p => experience(p) >= 180 ? 2 : experience(p) >= 60 ? 1 : 0
 export const skill = p => SKILLS[level(p)];
 export const workRate = p => [1, 1.25, 1.5][level(p)];
 export const centre = b => [(b.u0 + b.u1)/2, (b.v0 + b.v1)/2];
+// Children amuse themselves; adults need ale at a staffed tavern.
+export const entertainment = p => isChild(p) ? ENTERTAINMENT : Math.round(p.entertainment ?? 0);
 const beds = b => BUILDINGS[b.type].beds ?? 0;
 const church = b => BUILDINGS[b.type].role === "Worship";
 const foodUnits = b => FOOD.reduce((n, item) => n + (b.inventory.output[item] ?? 0), 0);
@@ -68,6 +84,8 @@ export class Village {
   records = [];
   history = [];
   portions = 0;
+  // Servings left in the barrel the innkeeper has broached.
+  aleServings = 0;
   heatReserve = STARTER_HEAT;
   unheatedHearths = 0;
   elapsed = 0;
@@ -110,7 +128,7 @@ export class Village {
       id, key, gender, age, name:choose(names[gender],key,1), surname, family, parents, status,
       tier:"Peasant", spouse:null, children:[], home:null, school:null, work:null,
       birthday:Math.floor(hash(key,2)*YEAR), lifespan:65 + Math.floor(hash(key,3)*21),
-      education:0, practice:{}, hunger:0, morale:100,
+      education:0, practice:{}, hunger:0, morale:100, entertainment:0,
     };
     const used = new Set(this.records.filter(other => other.surname === surname).map(other => other.name));
     if (used.has(p.name)) p.name = names[gender].find(name => !used.has(name)) ?? p.name;
@@ -161,6 +179,9 @@ export class Village {
   workers(site) { return this.residents.filter(p => p.work === site); }
   pupils(site) { return this.residents.filter(p => p.school === site); }
   get homes() { return this.sites.filter(beds); }
+  // Taverns open only once built and staffed by an innkeeper.
+  get taverns() { return this.sites.filter(b => b.type === "tavern" && !b.construction && b.workRate > 0); }
+  get ale() { return this.taverns.reduce((n,b) => n + Math.floor(b.inventory.input.Ale ?? 0), 0); }
   get food() { return this.portions + this.sites.reduce((n,b) => n + foodUnits(b)*PORTIONS, 0); }
   get morale() {
     return Math.round(this.residents.reduce((n,p) => n + p.morale, 0) / (this.residents.length || 1));
@@ -202,7 +223,8 @@ export class Village {
       }
       if (!this.sites.includes(p.school) || !isChild(p)) p.school = null;
       p.service = service;
-      p.morale = (p.home ? 30 : 0) + (service ? 20 : 0) + Math.max(0, 50 - p.hunger*10);
+      p.morale = (p.home ? MORALE_HOME : 0) + (service ? MORALE_SERVICE : 0)
+        + Math.max(0, MORALE_FOOD - p.hunger*MORALE_PER_HUNGRY_DAY) + entertainment(p);
     }
     this.staffing();
     this.revision++;
@@ -263,6 +285,21 @@ export class Village {
       this.portions = PORTIONS;
     }
     this.portions--;
+    return true;
+  }
+
+  // Pour one serving at a staffed tavern, broaching a new unit of ale from
+  // its cellar when the last one is empty.
+  drink() {
+    const taverns = this.taverns;
+    if (!taverns.length) return false;
+    if (!this.aleServings) {
+      const tavern = taverns.find(b => (b.inventory.input.Ale ?? 0) >= 1);
+      if (!tavern) return false;
+      tavern.inventory.input.Ale--;
+      this.aleServings = ALE_SERVINGS;
+    }
+    this.aleServings--;
     return true;
   }
 
@@ -333,6 +370,12 @@ export class Village {
       if (p.hunger >= STARVATION) { this.remove(p,"Died of starvation"); continue; }
       if (p.school && isChild(p)) p.education = Math.min(180, p.education + (p.school.workRate || .5));
       this.learnTrade(p);
+    }
+    // Adults who have not been to the tavern since yesterday call in for ale.
+    for (const p of this.residents) {
+      if (isChild(p)) continue;
+      p.entertainment = Math.max(0, (p.entertainment ?? 0) - ENTERTAINMENT_FADE);
+      if (p.entertainment <= THIRSTY && this.drink()) p.entertainment = ENTERTAINMENT;
     }
     for (const p of heatHouseholds(this, day)) this.remove(p,"Died of cold exposure");
     this.refresh();

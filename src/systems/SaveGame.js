@@ -27,7 +27,7 @@ export function captureBaseline({buildings, fields, roadManager}) {
 }
 
 const PERSON_FIELDS = ["id","key","gender","age","name","surname","family","status","tier","birthday",
-  "lifespan","education","hunger","morale","service","lastPractice","coldDays"];
+  "lifespan","education","hunger","morale","service","lastPractice","coldDays","entertainment"];
 // Gardens also keep their care, part-grown produce and running harvest count.
 // Pastures keep their herd (birth days) and the due days of expected young.
 const FIELD_STATE = ["name","crop","fertility","autoFallow","produce","product","delivered","plowRequested",
@@ -39,7 +39,7 @@ function saveVillage(village, ref) {
     lastSlaughter: {...village.lastSlaughter},
     starterHerds: [...(village.starterHerds ?? [])],
     name: village.name, seed: village.seed, u: village.u, v: village.v,
-    portions: village.portions, elapsed: village.elapsed, nextFamily: village.nextFamily,
+    portions: village.portions, aleServings: village.aleServings, elapsed: village.elapsed, nextFamily: village.nextFamily,
     heatReserve: village.heatReserve, unheatedHearths: village.unheatedHearths,
     history: [...village.history], grace: village.grace, square: clone(village.square),
     sites: village.sites.map(ref).filter(i => i !== null),
@@ -62,6 +62,7 @@ export function serializeGame({calendar, buildings, fields, roadManager, populat
     if (slaughterTask?.carrying && inventories.has(slaughterTask.barn)) {
       const output=inventories.get(slaughterTask.barn).output;
       output.Carcasses=(output.Carcasses??0)+1;
+      output.Hides=(output.Hides??0)+1;
     }
     if (feedTask?.load && inventories.has(feedTask.bin))
       inventories.get(feedTask.bin).output[feedTask.item] += feedTask.load;
@@ -109,7 +110,7 @@ function restoreVillage(data, sites) {
   Object.assign(village, {
     lastSlaughter: {...data.lastSlaughter},
     starterHerds: [...(data.starterHerds ?? [])],
-    portions: data.portions, elapsed: data.elapsed, nextFamily: data.nextFamily,
+    portions: data.portions, aleServings: data.aleServings ?? 0, elapsed: data.elapsed, nextFamily: data.nextFamily,
     heatReserve: data.heatReserve ?? STARTER_HEAT, unheatedHearths: data.unheatedHearths ?? 0,
     history: data.history ?? [], grace: data.grace ?? 0, square: data.square ?? null,
   });
@@ -124,6 +125,7 @@ function restoreVillage(data, sites) {
     p.children = r.children.map(id => people.get(id)).filter(Boolean);
     p.spouse = people.get(r.spouse) ?? null;
     p.coldDays ??= 0;
+    p.entertainment ??= 0;
     if (p.lastPractice === null) p.lastPractice = p.work?.activeDays ?? 0;
   }
   village.records = [...people.values()].sort((a, b) => a.id - b.id);
