@@ -28,8 +28,8 @@ const TRADES = {
   barn:"Herdsman", "cow-pasture":"Cowherd", "sheep-pasture":"Shepherd", "horse-pasture":"Groom",
   dairy:"Dairy worker", butcher:"Butcher", tannery:"Tanner", "logging-camp":"Woodcutter",
   "firewood-yard":"Wood splitter", "sawyer-yard":"Sawyer", "charcoal-burner":"Charcoal burner", woodworker:"Woodworker",
-  "hunters-lodge":"Hunter", fishery:"Fisher", "fish-pond":"Fisher", "salt-house":"Salt maker",
-  smokehouse:"Fish smoker", "surface-mine":"Miner", "deep-mine":"Miner", mason:"Mason",
+  "hunters-lodge":"Hunter", fishery:"Fisher", "fish-pond":"Fisher", saltern:"Salter", "salt-house":"Salt maker",
+  smokehouse:"Fish smoker", "surface-mine":"Miner", "deep-mine":"Miner", quarry:"Quarryman", "clay-pit":"Clay digger", mason:"Mason",
   "potters-workshop":"Potter", bloomery:"Smelter", blacksmith:"Blacksmith",
   "small-storehouse":"Storekeeper", storehouse:"Storekeeper", "trade-house":"Merchant", "market-stall":"Trader",
 };

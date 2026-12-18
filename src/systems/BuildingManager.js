@@ -5,6 +5,7 @@ import { STALL_CANOPIES, randomStallAppearance } from "../world/market-stall.js"
 import { fieldCells, fieldContains, fieldOverlapsRect, fieldsOverlap } from "./field-shape.js";
 import { DEPTH, QUAY, assessJetty, assessQuay, harbourLayout, isHarbourStructure } from "./harbour.js";
 import { advanceProduction } from "./production.js";
+import { supplyWorkshops } from "./Haulage.js";
 
 export const BUILD_CATEGORIES = Object.freeze([
   {id:"housing",name:"Housing",icon:"\uD83C\uDFE0"},
@@ -38,7 +39,9 @@ const catalog = [
   ["bakery","Bakery","food",4,4,"workshop","Food Production",null,{Flour:2,Firewood:1},{Bread:3}],
   ["malthouse","Malthouse","food",4,6,"workshop","Mid Production",null,{Barley:2},{Malt:2}],
   ["brew-house","Brew House","food",4,5,"workshop","Food Production",null,{Malt:2},{Ale:2}],
-  ["barn","Barn","livestock",4,6,"barn","Storage"],
+  // The barn stores carcasses and hides from slaughter, and its herdsman
+  // turns wheat grain from the granary into fodder for the pastures.
+  ["barn","Barn","livestock",4,6,"barn","Storage",null,{"Wheat Grain":2},{Fodder:2}],
   ["cow-pasture","Cow Pasture","livestock",12,8,"pasture","Husbandry",null,{Fodder:1},{"Raw Milk":2}],
   ["sheep-pasture","Sheep Pasture","livestock",12,8,"pasture","Husbandry",null,{Fodder:1},{Wool:2}],
   ["dairy","Dairy","livestock",4,4,"cottage","Food Production",null,{"Raw Milk":2},{Cheese:1}],
@@ -52,10 +55,15 @@ const catalog = [
   ["hunters-lodge","Hunter's Lodge","gathering",4,4,"cottage","Gathering",null,{},{Game:1}],
   ["fishery","Fishery","gathering",4,5,"yard","Gathering","water",{},{Fish:2}],
   ["fish-pond","Fish Pond","gathering",8,8,"pond","Husbandry",null,{},{Fish:1}],
+  // Coastal salt pans: seawater is let in at high tide and left to
+  // concentrate into brine for the salt house.
+  ["saltern","Saltern","gathering",5,5,"pond","Extraction","water",{},{Brine:2}],
   ["salt-house","Salt House","gathering",4,5,"workshop","Gathering",null,{Brine:2},{Salt:1}],
   ["smokehouse","Smokehouse","gathering",3,4,"kiln","Food Production",null,{Fish:2,Firewood:1},{"Smoked Fish":2}],
   ["surface-mine","Surface Mine","mining",4,4,"quarry","Extraction","rock",{},{Ore:1}],
   ["deep-mine","Deep Mine","mining",5,5,"quarry","Extraction","rock",{},{Ore:2}],
+  ["quarry","Quarry","mining",5,5,"quarry","Extraction","rock",{},{Stone:2}],
+  ["clay-pit","Clay Pit","mining",4,4,"quarry","Extraction","water",{},{Clay:2}],
   ["mason","Mason","mining",5,5,"yard","Crafting",null,{Stone:2},{"Cut Stone":2}],
   ["potters-workshop","Potter's Workshop","mining",4,5,"kiln","Crafting",null,{Clay:2,Firewood:1},{Pottery:2}],
   ["bloomery","Bloomery","mining",4,4,"kiln","Mid Production",null,{Ore:2,Charcoal:1},{"Iron Bloom":1}],
@@ -76,12 +84,14 @@ const FARMHOUSE_WORKERS=new Map([["farmhouse",4],["small-farmhouse",2]]);
 const HOVEL_BEDS={"hovel-2x2":2,"hovel-2x3":3,"hovel-3x3":4};
 export const BUILDINGS=Object.freeze(Object.fromEntries(catalog.map(([id,name,category,width,height,appearance,role,constraint,inputs,outputs])=>[id,{
   id,name,category,width,height,appearance,role,constraint,architecture:ARCHITECTURE[id]??appearance,
-  recipe:outputs?{inputs,outputs,days:constraint==="rock"?6:4,stockBacked:id==="firewood-yard"||id==="butcher"}:null,
+  // Every recipe with ingredients draws on real stock; nothing is conjured.
+  recipe:outputs?{inputs,outputs,days:constraint==="rock"?6:4,stockBacked:Object.keys(inputs).length>0}:null,
   capacity:CAPACITY[id]??(role==="Storage"||role==="Logistics"?60:20),
   beds:HOVEL_BEDS[id.replace(/-stone$/, "")],
   seats:id==="school"?8:0,
   // Waterfront works are infrastructure: nobody is employed on a bare quay.
-  workerCapacity:role==="Housing"||role==="Harbour"?0:id==="builders-workshop"?3:FARMHOUSE_WORKERS.get(id)??(outputs?2:1),
+  // A barn keeps one herdsman, as before it made fodder.
+  workerCapacity:role==="Housing"||role==="Harbour"?0:id==="builders-workshop"?3:id==="barn"?1:FARMHOUSE_WORKERS.get(id)??(outputs?2:1),
   // Quays and jetties tile the grid, so they only turn in 90° steps.
   squareOnly:constraint==="waterfront",
 }])));
@@ -104,6 +114,9 @@ const hasInputs=(buffer,items)=>Object.entries(items).every(([name,count])=>(buf
 // Placement-obstacle reasons that only mean "this cell is wet"; waterfront
 // works are meant to stand there, so those are not obstacles for them.
 const WATER_REASON=/water|river/i;
+// Which kinds of water each waterside building refuses, and what it gains.
+const WATER_REFUSES={"water-mill":["lake"],saltern:["river","lake"],"clay-pit":["sea"]};
+const WATER_USE={"water-mill":" · 100% waterwheel efficiency",saltern:" · Tidal salt pans","clay-pit":" · Bankside clay beds"};
 
 // A diagonal side of n grid steps is n·√2 cells long. Pick the step count
 // whose length is closest to (and never much shorter than) the square side.
@@ -242,18 +255,20 @@ export function productionStatus(building, sources=[]){
   if(building.productionPaused)return "Paused · "+Math.floor(building.progress/recipe.days*100)+"%";
   if(!building.workRate)return "Waiting for workers";
   if(total(building.inventory.output)+total(recipe.outputs)>capacity)return "Output buffer full";
-  if(!hasInputs(building.inventory.input,recipe.inputs)){
-    if(recipe.stockBacked && Object.entries(recipe.inputs).some(([item,amount]) =>
-      (building.inventory.input[item]??0)+sources.reduce((sum,site)=>sum+(site.inventory.output[item]??0),0)<amount)){
-      return building.type==="butcher" ? "Waiting for carcasses from a barn" : "Waiting for logs";
-    }
-    return "Ready · Automatic batching";
+  const {input}=building.inventory;
+  if(!hasInputs(input,recipe.inputs)){
+    const lacking=Object.entries(recipe.inputs).filter(([item,amount])=>(input[item]??0)<amount).map(([item])=>item);
+    const none=lacking.filter(item=>(input[item]??0)+sources.reduce((sum,site)=>sum+(site.inventory.output[item]??0),0)<recipe.inputs[item]);
+    if(none.length)return building.type==="butcher"?"Waiting for carcasses from a barn":"Waiting for "+none.join(" and ")+" in a store or producer";
+    return "Workers collecting "+lacking.join(" and ");
   }
   return "Working · "+Math.floor(building.progress/recipe.days*100)+"%";
 }
 const HINTS={water:"Needs a footprint edge at the waterline.",rock:"Needs mountain, crag, or limestone across its footprint.",wood:"Needs ancient woodland on or beside the footprint.",
   [QUAY]:"Dry ground or water. Neighbouring quays join into one deck; three in a line beside open water make a berth.",
-  "wooden-jetty":"Runs from the bank or a quay out over the water, with a berth along each side."};
+  "wooden-jetty":"Runs from the bank or a quay out over the water, with a berth along each side.",
+  saltern:"Needs a footprint edge on the coast or an estuary.",
+  "clay-pit":"Needs a footprint edge on a river or lake bank."};
 export function placementHint(type){return HINTS[type]??HINTS[BUILDINGS[type].constraint]??"Needs clear, dry land.";}
 export class BuildingManager extends EventTarget {
   buildings=buildings;projects=new Set();selected=null;berths=[];#nextId=1;#occupiedCell=null;#waterAccess=null;#waterProbe=null;
@@ -339,8 +354,8 @@ export class BuildingManager extends EventTarget {
       const water=this.#waterAccess
         ? millWaterAccess(rect,this.#waterAccess)
         : touches(index=>terrain.channel[index])?"river":touches(index=>terrain.estuary[index])?"estuary":touches(index=>!terrain.land[index])?"sea":touches(index=>terrain.lake?.[index])?"lake":null;
-      if(!water || (type === "water-mill" && (water.kind ?? water) === "lake")) return blocked(placementHint(type));
-      waterEdge=water.edge;status="Adjacent to "+(water.kind??water)+(type==="water-mill"?" · 100% waterwheel efficiency":" · Fishing access");
+      if(!water || (WATER_REFUSES[type]??[]).includes(water.kind ?? water)) return blocked(placementHint(type));
+      waterEdge=water.edge;status="Adjacent to "+(water.kind??water)+(WATER_USE[type]??" · Fishing access");
     }
     if(this.#occupiedCell)for(const [x,y] of cells){
       const index=terrain.index(Math.floor(x),Math.floor(y));
@@ -487,23 +502,37 @@ export class BuildingManager extends EventTarget {
   demolish(building){const index=this.buildings.indexOf(building);if(index<0)return;this.#release(building);this.buildings.splice(index,1);
     if(isHarbourStructure(building.type))this.#refreshHarbour();
     if(this.selected===building)this.select(null);this.dispatchEvent(new CustomEvent("footprintchange",{detail:building}));}
-  stockBatch(building){if(building.construction||building.productionPaused)return false;const {recipe,capacity}=BUILDINGS[building.type];if(!recipe||recipe.stockBacked||total(building.inventory.input)+total(recipe.inputs)>capacity)return false;for(const [item,amount] of Object.entries(recipe.inputs))building.inventory.input[item]=(building.inventory.input[item]??0)+amount;return true;}
+  // Inputs can no longer be added by hand; workers must fetch real stock.
+  stockBatch(){return false;}
   setProductionPaused(building, paused){
     if(!building || building.construction || building.npcTown || !BUILDINGS[building.type]?.recipe || !this.buildings.includes(building))return false;
     building.productionPaused=Boolean(paused);
     return true;
   }
+  // Stores, granaries and barns hold anything; other buildings only give up
+  // what they make themselves.
   productionSources(building){
     const village=this.fieldManager.population?.forSite(building);
-    return (village?.sites??[]).filter(site=>site!==building&&!site.construction&&!site.npcTown&&site.inventory?.output);
+    const inputs=Object.keys(BUILDINGS[building.type]?.recipe?.inputs??{});
+    return (village?.sites??[]).filter(site=>{
+      if(site===building||site.construction||site.npcTown||!site.inventory?.output)return false;
+      const def=BUILDINGS[site.type];
+      return def&&(def.role==="Storage"||def.role==="Logistics"||inputs.some(item=>Object.hasOwn(def.recipe?.outputs??{},item)));
+    });
   }
   advance(tick){
-    if(tick<=this.tick)return;const days=tick-this.tick;this.tick=tick;
+    if(tick<=this.tick)return;const start=this.tick,days=tick-this.tick;this.tick=tick;
+    // Workers carry ingredients along the footpaths. Without a path network
+    // (tests, or before the map is ready) draw directly on settlement stock.
+    const carried=supplyWorkshops(this.fieldManager.population,this.fieldManager.path,start,tick,BUILDINGS);
     for(const building of this.buildings){
       if(building.construction || !building.workRate || building.type==="builders-workshop")continue;
       const {recipe,capacity}=BUILDINGS[building.type];
       if(!recipe){if(!FARMHOUSE_WORKERS.has(building.type))building.activeDays+=days;continue;}
-      advanceProduction(building,recipe,capacity,days,recipe.stockBacked?this.productionSources(building):undefined);
+      const before=building.activeDays;
+      advanceProduction(building,recipe,capacity,days,carried?[]:this.productionSources(building));
+      // The herdsman keeps practising husbandry whether or not fodder is milled.
+      if(building.type==="barn")building.activeDays=before+days;
     }
   }
 }
