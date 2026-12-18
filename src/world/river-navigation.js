@@ -9,14 +9,18 @@ import { NAVIGABLE_FLOW, RIVER_FLOW } from "./drainage.js";
 const KM = 111.2 / (83.95690458 * MAP_SCALE);
 export const classes = [
   null,
-  {name:"Minor", width:12, depth:1.2, colour:"#66e7f0", craft:"Shallow-draught boats"},
-  {name:"Navigable", width:20, depth:1.5, colour:"#1785ed", craft:"Merchant boats"},
-  {name:"Major", width:40, depth:2.5, colour:"#183e99", craft:"Large barges"},
+  {name:"Minor", width:12, depth:1.2, maxGrade:1, colour:"#66e7f0", craft:"Shallow-draught boats"},
+  {name:"Navigable", width:20, depth:1.5, maxGrade:.8, colour:"#1785ed", craft:"Merchant boats"},
+  {name:"Major", width:40, depth:2.5, maxGrade:.65, colour:"#183e99", craft:"Large barges"},
 ];
 
-export function navigationClass(width,depth,grade) {
-  if (!(grade<=1)) return 0;
-  for(let i=3;i>0;i--) if(width>=classes[i].width && depth>=classes[i].depth) return i;
+// A downstream bottleneck limits the largest boat that can get here.
+// Test every smaller vessel, including on side branches and steeper reaches.
+export function navigationClass(width, depth, grade, downstreamTier = 3) {
+  for (let tier = downstreamTier; tier > 0; tier--) {
+    const boat = classes[tier];
+    if (width >= boat.width && depth >= boat.depth && grade <= boat.maxGrade) return tier;
+  }
   return 0;
 }
 
@@ -41,17 +45,52 @@ function lakePoint(i) {
   return {x,y};
 }
 
-// Use a low envelope of the valley floor so individual high bank pixels
-// don't masquerade as rapids. Compare over ten km, or to the mouth for
-// shorter channels. A sustained 6 m step in one km also blocks traffic.
-function grade(reach) {
-  let lower=reach, km=0, rapid=false;
-  while(lower.below && km<10){
-    km+=lower.km;
-    lower=lower.below;
-    if(km<=1 && reach.bed-lower.bed>=6) rapid=true;
+// Use the valley floor over the last kilometre to suppress bank pixels.
+// Require two kilometres of high ground to confirm a sudden step. Mark the
+// foot before classifying any routes so a later branch cannot undo a stop.
+function profile(node, guides) {
+  node.floor = node.bed = node.height;
+  let lower = node, km = 0;
+  while (lower.below && km < 10) {
+    const previousKm = km;
+    km += lower.km;
+    lower = lower.below;
+    if (km <= 1) node.floor = Math.min(node.floor, lower.height);
+    if (previousKm < 2) node.bed = Math.min(node.bed, lower.height);
   }
-  return rapid ? Infinity : Math.max(0,reach.bed-lower.bed)/Math.max(5,km);
+  // Mapped Bristol tidal courses already have a monotone routing bed.
+  node.tidal = guides?.has(node.i);
+  node.slope = node.tidal ? 0 : Math.max(0, node.floor - lower.floor) / Math.max(5, km);
+  if (node.tidal) return;
+  for (let p = node, distance = 0; p.below; p = p.below) {
+    distance += p.km;
+    if (distance > 1) break;
+    if (node.bed - p.below.bed < 6) continue;
+    let foot = node;
+    while (foot.below && !foot.below.tidal && foot.below.height >= node.bed) foot = foot.below;
+    foot.rapid = true;
+    break;
+  }
+}
+
+// Smooth the slope by channel distance, up to two km either side. Stop
+// looking upstream at forks so a steep tributary cannot close the main stem.
+function meanSlope(node) {
+  if (node.tidal) return 0;
+  let total = 0, distance = 0;
+  for (const upstream of [true, false]) {
+    let remaining = 2;
+    let p = upstream ? node : node.below;
+    while (p && remaining > 0) {
+      const span = Math.min(p.km, remaining);
+      total += p.slope * span;
+      distance += span;
+      remaining -= span;
+      if (upstream && p.above.length !== 1) break;
+      p = upstream ? p.above[0] : p.below;
+    }
+  }
+  return total / distance;
 }
 
 // Approximate pre-improvement limits. Snap to the nearest mapped channel
@@ -67,11 +106,18 @@ export function navigationRoutes(terrain,waterways,rivers=[]) {
   const {channel,flow,downstream,land,lake,elevation}=terrain;
   const names=new Map();
   for(const river of rivers)for(const section of river.sections)names.set(section.points,river.name);
-  const nodes=new Map(), mouths=[];
+  const nodes=new Map(), mouths=[], undersized=new Set();
   for(let i=0;i<channel.length;i++){
-    if(!land[i] || (!channel[i] && !lake[i]) || flow[i]<RIVER_FLOW) continue;
+    if(!land[i] || (!channel[i] && !lake[i])) continue;
+    if(flow[i]<RIVER_FLOW){
+      if(channel[i] && channel[downstream[i]]===2)undersized.add(downstream[i]);
+      continue;
+    }
     const {width,depth}=dimensions(flow[i]);
-    if(!navigationClass(width,depth,0)) continue;
+    if(!navigationClass(width,depth,0)){
+      undersized.add(downstream[i]);
+      continue;
+    }
     const next=downstream[i];
     if(next<0 || next>=land.length)continue;
     let points=waterways.centerline(i);
@@ -91,32 +137,32 @@ export function navigationRoutes(terrain,waterways,rivers=[]) {
       if(node.below && !node.below.barrier)node.below.above.push(node);
     }
   }
-  // Flood inland from actual outlets. Disconnected components, cycles and
-  // every reach above a failed check stay out of the navigable network.
-  const queue=[...mouths];
-  for(const node of queue){
-    node.bed=node.height;
-    for(let p=node,km=0;p.below && km<2;p=p.below){
-      km+=p.km;
-      node.bed=Math.min(node.bed,p.below.height);
-    }
-    // The surveyed Bristol tidal guides have a monotone routing bed.
-    // Keep their DEM heights in the envelope to avoid a false step upstream.
-    node.grade=terrain.riverGuides?.has(node.i)?0:grade(node);
-    node.tier=Math.min(node.below?.tier??3,navigationClass(node.width,node.depth,node.grade));
-    if(node.grade===Infinity){
-      // The low envelope delays the detection of a sustained step. Trim
-      // the plateau back to its foot so the line cannot climb the drop.
-      for(let p=node.below;p && !terrain.riverGuides?.has(p.i) && p.height>=node.bed;p=p.below) p.tier=0;
-    }
-    if(!node.tier) continue;
+  // Visit only reaches connected to the sea, downstream before upstream.
+  const queue = [...mouths];
+  for (const node of queue) {
+    profile(node, terrain.riverGuides);
     queue.push(...node.above);
+  }
+  for (const node of queue) {
+    node.grade = meanSlope(node);
+    node.tier = node.rapid ? 0 : navigationClass(
+      node.width, node.depth, node.grade, node.below?.tier ?? 3
+    );
   }
   // Longest usable arm determines whether a branch can sustain a full
   // five-kilometre trip of its own, excluding its parent's mileage.
   for(const node of queue.reverse()){
     if(!node.tier) continue;
-    node.above=node.above.filter(p=>p.tier).sort((a,b)=>flow[b.i]-flow[a.i]);
+    node.above.sort((a,b)=>flow[b.i]-flow[a.i]);
+    const next=node.above[0];
+    node.above=node.above.filter(p=>p.tier);
+    if(!node.above.length) {
+      if(node.barrier) node.stop="Historical limit · "+node.barrier;
+      else if(next?.rapid) node.stop="Estimated rapids";
+      else if(next) node.stop="Gradient exceeds 1 m/km";
+      else if(undersized.has(node.i)) node.stop="Channel too shallow or narrow";
+      else node.stop="Mapped channel ends";
+    }
     node.span=node.km+Math.max(0,...node.above.map(p=>p.span));
   }
   const routes=[], starts=mouths.filter(p=>p.tier && p.span>=5);
@@ -133,9 +179,23 @@ export function navigationRoutes(terrain,waterways,rivers=[]) {
       node=main;
     }
     const name=[...votes].sort((a,b)=>b[1]-a[1])[0]?.[0];
-    routes.push({name,km,reaches,limit:reaches.at(-1).points[0]});
+    routes.push({name,km,reaches,limit:reaches.at(-1).points[0],limits:boatLimits(reaches)});
   }
   nameRoutes(routes);
   addTidalApproaches(terrain,routes);
   return routes;
+}
+
+// Distances are cumulative from the mouth or confluence. A class that
+// cannot enter the route has no limit, even if the river widens later.
+export function boatLimits(reaches) {
+  const limits = [];
+  let km = 0;
+  for (const reach of reaches) {
+    km += reach.km;
+    for (let tier = 1; tier <= reach.tier; tier++) {
+      limits[tier] = {km, point:reach.points[0], reach};
+    }
+  }
+  return limits;
 }

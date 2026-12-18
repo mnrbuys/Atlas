@@ -350,3 +350,7 @@ header{
 #navigation-summary:not(:empty){margin-top:4px}
 .navigation-tip{position:fixed;pointer-events:none;z-index:12;white-space:pre-line;font-size:11px;line-height:1.6;background:#1b2119f5;border:1px solid #d7b77b88;border-radius:5px;box-shadow:0 3px 12px #14160b55;padding:8px 12px}
 .navigation-tip::first-line{font-weight:650;color:var(--gold);font-size:12px}
+#navigation-classes button{font:inherit;font-variant-numeric:tabular-nums;margin-left:auto;padding:2px 4px;line-height:1.4;border:1px solid transparent;border-radius:3px;background:transparent;color:var(--gold)}
+#navigation-classes button:is(:hover,[aria-pressed="true"]):enabled{border-color:var(--line);background:#ffffff14}
+#navigation-classes div+div{margin-top:2px}
+#navigation-summary{max-width:200px}

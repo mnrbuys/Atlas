@@ -35,8 +35,9 @@ function describe(route, reach, limit) {
     reach.estuary ?? route.name,
     type.name+" · "+type.craft,
     reach.estuary ? "River mouth · "+size : size,
-    limit ? "Upstream limit · "+coordinates(route.limit) : Math.round(route.km)+" km along "+route.name,
-    ...(reach.barrier ? ["Historical estimate · "+reach.barrier] : []),
+    ...(reach.estuary ? [] : ["Gradient · "+reach.grade.toFixed(2)+" m/km"]),
+    ...(limit ? ["Upstream limit · "+coordinates(route.limit),reach.stop]
+      : ["Range · "+route.limits[reach.tier].km.toFixed(1)+" km along "+route.name]),
   ].join("\n");
 }
 
@@ -53,11 +54,19 @@ export function makeRiverNavigation(map, terrain, renderer, camera) {
   tip.className="navigation-tip";
   tip.hidden=true;
   document.body.append(tip);
-  for(const type of classes.slice(1).reverse()){
+  const ranges=[];
+  for(let tier=3;tier>=1;tier--){
+    const type=classes[tier];
     const row=document.createElement("div");
     row.style.setProperty("--route",type.colour);
     row.textContent=type.craft;
-    row.title="At least "+type.width+" m wide and "+type.depth+" m deep";
+    row.title="At least "+type.width+" m wide and "+type.depth+" m deep, up to "+type.maxGrade+" m/km";
+    const range=document.createElement("button");
+    range.type="button";
+    range.hidden=true;
+    range.addEventListener("click",()=>focusLimit(tier));
+    row.append(range);
+    ranges[tier]=range;
     document.getElementById("navigation-classes").append(row);
   }
 
@@ -83,18 +92,34 @@ export function makeRiverNavigation(map, terrain, renderer, camera) {
     tip.hidden=true;
     dirty=true;
   });
-  select.addEventListener("change",()=>{
+  let selectedTier=1;
+  function focusLimit(tier){
     const route=routes[select.value];
-    const end=route?.reaches.at(-1);
-    summary.textContent=route ? [
-      end.barrier && "Near "+end.barrier,
-      coordinates(route.limit),
-      classes[end.tier].craft+" · est. "+end.depth.toFixed(1)+" m deep",
-    ].filter(Boolean).join("\n") : "";
-    if(route)camera.flyTo(route.limit.x,route.limit.y,.07);
-    if(camera.narrow && route)document.getElementById("biome-legend").open=false;
+    const limit=route?.limits[tier];
+    selectedTier=tier;
+    for(let i=1;i<classes.length;i++){
+      const range=ranges[i], entry=route?.limits[i];
+      range.hidden=!route;
+      range.disabled=!entry;
+      range.textContent=entry ? entry.km.toFixed(1)+" km" : "—";
+      range.title=entry ? "Jump to limit for "+classes[i].craft.toLowerCase() : "No passage";
+      range.setAttribute("aria-label",classes[i].craft+" · "+(entry?range.textContent:"No passage"));
+      range.setAttribute("aria-pressed",String(!!entry && i===tier));
+    }
+    summary.textContent="";
+    if(limit){
+      const end=route.reaches.at(-1);
+      const reason=limit.point===route.limit ? end.stop : "Smaller craft continue upstream";
+      summary.textContent=coordinates(limit.point)+"\n"+reason;
+      // Short final stretches can be only a few pixels at regional scale.
+      const next=route.limits[tier+1];
+      const zoom=next && limit.km>next.km && limit.km-next.km<3 ? .15 : .07;
+      camera.flyTo(limit.point.x,limit.point.y,zoom);
+      if(camera.narrow)document.getElementById("biome-legend").open=false;
+    }
     dirty=true;
-  });
+  }
+  select.addEventListener("change",()=>focusLimit(1));
 
   function paint(){
     const {width,height,zoom}=camera;
@@ -135,8 +160,39 @@ export function makeRiverNavigation(map, terrain, renderer, camera) {
       ctx.lineWidth=(1+i)*Math.min(1.4,.55+zoom*20)+(outline?1.8:0);
       ctx.stroke(paths[i]);
     }
-    for(const {x,y,route} of limits){
-      marker(ctx,x,y,route===routes[select.value]?11:Math.min(9,2.2+zoom*240));
+    for(const item of limits){
+      const {x,y,route,reach}=item;
+      const selected=route===routes[select.value] && route.limits[selectedTier].point===route.limit;
+      const size=selected?11:Math.min(9,2.2+zoom*240);
+      // Place the anchor just beyond the last segment. A centred badge
+      // can conceal the entire shallow reach on a short river.
+      if(zoom>=.02){
+        const last=reach.points.at(-1);
+        const [u,v]=camera.screenAt(last.x,last.y);
+        const scale=(size+6)/(Math.hypot(x-u,y-v)||1);
+        item.anchorX=x+(x-u)*scale;
+        item.anchorY=y+(y-v)*scale;
+        ctx.beginPath();
+        ctx.moveTo(x,y);
+        ctx.lineTo(item.anchorX,item.anchorY);
+        ctx.strokeStyle="#142e52";
+        ctx.lineWidth=1.5;
+        ctx.stroke();
+      }
+      marker(ctx,item.anchorX??x,item.anchorY??y,size);
+    }
+    const route=routes[select.value];
+    const point=route?.limits[selectedTier].point;
+    if(point && point!==route.limit){
+      const [x,y]=camera.screenAt(point.x,point.y);
+      limits.push({x,y,route,reach:route.limits[selectedTier].reach});
+      ctx.beginPath();
+      ctx.arc(x,y,6,0,2*Math.PI);
+      ctx.fillStyle=classes[selectedTier].colour;
+      ctx.fill();
+      ctx.lineWidth=2;
+      ctx.strokeStyle="#fff2cf";
+      ctx.stroke();
     }
   }
 
@@ -153,8 +209,10 @@ export function makeRiverNavigation(map, terrain, renderer, camera) {
     }
     best=Math.min(100,(3+camera.zoom*240)**2);
     for(const item of limits){
-      const distance=(mx-item.x)**2+(my-item.y)**2;
-      if(distance<best){ best=distance; hit=item; }
+      const tipDistance=(mx-item.x)**2+(my-item.y)**2;
+      const distance=item.anchorX===undefined ? tipDistance :
+        Math.min((mx-item.anchorX)**2+(my-item.anchorY)**2,tipDistance<=16?tipDistance:Infinity);
+      if(distance<=best){ best=distance; hit=item; }
     }
     if(!hit)return;
     tip.textContent=describe(hit.route,hit.reach,hit.limit);
