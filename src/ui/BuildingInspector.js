@@ -26,6 +26,13 @@ function renderBuffer(list, buffer, expected) {
     list.append(row);
   }
 }
+// The tavern keeps ale in its cellar and serves adults every other day.
+function tavernStatus(site, village) {
+  if (!site.workRate) return "Closed · Assign an innkeeper to open the tavern.";
+  const ale = Math.floor(site.inventory.input.Ale ?? 0);
+  if (!ale && !village?.aleServings) return "Out of ale · The innkeeper fetches it from a brew house or store.";
+  return "Open · Serving ale · " + ale + " in the cellar" + (village?.aleServings ? " · " + village.aleServings + " servings left in the barrel" : "");
+}
 
 // `options.garden(house)` starts laying out a garden plot against a house.
 // Without it, the request goes out as an "atlas:plant-garden" window event.
@@ -103,9 +110,10 @@ export function createBuildingInspector(panel, manager, options = {}) {
       productionButton.hidden = true;
       return;
     }
-    const {recipe, capacity} = BUILDINGS[selected.type];
+    const {recipe, capacity, stocks} = BUILDINGS[selected.type];
     const farm = BUILDINGS[selected.type].role === "Agriculture";
     const barn = selected.type === "barn";
+    const tavern = selected.type === "tavern";
     const grain = selected.type === "granary" || selected.type === "small-granary";
     const home = isHouse(selected);
     const plots = farm && manager.fieldManager.fields.filter(f=>f.farmhouse===selected);
@@ -113,6 +121,7 @@ export function createBuildingInspector(panel, manager, options = {}) {
     const sources = recipe?.stockBacked ? manager.productionSources(selected) : undefined;
     const state = farm ? [plots.map(f=>f.name+" · "+(isResting(f) ? "Fallow" : f.stage)).join(" / ") || "Designate a nearby field to start farming.", garden].filter(Boolean).join(" · ")
       : barn ? "Herdsmen carry grain from the granary to the pastures, then bring surplus livestock back as carcasses and hides."
+      : tavern ? tavernStatus(selected, population?.forSite(selected))
       : grain ? "Farmers deliver harvested crops here."
       : home ? garden || "No garden yet. Use Draw plot to lay one out beside the house and grow Vegetables." : productionStatus(selected, sources);
     const {input, output} = selected.inventory;
@@ -124,13 +133,14 @@ export function createBuildingInspector(panel, manager, options = {}) {
     if (home && !farm && !BUILDINGS[selected.type].seats) el("production").hidden = !Object.keys(output).length && !selected.garden;
     el("buffers").hidden = farm || (home && !Object.keys(output).length);
     el("input").closest("section").hidden = grain || home || barn;
+    el("output").closest("section").hidden = tavern;
     el("output-label").textContent = grain ? "Stored crops" : home ? "Household stores" : "Outputs";
-    el("production-title").textContent = farm ? "Assigned fields" : barn ? "Husbandry" : grain ? "Storage" : home ? "Household" : "Production";
-    el("recipe").hidden = farm || grain || home;
+    el("production-title").textContent = farm ? "Assigned fields" : barn ? "Husbandry" : tavern ? "Ale cellar" : grain ? "Storage" : home ? "Household" : "Production";
+    el("recipe").hidden = farm || grain || home || tavern;
     el("state").textContent = recipe && selected.workRate && !selected.productionPaused ? state + " · " + selected.workRate + "× output rate" : state;
     el("input-capacity").textContent = used(input) + " / " + capacity;
     el("output-capacity").textContent = home && !capacity ? String(used(output)) : used(output) + " / " + capacity;
-    renderBuffer(el("input"), input, recipe?.inputs ?? {});
+    renderBuffer(el("input"), input, recipe?.inputs ?? stocks ?? {});
     renderBuffer(el("output"), output, barn ? {Carcasses:1, Hides:1} : recipe?.outputs ?? {});
     productionButton.hidden = !recipe;
     productionButton.textContent = selected.productionPaused ? "Resume production" : "Pause production";

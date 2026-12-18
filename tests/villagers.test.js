@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BuildingManager, BUILDINGS, buildingCells, buildingFootprint, entranceSegment, productionStatus } from "../src/systems/BuildingManager.js";
-import { Villagers, generations, isChild, occupation, skill } from "../src/systems/Villagers.js";
+import { ENTERTAINMENT, HIGH_MORALE, Villagers, entertainment, generations, isChild, occupation, skill } from "../src/systems/Villagers.js";
 import { project, unproject } from "../src/world/grid.js";
 import { hasInterior, makeFootpaths, route } from "../src/systems/Footpaths.js";
 
@@ -21,7 +21,10 @@ function settlement() {
 test("two families and two lodgers, four generations on both sides", () => {
   const {v,land,father,mother,child,house,lodging} = settlement();
   assert.equal(v.residents.length,9);
-  assert.equal(v.morale,100);
+  // Housed, fed and churched adults reach 85 without a tavern; children 100.
+  assert.ok(v.morale >= HIGH_MORALE && v.morale < 100);
+  assert.equal(father.morale,100-ENTERTAINMENT);
+  assert.equal(child.morale,100);
   assert.equal(father.spouse,mother);
   assert.deepEqual(child.parents,[father,mother]);
   assert.deepEqual(generations(child).map(row=>row.length),[1,2,4,8]);
@@ -34,6 +37,44 @@ test("two families and two lodgers, four generations on both sides", () => {
   assert.ok(child.morale < 100);
   const replacement = land.create("hovel-3x3-stone",0,0);
   assert.equal(v.occupants(replacement).length,4);
+});
+
+test("a staffed tavern takes ale from the brew house and adults drink it for morale", () => {
+  const {v,land,sim,father,mother,child} = settlement();
+  const tavern = land.create("tavern",8,0);
+  const brew = land.create("brew-house",10,0);
+  brew.inventory.output.Ale = 4;
+  if (!v.workers(tavern).length) {
+    v.assign(mother,null);
+    assert.ok(v.assign(mother,tavern));
+  }
+  sim.advance(1);
+  assert.equal(brew.inventory.output.Ale,0);
+  const adults = v.residents.filter(p=>!isChild(p)).length;
+  assert.equal(tavern.inventory.input.Ale,4-Math.ceil(adults/8));
+  assert.equal(father.entertainment,ENTERTAINMENT);
+  assert.equal(father.morale,100);
+  assert.equal(entertainment(child),ENTERTAINMENT);
+  // Adults call in every other day, so the next day pours nothing.
+  const ale = tavern.inventory.input.Ale, servings = v.aleServings;
+  sim.advance(2);
+  assert.equal(tavern.inventory.input.Ale,ale);
+  assert.equal(v.aleServings,servings);
+  assert.ok(father.morale < 100);
+  // Without a tavern the cheer fades away.
+  land.demolish(tavern);
+  sim.advance(8);
+  assert.equal(father.entertainment,0);
+});
+
+test("a tavern without an innkeeper serves nothing", () => {
+  const {v,land,sim,father} = settlement();
+  const tavern = land.create("tavern",8,0);
+  for (const p of v.workers(tavern)) v.assign(p,null);
+  tavern.inventory.input.Ale = 3;
+  sim.advance(2);
+  assert.equal(tavern.inventory.input.Ale,3);
+  assert.equal(father.entertainment,0);
 });
 
 test("only assigned adults run recipes and practice stays with a trade", () => {
@@ -140,15 +181,17 @@ test("walking detours around footprints, rejects diagonal gaps and uses crossing
 });
 
 test("waiting for inputs earns no practice and a miller retains training between mills", () => {
-  const {v,land,sim,father} = settlement();
+  const {v,land,sim,father,store} = settlement();
   const mill = land.create("windmill",8,0);
   const other = land.create("windmill",9,0);
   assert.ok(v.assign(father,mill));
   sim.advance(5);
   assert.equal(father.practice.Miller,0);
-  land.stockBatch(mill);
+  // Inputs are no longer conjured: the mill draws real grain from the store.
+  store.inventory.output["Wheat Grain"] = 2;
   sim.advance(10);
   assert.equal(mill.inventory.output.Flour,2);
+  assert.equal(store.inventory.output["Wheat Grain"],0);
   assert.equal(father.practice.Miller,2);
   assert.ok(v.assign(father,other));
   assert.equal(father.practice.Miller,2);
