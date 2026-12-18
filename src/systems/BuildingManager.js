@@ -52,6 +52,7 @@ const catalog = [
   ["sawyer-yard","Sawyer Yard","wood",5,6,"yard","Mid Production",null,{Logs:2},{Planks:3}],
   ["charcoal-burner","Charcoal Burner","wood",4,4,"kiln","Mid Production",null,{Logs:2},{Charcoal:2}],
   ["woodworker","Woodworker","wood",4,4,"workshop","Crafting",null,{Planks:2},{"Wooden Goods":1}],
+  ["carpenters-workshop","Carpenter’s Workshop","wood",4,4,"workshop","Crafting",null,{Logs:1},{"Wooden Shingles":4}],
   ["hunters-lodge","Hunter's Lodge","gathering",4,4,"cottage","Gathering",null,{},{Game:1}],
   ["fishery","Fishery","gathering",4,5,"yard","Gathering","water",{},{Fish:2}],
   ["fish-pond","Fish Pond","gathering",8,8,"pond","Husbandry",null,{},{Fish:1}],
@@ -417,7 +418,7 @@ export class BuildingManager extends EventTarget {
       if(depth!==DEPTH.LAND&&inset(edge,u,v)>=PLACEMENT_CELL_SIZE)return blocked("Only the jetty row can stand in the water — move the fishery back onto the bank.");
     }
     if(this.#occupiedCell)for(const [x,y] of cells){
-      const index=this.terrain.index(Math.floor(x),Math.floor(y));
+      const index=terrain.index(Math.floor(x),Math.floor(y));
       const reason=this.#occupiedCell(x,y,index,PLACEMENT_CELL_SIZE);
       if(reason&&!WATER_REASON.test(reason))return blocked(reason);
     }
