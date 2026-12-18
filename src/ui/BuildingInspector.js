@@ -110,10 +110,11 @@ export function createBuildingInspector(panel, manager, options = {}) {
     const home = isHouse(selected);
     const plots = farm && manager.fieldManager.fields.filter(f=>f.farmhouse===selected);
     const garden = home && selected.garden ? "Garden · " + gardenStatus(selected.garden, manager.fieldManager.tick, population).text : "";
+    const sources = recipe?.stockBacked ? manager.productionSources(selected) : undefined;
     const state = farm ? [plots.map(f=>f.name+" · "+(isResting(f) ? "Fallow" : f.stage)).join(" / ") || "Designate a nearby field to start farming.", garden].filter(Boolean).join(" · ")
-      : barn ? "Herdsmen deliver feed first, then bring surplus livestock back as carcasses for the Butcher."
+      : barn ? "Herdsmen deliver feed first, then bring surplus livestock back as carcasses and hides. Fodder · " + productionStatus(selected, sources)
       : grain ? "Farmers deliver harvested crops here."
-      : home ? garden || "No garden yet. Use Draw plot to lay one out beside the house and grow Vegetables." : productionStatus(selected, recipe?.stockBacked ? manager.productionSources(selected) : undefined);
+      : home ? garden || "No garden yet. Use Draw plot to lay one out beside the house and grow Vegetables." : productionStatus(selected, sources);
     const {input, output} = selected.inventory;
     const key = JSON.stringify([selected.id, input, output, state, selected.workRate, !!selected.garden, !!selected.productionPaused]);
     if (previous === key) return;
@@ -122,15 +123,15 @@ export function createBuildingInspector(panel, manager, options = {}) {
     // A house only shows its store once it has a garden or something in it.
     if (home && !farm && !BUILDINGS[selected.type].seats) el("production").hidden = !Object.keys(output).length && !selected.garden;
     el("buffers").hidden = farm || (home && !Object.keys(output).length);
-    el("input").closest("section").hidden = barn || grain || home;
+    el("input").closest("section").hidden = grain || home;
     el("output-label").textContent = grain ? "Stored crops" : home ? "Household stores" : "Outputs";
     el("production-title").textContent = farm ? "Assigned fields" : barn ? "Husbandry" : grain ? "Storage" : home ? "Household" : "Production";
-    el("recipe").hidden = farm || barn || grain || home;
+    el("recipe").hidden = farm || grain || home;
     el("state").textContent = recipe && selected.workRate && !selected.productionPaused ? state + " · " + selected.workRate + "× output rate" : state;
     el("input-capacity").textContent = used(input) + " / " + capacity;
     el("output-capacity").textContent = home && !capacity ? String(used(output)) : used(output) + " / " + capacity;
     renderBuffer(el("input"), input, recipe?.inputs ?? {});
-    renderBuffer(el("output"), output, barn ? {Carcasses:1} : recipe?.outputs ?? {});
+    renderBuffer(el("output"), output, barn ? {Carcasses:1, Hides:1, ...recipe.outputs} : recipe?.outputs ?? {});
     productionButton.hidden = !recipe;
     productionButton.textContent = selected.productionPaused ? "Resume production" : "Pause production";
   }
