@@ -39,12 +39,19 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
     await app.init({...options, preference: "canvas"});
   }
 
+  // Grade the surrounding ocean with the atlas so its edges disappear.
+  const ocean = app.stage.addChild(new pixi.Sprite(pixi.Texture.WHITE));
+  ocean.tint = options.background;
+  ocean.width = app.screen.width;
+  ocean.height = app.screen.height;
   const world = new pixi.Container();
   app.stage.addChild(world);
   map.appendChild(app.canvas);
   app.canvas.setAttribute("aria-hidden", "true");
   // Step 6: one colour grade over the atlas, ground, fields and buildings.
-  applyPaletteGrade(pixi, app, world);
+  // The filter area is in screen pixels. On the scaled world Pixi can clip
+  // the entire island out of that area at overview zoom.
+  applyPaletteGrade(pixi, app, app.stage);
 
   const shoreline = makeShoreline(terrain);
   const waterways = makeWaterways(terrain, shoreline);
@@ -161,6 +168,8 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
     },
     resize(width, height) {
       app.renderer.resize(width, height);
+      ocean.width = width;
+      ocean.height = height;
       motion.resize(width, height);
     },
     villagers: chunks.villagers,
