@@ -39,11 +39,11 @@ const catalog = [
   ["bakery","Bakery","food",4,4,"workshop","Food Production",null,{Flour:2,Firewood:1},{Bread:3}],
   ["malthouse","Malthouse","food",4,6,"workshop","Mid Production",null,{Barley:2},{Malt:2}],
   ["brew-house","Brew House","food",4,5,"workshop","Food Production",null,{Malt:2},{Ale:2}],
-  // The barn stores carcasses and hides from slaughter, and its herdsman
-  // turns wheat grain from the granary into fodder for the pastures.
-  ["barn","Barn","livestock",4,6,"barn","Storage",null,{"Wheat Grain":2},{Fodder:2}],
-  ["cow-pasture","Cow Pasture","livestock",12,8,"pasture","Husbandry",null,{Fodder:1},{"Raw Milk":2}],
-  ["sheep-pasture","Sheep Pasture","livestock",12,8,"pasture","Husbandry",null,{Fodder:1},{Wool:2}],
+  // The barn stores carcasses and hides from slaughter. Its herdsman feeds
+  // the pastures with grain fetched straight from the granary.
+  ["barn","Barn","livestock",4,6,"barn","Storage"],
+  ["cow-pasture","Cow Pasture","livestock",12,8,"pasture","Husbandry",null,{},{"Raw Milk":2}],
+  ["sheep-pasture","Sheep Pasture","livestock",12,8,"pasture","Husbandry",null,{},{Wool:2}],
   ["dairy","Dairy","livestock",4,4,"cottage","Food Production",null,{"Raw Milk":2},{Cheese:1}],
   ["butcher","Butcher","livestock",4,4,"workshop","Food Production",null,{Carcasses:1},{Meat:4}],
   ["tannery","Tannery","livestock",5,6,"yard","Mid Production",null,{Hides:2},{Leather:1}],
@@ -90,7 +90,7 @@ export const BUILDINGS=Object.freeze(Object.fromEntries(catalog.map(([id,name,ca
   beds:HOVEL_BEDS[id.replace(/-stone$/, "")],
   seats:id==="school"?8:0,
   // Waterfront works are infrastructure: nobody is employed on a bare quay.
-  // A barn keeps one herdsman, as before it made fodder.
+  // A barn keeps one herdsman.
   workerCapacity:role==="Housing"||role==="Harbour"?0:id==="builders-workshop"?3:id==="barn"?1:FARMHOUSE_WORKERS.get(id)??(outputs?2:1),
   // Quays and jetties tile the grid, so they only turn in 90° steps.
   squareOnly:constraint==="waterfront",
@@ -529,10 +529,7 @@ export class BuildingManager extends EventTarget {
       if(building.construction || !building.workRate || building.type==="builders-workshop")continue;
       const {recipe,capacity}=BUILDINGS[building.type];
       if(!recipe){if(!FARMHOUSE_WORKERS.has(building.type))building.activeDays+=days;continue;}
-      const before=building.activeDays;
       advanceProduction(building,recipe,capacity,days,carried?[]:this.productionSources(building));
-      // The herdsman keeps practising husbandry whether or not fodder is milled.
-      if(building.type==="barn")building.activeDays=before+days;
     }
   }
 }
