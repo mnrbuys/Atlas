@@ -1,8 +1,9 @@
 import { PLACEMENT_CELL_SIZE, project } from '../world/grid.js';
-import { buildingBounds, structureSurface } from './building-art.js';
+import { buildingBounds, makeBuildingSurface, structureSurface } from './building-art.js';
 import { withBuildingTextureScale } from './building-texture-density.js';
 import { addShadowBeneath } from './building-shadow.js';
 import { TRADE_TYPES } from './trade-art.js';
+import { makeCarpentersWorkshopSurface } from './carpenters-workshop-art.js';
 
 // Reference footprint areas for models with fixed-size vertical details.
 const referenceCells = Object.freeze({
@@ -69,11 +70,14 @@ function churchFallback(building,frozen,lod) {
 }
 
 export function paintPlacedBuilding(paint,building,frozen,lod,variant,previewing) {
+  // Leave the standard construction painter in place until the building is finished.
+  const carpenter=paint===makeBuildingSurface&&building.type==='carpenters-workshop';
+  const painter=carpenter?makeCarpentersWorkshopSurface:paint;
   const scale=buildingArtScale(building);
   const model=scale===1?building:{...building,u1:building.u1/scale,v1:building.v1/scale};
   const surface=withBuildingTextureScale(scale,()=>{
     try {
-      return paint(model,frozen,lod,variant,previewing);
+      return painter(model,frozen,lod,variant,previewing);
     } catch(error) {
       if(!isChurch(building.type))throw error;
       const message=String(error);
@@ -88,5 +92,5 @@ export function paintPlacedBuilding(paint,building,frozen,lod,variant,previewing
     for(const key of ['smoke','forge','wheel'])if(effects[key])effects[key]=effects[key].map(n=>n*scale);
     result={...surface,left:left*scale,top:top*scale,width:width*scale,height:height*scale,resolution:resolution/scale,effects};
   }
-  return frozen?snowShadow(result,building):result;
+  return frozen&&!carpenter?snowShadow(result,building):result;
 }
