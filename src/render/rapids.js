@@ -1,3 +1,4 @@
+import { makeFoamFlow } from "./foam-flow.js";
 import { clearCurrent } from "./river-surface.js";
 import { clamp, hash, mix, perlin } from "../math.js";
 import { unprojectTerrain } from "../world/grid.js";
@@ -50,9 +51,10 @@ export function rapidBreakers({index, points, drop}, water) {
   return waves;
 }
 
-// Bake a translucent foam texture only when a reach comes into view. Merge
-// the wakes before colouring them so overlapping shelves share a broken froth.
-function foamTexture(waves, water) {
+// Distant terrain gets a still texture. At LOD 0 cache only the footprint
+// and flow coordinates of each wake, leaving its colour and opacity live.
+function foamTexture(waves, water, bridgeAt) {
+  const pixels=bridgeAt ? [] : null;
   const scale=2;
   const pad=Math.ceil(Math.max(...waves.map(w=>Math.max(w.tail,w.size*3))))+10;
   const left=Math.floor(Math.min(...waves.map(w=>w.x)))-pad;
@@ -111,18 +113,30 @@ function foamTexture(waves, water) {
     if(!power)continue;
     const edge=clamp(-water.waterDistance(x,y)*.7,0,1);
     if(!edge)continue;
-    const grain=hash(i,j,735);
     const cross=across+drift*1.5;
+    const k=4*(j*width+i);
+    const alpha=255*edge*clamp(power*2.1,0,1);
+    if(pixels){
+      if(!bridgeAt(x,y))pixels.push(k,along*2,Math.round(cross*2),Math.min(.82,power*.88),alpha);
+      continue;
+    }
+    const grain=hash(i,j,735);
     const churn=perlin(along/9,cross/1.6,736)+.6*perlin(along/3.4,cross/.82,737)+.5*(grain-.5);
     const foam=clamp(Math.min(.87,power*.83)+churn*.92,0,1);
-    const k=4*(j*width+i);
     image.data[k]=43+206*foam;
     image.data[k+1]=120+135*foam;
     image.data[k+2]=142+108*foam;
-    image.data[k+3]=255*edge*clamp(power*2.1,0,1)*(.47+.53*foam);
+    image.data[k+3]=alpha*(.47+.53*foam);
   }
-  ctx.putImageData(image,0,0);
-  return {canvas,left,top,width:width/scale,height:height/scale};
+  const update=pixels && makeFoamFlow(pixels,waves[0].intensity);
+  if(!update)ctx.putImageData(image,0,0);
+  return (target,seconds)=>{
+    if(update){
+      update(image.data,seconds);
+      ctx.putImageData(image,0,0);
+    }
+    target.drawImage(canvas,left,top,width/scale,height/scale);
+  };
 }
 
 export function makeRapids(rapids, water) {
@@ -135,20 +149,13 @@ export function makeRapids(rapids, water) {
   // The seasonal chunk cache owns the finished terrain. Keep only a small
   // working set of source textures for adjoining chunks and season changes.
   const textures=new Map();
-  function visible([left,top,right,bottom], ctx){
+  const flowing=new Map();
+  function visible([left,top,right,bottom], visit){
     const waves=[];
     for(const site of sites){
       if(site.right<left||site.left>right||site.bottom<top||site.top>bottom)continue;
       site.waves??=rapidBreakers(site,water);
-      if(ctx && site.waves.length){
-        let foam=textures.get(site);
-        if(!foam){
-          foam=foamTexture(site.waves,water);
-          textures.set(site,foam);
-          if(textures.size>32)textures.delete(textures.keys().next().value);
-        }
-        ctx.drawImage(foam.canvas,foam.left,foam.top,foam.width,foam.height);
-      }
+      if(site.waves.length)visit?.(site);
       waves.push(...site.waves);
     }
     return waves;
@@ -171,7 +178,14 @@ export function makeRapids(rapids, water) {
       ctx.restore();
     },
     paint(ctx,bounds,tier){
-      const waves=visible(bounds,ctx);
+      // Never stamp a fixed white layer underneath the moving foam.
+      const waves=visible(bounds,tier===2 ? null : site=>{
+        if(!textures.has(site)){
+          textures.set(site,foamTexture(site.waves,water));
+          if(textures.size>32)textures.delete(textures.keys().next().value);
+        }
+        textures.get(site)(ctx);
+      });
       if(!waves.length)return;
       ctx.save();
       for(const {x,y,size,rock,seed} of waves){
@@ -184,6 +198,17 @@ export function makeRapids(rapids, water) {
         else paintRiverPebble(ctx,x,y,size,seed,true);
       }
       ctx.restore();
+    },
+    invalidateBridges(){ flowing.clear(); },
+    prepareFoam(bounds,bridgeAt){
+      const frames=[];
+      visible(bounds,site=>{
+        if(!flowing.has(site))flowing.set(site,foamTexture(site.waves,water,bridgeAt));
+        frames.push(flowing.get(site));
+      });
+      // Keep the live pixel buffers only for the current close-up.
+      for(const [site,draw] of flowing)if(!frames.includes(draw))flowing.delete(site);
+      return frames;
     },
     addMotion(points,bounds,bridgeAt){
       const stones=[];

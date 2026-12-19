@@ -191,11 +191,13 @@ export class ChunkManager {
     buildingManager.addEventListener("footprintchange", invalidateFootprint);
     roadManager.addEventListener("roadplaced", ({detail:{prepared}}) => {
       roadLayer.add(prepared);
+      rapids.invalidateBridges();
       fieldManager.setObstacles(landObstacles);
       invalidate(prepared.points);
     });
     roadManager.addEventListener("roaddemolished", ({detail:section}) => {
       roadLayer.remove(section);
+      rapids.invalidateBridges();
       const index=roads.indexOf(section.road);
       if (index>=0) roads.splice(index,1);
       fieldManager.setObstacles(landObstacles);

@@ -18,7 +18,7 @@ export function makeAmbientMotion(map, chunks) {
   canvas.hidden = true;
   map.appendChild(canvas);
   const context = canvas.getContext("2d");
-  let exposedRocks;
+  let exposedRocks, still = false, foam = [];
   let ratio = 1, lastFrame = -Infinity;
   let leaves = [], hedgeLeaves = [], grass = [], crops = [], water = [];
   // Animated vegetation is on a foreground canvas, so footprint clipping must
@@ -34,8 +34,24 @@ export function makeAmbientMotion(map, chunks) {
       canvas.height = Math.ceil(height * ratio);
       lastFrame = -Infinity;
     },
-    refresh(camera) {
+    refresh(camera, active, tier) {
       const bounds = camera.bounds();
+      foam = tier === 2 ? chunks.rapids.prepareFoam(bounds, chunks.bridgeAt) : [];
+      if (!active && !foam.length) return;
+      lastFrame = -Infinity;
+      water = active ? collectWaterMotion(bounds, chunks.waterways, chunks.bridgeAt) : [];
+      const stones = chunks.rapids.addMotion(water, bounds, chunks.bridgeAt);
+      exposedRocks = stones.length ? new Path2D() : null;
+      for (const outline of stones) {
+        exposedRocks.moveTo(...outline[0]);
+        for (let i = 1; i < outline.length; i++) exposedRocks.lineTo(...outline[i]);
+        exposedRocks.closePath();
+      }
+      // The terrain enters LOD 0 before the vegetation animation starts.
+      if (!active) {
+        leaves = hedgeLeaves = grass = crops = [];
+        return;
+      }
       const patches = plants => plants
         .filter(({x, y, size}) => inBounds(x, y, bounds, size) && !occupied(x, y))
         .map(plant => ({plant, rank: hash(Math.floor(plant.x), Math.floor(plant.y), 197)}))
@@ -53,19 +69,13 @@ export function makeAmbientMotion(map, chunks) {
       })).filter(({clusters}) => clusters.length);
       grass = chunks.motionGrass().filter(({x, y, size}) => inBounds(x, y, bounds, 8)
         && !chunks.bridgeAt(x, y) && !chunks.grassCleared(x, y, size * .5)).slice(0, 750);
-      water = collectWaterMotion(bounds, chunks.waterways, chunks.bridgeAt);
-      const stones = chunks.rapids.addMotion(water, bounds, chunks.bridgeAt);
-      exposedRocks = stones.length ? new Path2D() : null;
-      for (const outline of stones) {
-        exposedRocks.moveTo(...outline[0]);
-        for (let i = 1; i < outline.length; i++) exposedRocks.lineTo(...outline[i]);
-        exposedRocks.closePath();
-      }
-      lastFrame = -Infinity;
     },
     draw(camera, now, active, weather) {
-      if (canvas.hidden === active) canvas.hidden = !active;
-      if (!active || now - lastFrame < INTERVAL) return;
+      const show = !document.hidden && (active || foam.length > 0);
+      if (canvas.hidden === show) canvas.hidden = !show;
+      if (!show || now - lastFrame < INTERVAL) return;
+      if (still && camera.reducedMotion && lastFrame !== -Infinity) return;
+      still = camera.reducedMotion;
       lastFrame = now;
       const seconds = now / 1000;
       const [a, b, c, d] = camera.projection;
@@ -73,7 +83,8 @@ export function makeAmbientMotion(map, chunks) {
       context.resetTransform();context.clearRect(0, 0, canvas.width, canvas.height);
       context.setTransform(a * z, b * z, c * z, d * z, x * ratio, y * ratio);
       context.lineCap = "round";
-      drawWaterMotion(context, water, seconds, weather);
+      for (const draw of foam) draw(context, still ? 0 : seconds);
+      if (!still) drawWaterMotion(context, water, seconds, weather);
       // The moving water is on a foreground canvas. Reveal the actual
       // rock faces beneath it, including rocks in neighbouring wakes.
       if (exposedRocks) {

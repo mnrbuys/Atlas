@@ -333,7 +333,7 @@ async function start() {
     const fieldsChanged = renderer.updateFields(camera, recipe, nextOpacity);
     const animate = camera.zoom >= 3 && !camera.reducedMotion && !document.hidden;
     const redraw = needsRender || moved || fieldsChanged || buildingOverlayChanged || seasonKey !== previousSeason
-      || nextOpacity !== detailOpacity || (animate && !wasAnimating);
+      || nextOpacity !== detailOpacity || animate !== wasAnimating;
     const villagersChanged = renderer.villagers.update(population, camera, calendar.tick, moved || needsRender);
     if (redraw) {
       detailOpacity = nextOpacity;

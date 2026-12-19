@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { makeFoamFlow } from "../src/render/foam-flow.js";
 import { rockProfile } from "../src/render/rocks.js";
 import { makeRapids, rapidBreakers } from "../src/render/rapids.js";
 
@@ -51,4 +52,37 @@ test("moving reflections leave the painted rock faces exposed",()=>{
   const rocks=rapidBreakers(reach,river).filter(w=>w.rock);
   assert.deepEqual(mask,rocks.map(({x,y,size,seed})=>rockProfile(x,y,size*.96,seed,"slate").silhouette));
   assert.deepEqual(layer.addMotion([],[500,500,600,600],()=>false),[]);
+});
+
+test("LOD 0 terrain paints only rocks, leaving the entire foam layer live",()=>{
+  const layer=makeRapids([reach],river);
+  let stones=0;
+  const noop=()=>{};
+  const ctx={beginPath:noop,moveTo:noop,lineTo:noop,closePath:noop,stroke:noop,
+    fill:noop,save:noop,restore:noop,clip:noop,fillRect:noop,ellipse(){stones++;},
+    drawImage(){assert.fail("fixed foam in the terrain texture");}};
+  layer.paint(ctx,bounds,2);
+  assert.ok(stones>0);
+});
+
+test("the foam texture travels downstream and remains reproducible at a fixed time",()=>{
+  const cells=[];
+  for(let i=0;i<512;i++)cells.push(i*4,i,21,.55,255);
+  const render=makeFoamFlow(cells,0);
+  function frame(time){
+    const data=new Uint8ClampedArray(512*4);
+    render(data,time);
+    return data.filter((_,i)=>i%4===3);
+  }
+  const a=frame(0), b=frame(.25);
+  assert.deepEqual(a,frame(0));
+  // At 12 world units/s and two samples per unit the main crest moves
+  // six samples downstream in a quarter second. Compare alpha, not glints.
+  function error(offset){
+    let sum=0;
+    for(let i=6;i<a.length-6;i++)sum+=Math.abs(a[i]-b[i+offset]);
+    return sum;
+  }
+  assert.ok(error(0)>500*30);
+  assert.ok(error(6)<error(0)*.8 && error(6)<error(-6)*.8);
 });

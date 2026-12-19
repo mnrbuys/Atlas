@@ -209,7 +209,7 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
       map.dataset.buildingLod = String(chunks.structures.draw(camera, snow, placement));
       animateBuildings(camera, now);
       app.render();
-      if (animate) motion.refresh(camera);
+      motion.refresh(camera, animate, result.tier);
       return result;
     },
   };
