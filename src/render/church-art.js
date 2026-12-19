@@ -1,3 +1,4 @@
+import { paintShingles } from './shingles.js';
 import { hash } from '../math.js';
 import { project } from '../world/grid.js';
 import { buildingBounds, structureSurface } from './building-art.js';
@@ -60,22 +61,12 @@ function wallIvy(c,p,h,openings,seed,frozen,light,lod){
 }
 
 function roofFace(c,a,b,d,e,color,frozen,lod,seed){
+  if(!frozen)return paintShingles(c,[a,b,d,e],{finish:'ash',lit:color>1,lod,seed});
   const p=(s,t)=>mix(mix(a,b,s),mix(e,d,s),t);
-  polygon(c,[a,b,d,e],frozen?shade('#dbe5e7',color):shade('#65594d',color));
+  polygon(c,[a,b,d,e],shade('#dbe5e7',color));
   const rows=lod===0?10:lod===1?6:3;
-  for(let j=0;j<rows;j++){
-    const t=j/rows,next=(j+1)/rows;
-    if(!frozen&&lod<2){
-      const n=lod===0?9:5;
-      for(let k=0;k<n;k++){
-        const l=Math.max(0,(k-(j%2)*.38)/n),r=Math.min(1,(k+1-(j%2)*.38)/n);
-        polygon(c,[p(l,t),p(r,t),p(r,next),p(l,next)],shade('#695d50',color*(.89+hash(seed,j*19+k,52)*.22)));
-        if(k>0)line(c,p(l,t),p(l,next),'#342e2870',.18);
-      }
-    }
-    line(c,p(0,t),p(1,t),frozen?'#7b89854a':'#332d267a',lod===2?.22:.29);
-  }
-  line(c,a,b,frozen?'#aab9ba':'#3e342c',.48);
+  for(let j=0;j<rows;j++)line(c,p(0,j/rows),p(1,j/rows),'#7b89854a',lod===2?.22:.29);
+  line(c,a,b,'#aab9ba',.48);
 }
 
 function plant(c,p,tree,seed,frozen,lod){

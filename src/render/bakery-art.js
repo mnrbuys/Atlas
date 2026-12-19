@@ -116,8 +116,8 @@ export function makeBakerySurface(building,frozen,lod=0,seed=0){
         }
         const faces=[[e[0],e[1],ridge[1],ridge[0]],[e[3],e[2],ridge[1],ridge[0]]];
         faces.sort((a,b)=>(a[0][1]+a[1][1])-(b[0][1]+b[1][1]));
-        for(const [i,face] of faces.entries())weatheredRoof(c,face,{material:'clay',lit:roofFaceLit(face,rise),frozen,lod,seed:seed+i});
-        line(c,...ridge,frozen?'#dfe7e7':'#79523e',.38);
+        for(const [i,face] of faces.entries())weatheredRoof(c,face,{material:'shingles',finish:'oak',roofSeed:seed,lit:roofFaceLit(face,rise),frozen,lod,seed:seed+i});
+        line(c,...ridge,frozen?'#dfe7e7':'#594633',.48);
       }},
       {p:oven,draw:()=>drawOven(c,point,quad,turn,frozen,lod,seed)},
       {p:cart,draw:()=>drawCart(c,point,quad,turn,lod,(hash(seed,0,39)-.5)*.045)},

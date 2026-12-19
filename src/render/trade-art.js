@@ -10,7 +10,7 @@ import { roughWall } from './rough-timber.js';
 
 // Trades, industry, storage and the tavern. Every building shares the same
 // kit as the farm buildings: timber, plaster or rubble walls from `walls`,
-// thatch or tile roofs from `roofFace`, cast shadows, and seeded yard props.
+// thatch or shingled roofs from `roofFace`, cast shadows, and seeded yard props.
 // Local frame: s runs along the catalog width, t along its depth; the t = 1
 // wall (edge 2) is the street front.
 
@@ -31,15 +31,15 @@ function hall(k,o){
   if(o.noRoof)return {g,e,ridge};
   const faces=alongT?[[e[0],e[3],ridge[1],ridge[0]],[e[1],e[2],ridge[1],ridge[0]]]:[[e[0],e[1],ridge[1],ridge[0]],[e[3],e[2],ridge[1],ridge[0]]];
   faces.sort((a,b)=>(a[0][1]+a[1][1])-(b[0][1]+b[1][1]));
-  for(const [n,f] of faces.entries())roofFace(k.c,f,mix(f[0],f[1],.5)[0]<mix(f[3],f[2],.5)[0],k.frozen,k.lod,k.seed+(o.salt||0)+n,o.roof||'thatch');
-  line(k.c,...ridge,k.frozen?'#e8eded':o.roof==='tile'?'#6d3f2c':'#b29b6c',.55);
+  for(const [n,f] of faces.entries())roofFace(k.c,f,mix(f[0],f[1],.5)[0]<mix(f[3],f[2],.5)[0],k.frozen,k.lod,k.seed+(o.salt||0)+n,o.roof||'thatch',k.seed);
+  line(k.c,...ridge,k.frozen?'#e8eded':o.roof==='shingles'?'#534435':'#b29b6c',.55);
   return {g,e,ridge};
 }
 function hipRoof(k,e,cen,rise,kind='thatch',over=1.14,salt=0){
   const eave=e.map(p=>[cen[0]+(p[0]-cen[0])*over,cen[1]+(p[1]-cen[1])*over+.35]);
   const peak=up(cen,rise);
   const order=[0,1,2,3].sort((a,b)=>mix(eave[a],eave[(a+1)&3],.5)[1]-mix(eave[b],eave[(b+1)&3],.5)[1]);
-  for(const i of order){const j=(i+1)&3;roofFace(k.c,[eave[i],eave[j],peak,peak],mix(eave[i],eave[j],.5)[0]<peak[0],k.frozen,k.lod,k.seed+salt+i,kind);}
+  for(const i of order){const j=(i+1)&3;roofFace(k.c,[eave[i],eave[j],peak,peak],mix(eave[i],eave[j],.5)[0]<peak[0],k.frozen,k.lod,k.seed+salt+i,kind,k.seed);}
   return peak;
 }
 // Open-sided shelter: corner posts, optional contents, single-pitch roof.
@@ -59,12 +59,12 @@ function chimney(k,s,t,base,h,w=.045){
   oval(k.c,top,.32,.15,'#2b2622');
   return top;
 }
-// Louvred smoke turret on a ridge: a small timber box with a tiled cap.
+// Louvred smoke turret on a ridge: a small timber box with a shingled cap.
 function louvre(k,s,t,z,salt=60){
   const g=k.quad(s-.035,t-.035,s+.035,t+.035),e=box(k.c,g,z,1.5,k.turn,['#6a5139','#8e6c48','#7b5d3f']);
   if(k.lod<2)for(let i=0;i<4;i++)if(visible(i,k.turn))for(const f of [.35,.7])line(k.c,up(g[i],z+1.5*f),up(g[(i+1)&3],z+1.5*f),'#2f251e',.16);
   const cen=up(k.point(s,t),z+1.5);
-  return hipRoof(k,e,cen,1.6,'tile',1.35,salt);
+  return hipRoof(k,e,cen,1.6,'shingles',1.35,salt);
 }
 function pit(k,rect,inner,rim='#5b4331'){
   const g=k.quad(...rect),[l,t,r,b]=rect,dx=(r-l)*.12,dy=(b-t)*.12;
@@ -354,7 +354,7 @@ const SPECS={
       const rect=[.08,.08,.9,.64],h=6,rise=4.6;
       castShadow(c,k.quad(...rect),h+rise*.62);
       doorMud(k,.47,.68);
-      add(.49,.36,()=>weatheredGabled(c,L,{rect,h,rise,alongT:false,material:'terracotta',plinth:.9,
+      add(.49,.36,()=>weatheredGabled(c,L,{rect,h,rise,alongT:false,material:'shingles',finish:'chestnut',plinth:.9,
         lod,seed,frozen,openings:(i,p,lit)=>{
           const oak=lit?'#62422e':'#402c20';
           if(i===1||i===3){
@@ -559,8 +559,8 @@ const SPECS={
   'salt-house':{
     build(k,add){
       const R=[.08,.08,.58,.5];castShadow(k.c,k.quad(...R),6.4);doorMud(k,.33,.56);
-      add(.33,.29,()=>{const {ridge}=hall(k,{rect:R,h:5.6,rise:4.6,alongT:true,upper:'stone',roof:'tile',openings:(i,p,lit)=>{if(i===2)doorAt(k,p,.5,1.1,3.5);else win(k,p,.5,2.6,lit,'louvre');}});k.effects.smoke=louvre(k,.33,.29,5.6+4.6-.6,70);});
-      add(.8,.3,()=>shed(k,[.64,.1,.95,.52],4.6,3.4,{roof:'tile',under:()=>{
+      add(.33,.29,()=>{const {ridge}=hall(k,{rect:R,h:5.6,rise:4.6,alongT:true,upper:'stone',roof:'shingles',openings:(i,p,lit)=>{if(i===2)doorAt(k,p,.5,1.1,3.5);else win(k,p,.5,2.6,lit,'louvre');}});k.effects.smoke=louvre(k,.33,.29,5.6+4.6-.6,70);});
+      add(.8,.3,()=>shed(k,[.64,.1,.95,.52],4.6,3.4,{roof:'shingles',under:()=>{
         const g=k.quad(.68,.18,.9,.46);box(k.c,g,0,1.1,k.turn,['#665f53','#8e8170','#a29781']);
         const t=k.quad(.69,.19,.89,.45).map(p=>up(p,1.15));poly(k.c,t,'#8a8f92');poly(k.c,k.quad(.71,.21,.87,.43).map(p=>up(p,1.18)),k.frozen?'#e0e4e2':'#d5dad6');
         k.effects.forge=up(k.point(.79,.47),.45);
@@ -725,12 +725,12 @@ const SPECS={
       (k,p)=>sackPile(k.c,p,k.seed+2,4),
     ],
   },
-  // Storehouse: a long timber store on a stone plinth with a tiled roof, wide
+  // Storehouse: a long timber store on a stone plinth with a shingled roof, wide
   // double doors, a loft taking-in door with a hoist, and goods in the yard.
   storehouse:{
     build(k,add){
       const R=[.08,.06,.92,.66],h=7.2,rise=5.4;castShadow(k.c,k.quad(...R),h);doorMud(k,.5,.72);
-      add(.5,.36,()=>hall(k,{rect:R,h,rise,alongT:false,plinth:1.2,upper:'studs',roof:'tile',openings:(i,p,lit)=>{
+      add(.5,.36,()=>hall(k,{rect:R,h,rise,alongT:false,plinth:1.2,upper:'studs',roof:'shingles',openings:(i,p,lit)=>{
         if(i===2){
           const a=.38,b=.62;poly(k.c,[p(a,0),p(b,0),p(b,4.6),p(a,4.6)],'#33271d');
           for(const [l,r] of [[a,.5],[.5,b]]){poly(k.c,[p(l+.005,0),p(r-.005,0),p(r-.005,4.4),p(l+.005,4.4)],lit?'#82603f':'#614731');if(k.lod<2){line(k.c,p(l+.01,.8),p(r-.01,3.6),DARK,.24);for(const z of [.8,3.6])line(k.c,p(l,z),p(r,z),DARK,.22);}}
@@ -767,7 +767,7 @@ const SPECS={
     ],
   },
   // Trade house: a market hall with a timber-framed upper floor raised on an
-  // open arcade of posts, stalls trading underneath, a tiled roof, awning
+  // open arcade of posts, stalls trading underneath, a shingled roof, awning
   // stalls in the yard and a stone market cross.
   'trade-house':{
     build(k,add){
@@ -778,7 +778,7 @@ const SPECS={
         const posts=[];for(let i=0;i<=5;i++)for(const t of [R[1],R[3]])posts.push(k.point(R[0]+(R[2]-R[0])*i/5,t));
         for(const t of [.35])for(const s of [R[0],R[2]])posts.push(k.point(s,t));
         for(const q of posts.sort((a,b)=>a[1]-b[1])){line(k.c,q,up(q,base),'#4c3828',.6);if(k.lod<2)line(k.c,up(q,base-.6),up([q[0]+.5,q[1]],base),'#5b4331',.2);}
-        hall(k,{rect:R,base,h,rise,alongT:false,grow:.02,upper:'studs',roof:'tile',openings:(i,p,lit)=>{
+        hall(k,{rect:R,base,h,rise,alongT:false,grow:.02,upper:'studs',roof:'shingles',openings:(i,p,lit)=>{
           poly(k.c,[p(0,-.35),p(1,-.35),p(1,0),p(0,0)],'#5b4331');
           for(const s of (i%2===0?[.2,.4,.6,.8]:[.35,.65]))win(k,p,s,1.4,lit,'shutter',.55,1.4);
         }});

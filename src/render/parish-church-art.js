@@ -5,7 +5,7 @@ import { paintFieldstone } from './fieldstone.js';
 import { mix, up, poly, line, oval, shadow, layout, door } from './brewing-art.js';
 import { solidSpire, weatheredGabled } from './roof-weathering.js';
 
-// Parish churches (4 x 6): stone slate or timber and thatch, with a west tower.
+// Parish churches (4 x 6): stone with shingles or timber and thatch, with a west tower.
 const visible=(i,turn)=>{const f=(i+turn)&3;return f===1||f===2;};
 const wallLen=p=>Math.hypot(p(1,0)[0]-p(0,0)[0],p(1,0)[1]-p(0,0)[1])||1;
 const OAK='#46331f';
@@ -35,9 +35,9 @@ function quoins(c,p,h,lit,len){
     for(const [a,b] of [[0,ww],[1-ww,1]])poly(c,[p(a,z),p(b,z),p(b,Math.min(h,z+hh)),p(a,Math.min(h,z+hh))],col);
     z+=hh+.05;}
 }
-function cap(k,e,rise,material){
+function cap(k,e,rise,finish){
   const cen=mix(mix(e[0],e[1],.5),mix(e[3],e[2],.5),.5),eave=e.map(q=>[cen[0]+(q[0]-cen[0])*1.12,cen[1]+(q[1]-cen[1])*1.12+.2]),peak=up(cen,rise);
-  solidSpire(k.c,eave,peak,{material,frozen:k.frozen,lod:k.lod,seed:k.seed+103});
+  solidSpire(k.c,eave,peak,{material:'shingles',finish,frozen:k.frozen,lod:k.lod,seed:k.seed+103});
   line(k.c,peak,up(peak,1.8),'#2f2a26',.18);line(k.c,up(peak,1.25),[peak[0]+.45,peak[1]-1.25],'#2f2a26',.14);
   return peak;
 }
@@ -102,7 +102,7 @@ function church(building,frozen,lod,seed,timber){
         if(!timber&&lod<2)oval(c,p(.5,nH-.6),.45,.45,'#221d19');}
     };
     const block=(rect,h,rise,windows,east)=>()=>{
-      weatheredGabled(c,L,{rect,h,rise,alongT:true,material:timber?'dark':'slate',lod,frozen,seed,roofSeed:seed+(east?37:0),
+      weatheredGabled(c,L,{rect,h,rise,alongT:true,material:timber?'dark':'shingles',finish:'ash',lod,frozen,seed,roofSeed:seed+(east?37:0),
         ...(timber?{paintUpper:(c,p,{rise,lod,seed,lit})=>{
           poly(c,[p(0,0),p(1,0),p(1,1),p(0,1)],lit?'#857b6b':'#625a4e');
           paintFieldstone(c,p,1,0,seed,lit?1.05:.78,lod);
@@ -113,7 +113,7 @@ function church(building,frozen,lod,seed,timber){
     };
     add(.5,.83,block(C,cH,cRise,[.5],true));
     add(.5,.49,block(N,nH,nRise,[.2,.5,.8],false));
-    add(.5,.15,()=>cap(k,tower(k,T,tH,{timber}),rise,timber?'school':'slate'));
+    add(.5,.15,()=>cap(k,tower(k,T,tH,{timber}),rise,timber?'elm':'ash'));
     if(lod<2){
       const spots=timber?[[.06,.42],[.07,.62],[.93,.5],[.12,.86],[.88,.84],[.94,.3]]:[[.06,.5],[.07,.7],[.93,.6],[.15,.88],[.86,.9],[.94,.38],[.08,.32]];
       for(const [n,[s,t]] of spots.entries())if(hash(seed,n,84)>.2)add(s,t,()=>grave(k,s,t,seed+n,timber));

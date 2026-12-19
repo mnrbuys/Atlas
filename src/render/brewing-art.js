@@ -5,7 +5,7 @@ import { thatchGrain, wallGrain } from './farm-materials.js';
 import { snowRoof } from './settlement.js';
 import { castShadow } from './building-shadow.js';
 import { paintFieldstone } from './fieldstone.js';
-import { weatheredGabled, solidSpire } from './roof-weathering.js';
+import { weatheredRoof, weatheredGabled, solidSpire } from './roof-weathering.js';
 
 const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
 const up=([x,y],z)=>[x,y-z];
@@ -45,28 +45,17 @@ function masonry(c,p,z0,z1,lod,seed,k){
     for(let m=1;m<=cols;m++){const s=(m-(row%2)*.5)/cols;if(s>0&&s<1)line(c,p(s,z),p(s,zt),'#55493d70',.15);}
   }
 }
-function roofFace(c,face,lit,frozen,lod,seed,kind){
+function roofFace(c,face,lit,frozen,lod,seed,kind,roofSeed=seed){
+  if(kind==='shingles')return weatheredRoof(c,face,{material:kind,lit,frozen,lod,seed,roofSeed});
   const [a,b,d,f]=face;
-  const base=kind==='tile'?['#9b6046','#71442f']:['#a08756','#7b6645'];
-  poly(c,face,frozen?(lit?'#e2eaeb':'#b9c6c7'):base[lit?0:1]);
+  poly(c,face,frozen?(lit?'#e2eaeb':'#b9c6c7'):(lit?'#a08756':'#7b6645'));
   if(frozen){if(lod===0)snowRoof(c,a,b,f,d,!lit,seed);}
-  else if(kind==='tile'){
-    if(lod<2){
-      const rows=lod===0?8:5,cols=lod===0?8:5,at=(s,t)=>mix(mix(a,b,s),mix(f,d,s),t);
-      for(let k=1;k<rows;k++){const t=(k+((hash(seed,k,117)-.5)*.11))/rows;line(c,at(0,t),at(1,t),'#4b2b1f8c',.2);}
-      if(lod===0)for(let k=0;k<rows;k++)for(let m=0;m<cols;m++){
-        const s=(m+.5+(k%2)*.5)/cols,t=(k+.5)/rows;
-        const v=hash(seed,k*cols+m,118);
-        if(v>.72)line(c,at(s-.038,t),at(s+.038,t+.025),v>.91?'#49382b70':'#b0806060',.15);
-      }
-      for(let k=0;k<rows;k++)for(let m=1;m<cols;m++){const s=(m+(k%2)*.5)/cols;if(s<1)line(c,at(s,k/rows),at(s,(k+1)/rows),'#c0876370',.13);}
-    }
-  }else thatchGrain(c,a,b,d,f,seed,lod);
-  line(c,a,b,kind==='tile'?'#4a2c20':'#5f4b34',.5);
+  else thatchGrain(c,a,b,d,f,seed,lod);
+  line(c,a,b,'#5f4b34',.5);
 }
 function pyramid(c,e,peak,frozen,lod,seed,kind){
   const order=[0,1,2,3].sort((a,b)=>mix(e[a],e[(a+1)&3],.5)[1]-mix(e[b],e[(b+1)&3],.5)[1]);
-  for(const i of order){const a=e[i],b=e[(i+1)&3];roofFace(c,[a,b,peak,peak],mix(a,b,.5)[0]<peak[0],frozen,lod,seed+i,kind);}
+  for(const i of order){const a=e[i],b=e[(i+1)&3];roofFace(c,[a,b,peak,peak],mix(a,b,.5)[0]<peak[0],frozen,lod,seed+i,kind,seed);}
 }
 function walls(c,{g,e,h,turn,gables=[],ridgeFor,rise=0,plinth=0,upper='plaster',paintUpper,lod,seed,openings}){
   for(let i=0;i<4;i++){
@@ -99,6 +88,7 @@ function gabled(c,L,o){
   const gables=alongT?[0,2]:[1,3];
   const ridgeFor=i=>alongT?ridge[i===0?0:1]:ridge[i===1?1:0];
   walls(c,{...o,g,e,gables,ridgeFor,turn:L.turn});
+  if(o.noRoof)return;
   const faces=alongT?[[e[0],e[3],ridge[1],ridge[0]],[e[1],e[2],ridge[1],ridge[0]]]:[[e[0],e[1],ridge[1],ridge[0]],[e[3],e[2],ridge[1],ridge[0]]];
   faces.sort((a,b)=>(a[0][1]+a[1][1])-(b[0][1]+b[1][1]));
   for(const [k,f] of faces.entries())roofFace(c,f,mix(f[0],f[1],.5)[0]<mix(f[3],f[2],.5)[0],o.frozen,o.lod,o.seed+k,o.roof);
@@ -128,7 +118,7 @@ function cowl(c,L,cx,cy,ws,wt,z,frozen,lod,seed){
   const g=L.quad(cx-ws,cy-wt,cx+ws,cy+wt),e=box(c,g,z,1.9,L.turn,['#6a5139','#8e6c48','#7b5d3f']);
   if(lod<2)for(let i=0;i<4;i++)if(visible(i,L.turn))for(const k of [.3,.55,.8])line(c,up(g[i],z+1.9*k),up(g[(i+1)&3],z+1.9*k),'#2f251e',.18);
   const peak=up(L.point(cx,cy),z+3.2);
-  pyramid(c,e.map(q=>mix(up(L.point(cx,cy),z+1.9),q,1.3)),peak,frozen,lod,seed,'tile');
+  pyramid(c,e.map(q=>mix(up(L.point(cx,cy),z+1.9),q,1.3)),peak,frozen,lod,seed,'shingles');
   return peak;
 }
 function sackPile(c,p,seed,n){
@@ -192,7 +182,7 @@ function furnace(c,L,cx,cy,frozen,lod,effects){
 }
 
 // Malthouse (4 x 6): long two-storey malting range on a stone plinth, louvred
-// drying vents, a loft taking-in door and hoist, and a stone kiln with a tiled
+// drying vents, a loft taking-in door and hoist, and a stone kiln with a shingled
 // pyramid roof and smoking cowl.
 export function makeMalthouseSurface(building,frozen,lod=0,seed=0){
   const L=layout(building),{point,quad,turn}=L,effects={};
@@ -201,7 +191,7 @@ export function makeMalthouseSurface(building,frozen,lod=0,seed=0){
     castShadow(c,quad(.12,.30,.88,.96),7.4);castShadow(c,quad(.17,.03,.83,.30),9.2);
     for(const t of [.975,.995])oval(c,point(.5,t),1.3,.45,'#7c5c4466');
     const items=[];
-    items.push({y:mainC[1],draw:()=>weatheredGabled(c,L,{rect:[.12,.30,.88,.96],h:7.4,rise:5.2,alongT:true,plinth:3,upper:'plaster',material:'umber',lod,frozen,seed,openings:(i,p,lit)=>{
+    items.push({y:mainC[1],draw:()=>weatheredGabled(c,L,{rect:[.12,.30,.88,.96],h:7.4,rise:5.2,alongT:true,plinth:3,upper:'plaster',material:'shingles',finish:'walnut',lod,frozen,seed,openings:(i,p,lit)=>{
       if(i===1||i===3){
         for(const s of [.12,.30,.48,.66,.84])slit(c,p,s,.022,.8,1.5);
         for(const s of [.22,.5,.78])windowOpening(c,p,s,.055,4.2,1.7,lit,lod,'louvre');
@@ -223,7 +213,7 @@ export function makeMalthouseSurface(building,frozen,lod=0,seed=0){
           slit(c,p,.5,.03,5.6,1.6);
         }
       }});
-      solidSpire(c,e,up(point(.5,.165),h+5.4),{material:'umber',frozen,lod,seed:seed+20});
+      solidSpire(c,e,up(point(.5,.165),h+5.4),{material:'shingles',finish:'walnut',frozen,lod,seed:seed+20});
       effects.smoke=cowl(c,L,.5,.165,.065,.04,h+3.8,frozen,lod,seed+30);
     }});
     const slots=[[.05,.52],[.95,.70],[.2,.995],[.8,.995]];
@@ -245,7 +235,7 @@ export function makeBrewhouseSurface(building,frozen,lod=0,seed=0){
     for(const t of [.94,.975,1])oval(c,point(.36,t),1.25,.46,'#7c5c4466');
     const items=[];
     items.push({y:hall[1],draw:()=>{
-      weatheredGabled(c,L,{rect:[.05,.30,.63,.92],h,rise,alongT:false,plinth:1,upper:'studs',material:'charcoal',lod,frozen,seed,openings:(i,p,lit)=>{
+      weatheredGabled(c,L,{rect:[.05,.30,.63,.92],h,rise,alongT:false,plinth:1,upper:'studs',material:'shingles',finish:'smoke',lod,frozen,seed,openings:(i,p,lit)=>{
         if(i===0||i===2){
           door(c,p,.42,.09,4.4,lod);
           for(const s of [.14,.76])windowOpening(c,p,s,.05,3.2,1.7,lit,lod,'shutter');

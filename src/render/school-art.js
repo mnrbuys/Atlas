@@ -69,7 +69,7 @@ function bellcote(c,L,frozen,lod,seed) {
   }
   posts.slice(2).forEach(post);
   const rim=box(c,L.quad(.392,.6,.608,.79),z+3.45,.38,L.turn,["#493321","#65492e","#876343"]);
-  solidSpire(c,rim,up(centre,5.72),{material:'school',frozen,lod:Math.min(2,lod+1),seed:seed+17});
+  solidSpire(c,rim,up(centre,5.72),{material:'shingles',finish:'elm',frozen,lod:Math.min(2,lod+1),seed:seed+17});
 }
 
 export function makeSchoolSurface(building,frozen,lod=0,seed=0) {
@@ -84,7 +84,7 @@ export function makeSchoolSurface(building,frozen,lod=0,seed=0) {
     };
     const near=L.turn===0 || L.turn===3;
     if(!near) bench();
-    weatheredGabled(c,L,{...schoolHall,upper:"plaster",material:'school',lod,frozen,seed,openings:schoolOpenings(c,lod)});
+    weatheredGabled(c,L,{...schoolHall,upper:"plaster",material:'shingles',finish:'elm',lod,frozen,seed,openings:schoolOpenings(c,lod)});
     bellcote(c,L,frozen,lod,seed);
     if(near) bench();
   },[4,2,1][lod]);

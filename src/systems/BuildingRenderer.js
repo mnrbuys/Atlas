@@ -34,7 +34,7 @@ import { isPasture, makePastureSurface, pastureGates, pastureRoadRevision } from
 import { addEntrancePath } from "../render/entrance-path.js";
 const intersects=([l,t,r,b],[left,top,right,bottom])=>r>=left&&l<=right&&b>=top&&t<=bottom;
 export const siteSeed=({u0,v0})=>Math.imul(Math.round(u0/PLACEMENT_CELL_SIZE),73856093)^Math.imul(Math.round(v0/PLACEMENT_CELL_SIZE),19349663);
-const seeded=type=>['firewood-yard','sawyer-yard','school','farmhouse','small-farmhouse','granary','small-granary','barn','water-mill','windmill','bakery','malthouse','brew-house','storehouse','small-storehouse','mason','bloomery','potters-workshop','blacksmith','tavern',...TRADE_TYPES,...HARBOUR_TYPES].includes(type)||isChurch(type);
+const seeded=type=>['joiners-workshop','quarry','clay-pit','firewood-yard','sawyer-yard','school','farmhouse','small-farmhouse','granary','small-granary','barn','water-mill','windmill','bakery','malthouse','brew-house','storehouse','small-storehouse','mason','bloomery','potters-workshop','blacksmith','tavern',...TRADE_TYPES,...HARBOUR_TYPES].includes(type)||isChurch(type);
 const plantingSeed=site=>{const seed=siteSeed(site);return (seed^(seed>>>16))&31;};
 // The salt house, storehouses, mason, bloomery, potter, blacksmith, tavern,
 // market hall, hunter's lodge and fishery have their own painters; they

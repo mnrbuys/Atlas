@@ -1,3 +1,4 @@
+import { paintShingles } from './shingles.js';
 import { hash } from '../math.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { castShadow } from './building-shadow.js';
@@ -8,7 +9,7 @@ import { mix, up, poly, line, oval, shadow, layout, box, gabled, sackPile } from
 // posts on stone pads with curved braces, sheltering trestle stalls of cloth,
 // cheese and produce on a flagged floor. Above it, a jettied timber-framed
 // upper chamber with close studding, leaded windows and carved bargeboards,
-// under an old, sagging clay-tile roof with a small bell turret on the ridge.
+// under an old, sagging shingled roof with a small bell turret on the ridge.
 // Just the hall on a 4 x 5 plot, its ridge along the long side; the gable
 // end at t = 1 is the entrance side and the arcade is open all round.
 const visible=(i,turn)=>{const f=(i+turn)&3;return f===1||f===2;};
@@ -16,7 +17,6 @@ const wallLen=p=>Math.hypot(p(1,0)[0]-p(0,0)[0],p(1,0)[1]-p(0,0)[1])||1;
 const scale=(hex,k)=>'#'+hex.slice(1,7).match(/../g).map(v=>Math.max(0,Math.min(255,Math.round(parseInt(v,16)*k))).toString(16).padStart(2,'0')).join('');
 const OAK='#46331f',OAK_SHADE='#33261a';
 const PLASTER=['#dccfb2','#d3c6a8','#e0d5bb','#d6c8a6'];
-const TILES=['#9c5a3c','#8f5236','#a6653f','#87503a','#9a6142','#7d4a33','#a8704a','#8a5a40'];
 const STONE=['#77715f','#8f8875','#9f9784'];
 
 // Close-studded upper storey with a mid rail, jetty joist ends below the
@@ -57,9 +57,8 @@ function leaded(c,p,s,w,z,h,lit,lod){
     line(c,p(s-half+Math.max(0,o),z+Math.max(0,-o)*len),p(s+half-Math.max(0,-o),z+h-Math.max(0,o)*len),'#9aa4a855',.06);}
   const m=Math.max(1,Math.round(w/.55));for(let i=1;i<m;i++)line(c,p(s-half+2*half*i/m,z),p(s-half+2*half*i/m,z+h),lit?OAK:OAK_SHADE,.16);
 }
-// An old clay-tile roof face: uneven courses with a sag, varied tile colour,
-// slipped and missing tiles, lichen and moss near the eaves.
-export function tileFace(k,[a,b,d,f],lit,seed){
+// A little sag in the long timber roof, retained across detail levels.
+export function hallShingles(k,[a,b,d,f],lit,seed,finish){
   const c=k.c,ext=(p,q,t)=>[p[0]+(p[0]-q[0])*t,p[1]+(p[1]-q[1])*t];
   // Eaves and verge overhang.
   const a1=ext(a,f,.07),b1=ext(b,d,.07);
@@ -67,44 +66,24 @@ export function tileFace(k,[a,b,d,f],lit,seed){
   const at=(s,t)=>{const q=mix(mix(A,B,s),mix(F,D,s),t);return [q[0],q[1]+.38*Math.sin(Math.PI*s)*(.35+.65*t)];};
   const outline=[];for(let i=0;i<=10;i++)outline.push(at(i/10,0));for(let i=0;i<=10;i++)outline.push(at(1,i/10));
   for(let i=10;i>=0;i--)outline.push(at(i/10,1));for(let i=10;i>=0;i--)outline.push(at(0,i/10));
-  const kk=lit?1:.72;
   if(k.frozen){
     poly(c,outline,lit?'#e2eaeb':'#b9c6c7');
-    if(k.lod===0){const cols=16;for(let m=0;m<cols;m++)if(hash(seed,m,95)>.4){const s0=m/cols,s1=(m+1)/cols;poly(c,[at(s0,0),at(s1,0),at(s1,.05),at(s0,.05)],scale(TILES[m%TILES.length],kk*.9));}}
-    line(c,at(0,0),at(1,0),'#3a2a22',.3);
-    return at;
-  }
-  poly(c,outline,scale('#8c5238',kk));
-  if(k.lod===2){for(const t of [.25,.6])poly(c,[at(0,t),at(1,t),at(1,t+.08),at(0,t+.08)],scale('#7a4630',kk));line(c,at(0,0),at(1,0),'#3a2a22',.35);return at;}
-  const rows=k.lod===0?13:8,cols=k.lod===0?20:11;
-  for(let r=0;r<rows;r++){
-    const t0=r/rows,t1=Math.min(1,(r+1.15)/rows),off=r%2?.5:0;
-    for(let m=-1;m<cols;m++){
-      let s0=(m+off)/cols,s1=(m+1+off)/cols;if(s1<=0||s0>=1)continue;s0=Math.max(0,s0);s1=Math.min(1,s1);
-      const n=r*37+m,roll=hash(seed,n,96);
-      if(roll<.015){poly(c,[at(s0,t0),at(s1,t0),at(s1,t1),at(s0,t1)],'#2a1c16');continue;}
-      let col=scale(TILES[Math.floor(hash(seed,n,97)*TILES.length)],kk*(.9+hash(seed,n,98)*.18));
-      // Occasional moss-darkened tiles in the lowest courses.
-      if(r<2&&hash(seed,n,99)<.14)col=scale('#7a6844',kk);
-      const slip=roll>.96?(hash(seed,n,100)-.5)*.6/cols:0,drop=roll>.96?.03:0;
-      poly(c,[at(s0+slip,t0-drop),at(s1+slip,t0-drop),at(s1+slip,t1),at(s0+slip,t1)],col);
-      if(k.lod===0)line(c,at(s0+slip,t0-drop),at(s1+slip,t0-drop),'#2e1d1666',.12);
+    if(k.lod===0)for(let i=0;i<16;i++)if(hash(seed,i,95)>.4){
+      const l=i/16,r=(i+1)/16;
+      poly(c,[at(l,0),at(r,0),at(r,.05),at(l,.05)],lit?'#887964':'#564c40');
     }
-  }
-  if(k.lod===0)for(let i=0;i<34;i++){
-    const q=at(hash(seed,i,101),hash(seed,i,102)*.9);
-    c.save();c.globalAlpha=.55;oval(c,q,.16+hash(seed,i,103)*.3,.1+hash(seed,i,104)*.14,i%3?'#b7ae86':'#7e8450');c.restore();
-  }
-  line(c,at(0,0),at(1,0),'#3a2a22',.35);
+  }else paintShingles(c,[A,B,D,F],{at,outline,finish,lit,lod:k.lod,seed,roofSeed:k.seed});
   return at;
 }
-export function ridgeTiles(k,at0,at1){
-  const c=k.c,n=12,col=k.frozen?'#e8eded':'#6e3b2a';
-  const pts=[];for(let i=0;i<=n;i++){const p0=at0(i/n,1),p1=at1(i/n,1);pts.push(mix(p0,p1,.5));}
-  for(let i=0;i<n;i++)line(c,up(pts[i],.15),up(pts[i+1],.15),col,.75);
-  if(!k.frozen&&k.lod<2)for(let i=1;i<n;i++)line(c,up(pts[i],-.15),up(pts[i],.5),'#4f2a1e',.1);
+export function ridgeBoard(k,at0,at1){
+  const p=s=>mix(at0(s,1),at1(s,1),.5);
+  for(let i=0;i<12;i++){
+    const a=p(i/12),b=p((i+1)/12);
+    line(k.c,a,b,k.frozen?'#e8eded':'#483d30',.69);
+    if(!k.frozen&&k.lod<2)line(k.c,up(a,.18),up(b,.18),'#9a876b',.25);
+  }
 }
-// Louvred bell turret on the ridge with a little bell and a tiled cap.
+// Louvred bell turret on the ridge with a little bell and a shingled cap.
 function turret(k,s,t,z){
   const c=k.c,g=k.quad(s-.04,t-.04,s+.04,t+.04).map(q=>up(q,z)),H=2.4;
   const e=box(c,g,0,H,k.turn,[scale('#5b4331',.85),'#7a5a3c','#5b4331']);
@@ -118,7 +97,8 @@ function turret(k,s,t,z){
   const cen=mix(mix(e[0],e[1],.5),mix(e[3],e[2],.5),.5),eave=e.map(q=>[cen[0]+(q[0]-cen[0])*1.35,cen[1]+(q[1]-cen[1])*1.35+.2]),peak=up(cen,2);
   for(const i of [0,1,2,3].sort((x,y)=>mix(eave[x],eave[(x+1)&3],.5)[1]-mix(eave[y],eave[(y+1)&3],.5)[1])){
     const a=eave[i],b=eave[(i+1)&3],lit=mix(a,b,.5)[0]<peak[0];
-    poly(c,[a,b,peak],k.frozen?(lit?'#e6ecec':'#bcc7c8'):lit?'#955a3e':'#6e4030');
+    if(k.frozen)poly(c,[a,b,peak],lit?'#e6ecec':'#bcc7c8');
+    else paintShingles(c,[a,b,peak,peak],{finish:'oak',lit,lod:k.lod,seed:k.seed+i,roofSeed:k.seed});
   }
   line(c,peak,up(peak,1.5),'#2f2a26',.14);
   poly(c,[up(peak,1.45),[peak[0]+.7,peak[1]-1.35],up(peak,1.25)],'#2f2a26');
@@ -177,18 +157,18 @@ export function makeMarketHallSurface(building,frozen,lod=0,seed=0){
       put(.7,.78,()=>sackPile(c,k.point(.7,.78),seed+4,4));}
     under.sort((a,b)=>a.y-b.y).forEach(item=>item.draw());
     const raised={...L,quad:(...r)=>L.quad(...r).map(q=>up(q,lift)),point:(s,t)=>up(L.point(s,t),lift)};
-    gabled(c,raised,{rect:U,h,rise,alongT:true,roof:'tile',lod,frozen,seed,
+    gabled(c,raised,{rect:U,h,rise,alongT:true,noRoof:true,lod,frozen,seed,
       paintUpper:(c,p,{rise,lod,seed,lit})=>upperStorey(c,p,{h,rise,lod,seed,lit}),
       openings:(i,p,lit)=>{
         if(i===1||i===3)for(const s of [.17,.39,.61,.83])leaded(c,p,s,1.3,1.3,1.8,lit,lod);
         else{leaded(c,p,.5,1.5,1.3,1.8,lit,lod);leaded(c,p,.5,.7,h+1.2,1.1,lit,lod);}
       }});
-    // Re-cover the roof in old, weathered tiles with eaves overhang.
+    // Extend the shingles beyond the eaves.
     const g=raised.quad(...U),e=g.map(q=>up(q,h));
     const ridge=[up(mix(e[0],e[1],.5),rise),up(mix(e[3],e[2],.5),rise)];
     const faces=[[e[0],e[3],ridge[1],ridge[0]],[e[1],e[2],ridge[1],ridge[0]]].sort((x,y)=>(x[0][1]+x[1][1])-(y[0][1]+y[1][1]));
-    const ats=faces.map((f,n)=>tileFace(k,f,mix(f[0],f[1],.5)[0]<mix(f[3],f[2],.5)[0],seed+300+n*50));
-    ridgeTiles(k,ats[0],ats[1]);
+    const ats=faces.map((f,n)=>hallShingles(k,f,mix(f[0],f[1],.5)[0]<mix(f[3],f[2],.5)[0],seed+300+n*50,'oak'));
+    ridgeBoard(k,ats[0],ats[1]);
     turret(k,.5,.5,lift+h+rise-.9);
   },[4,2,1][lod]??1);
   return {...surface,effects:{}};

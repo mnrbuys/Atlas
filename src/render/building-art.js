@@ -3,7 +3,8 @@ import { BUILDINGS } from "../systems/BuildingManager.js";
 import { fieldCorners } from "../systems/FieldManager.js";
 import { project } from "../world/grid.js";
 import { path, polygon } from "./chunk-surface.js";
-import { roofTiles, snowRoof, timberWall } from "./settlement.js";
+import { paintShingles } from "./shingles.js";
+import { thatchRoof, snowRoof, timberWall } from "./settlement.js";
 import { buildingTextureResolution } from "./building-texture-density.js";
 
 const BUILDING_ART_SCALE = .5;
@@ -101,7 +102,8 @@ function postShed(context,floor,detailed,forge) {
     if(detailed)line(context,[lift(ground,3),at(top,ground,.5)],"#9b774a",.62);
   }
   polygon(context,[en,ee,es,ew],shade("#826c4d",1.15),"#544233");
-  if(detailed)roofTiles(context,[ew,es,ee,en],!forge,42,false);
+  if(forge)paintShingles(context,[ew,es,ee,en],{finish:"smoke",lit:true,modelScale:BUILDING_ART_SCALE,lod:detailed?0:2,seed:42});
+  else if(detailed)thatchRoof(context,[ew,es,ee,en],42);
 }
 
 function drawHeadgear(context,floor,detailed,seed) {
@@ -157,7 +159,8 @@ function drawDoor(context,a,b,height,light) {
   line(context,[center,lift(center,height)],shade("#a78655",light),.65);
 }
 
-function drawPlaced(context,building,frozen,seed,detailed,effects) {
+function drawPlaced(context,building,frozen,seed,lod,effects) {
+  const detailed=lod===0;
   const {appearance:kind,architecture:style}=BUILDINGS[building.type];
   const turn=(building.rotation??0)&3;
   if(kind==="pasture"||kind==="pond") {
@@ -249,11 +252,16 @@ function drawPlaced(context,building,frozen,seed,detailed,effects) {
   for(const [i,face] of [faceA,faceB].entries()) {
     const lit=i===(ridgeAlongV?0:1);
     polygon(context,face,frozen?(lit?"#e5edf1":"#bac8cd"):shade(roofBase,lit?1.15:.75),"#4c4133");
+    if(!thatch&&!frozen){
+      const finish=building.type==="quarry"?"ash":building.type==="clay-pit"?"walnut":"oak";
+      paintShingles(context,face,{finish,lit,lod,modelScale:BUILDING_ART_SCALE,roofSeed:seed,seed:seed+i});
+      continue;
+    }
     if(!detailed)continue;
     if(frozen)snowRoof(context,face[0],face[1],face[3],face[2],!lit,seed+i);
-    else roofTiles(context,face,thatch,seed+i,!lit);
+    else thatchRoof(context,face,seed+i);
   }
-  if(detailed)line(context,[ridgeA,ridgeB],frozen?"#edf0f0":"#bd9f6d",1.25);
+  if(detailed)line(context,[ridgeA,ridgeB],frozen?"#edf0f0":thatch?"#bd9f6d":"#635442",1.25);
 
   if(["cottage","workshop","mill","kiln"].includes(kind)||fieldstone) {
     const [x,y]=at(ridgeA,ridgeB,turn<2?.25:.75);
@@ -302,12 +310,12 @@ export function structureSurface(bounds,painter,baseResolution=2) {
   return {canvas,left,top,width,height,context,resolution};
 }
 
-export function makeBuildingSurface(building,frozen,lod=0) {
+export function makeBuildingSurface(building,frozen,lod=0,seed=613) {
   const detailed=lod===0,effects={};
   const surface=structureSurface(buildingBounds(building),context=>{
     context.scale(BUILDING_ART_SCALE,BUILDING_ART_SCALE);
     const local={...building,u1:building.u1/BUILDING_ART_SCALE,v1:building.v1/BUILDING_ART_SCALE};
-    drawPlaced(context,local,frozen,613,detailed,effects);
+    drawPlaced(context,local,frozen,seed,lod,effects);
   },detailed?4:1);
   for(const key of ["smoke","forge","wheel"])if(effects[key])effects[key]=effects[key].map(value=>value*BUILDING_ART_SCALE);
   return {...surface,effects};

@@ -159,7 +159,7 @@ function risingStone(c,g,h,turn,lod,frozen) {
 
 function roofFrame(c,e,o,lod,frozen) {
   // Pair the rafters across the ridge. Leave the daylight between them
-  // clear until the thatcher or tiler finishes the roof.
+  // clear until the roofer finishes the roof.
   const [a,b,d,f]=o.alongT ? [e[0],e[3],e[2],e[1]] : e;
   const hip=o.tower ? .5 : o.hip ? .26 : 0;
   const peak=t=>up(mix(mix(a,b,t),mix(f,d,t),.5),o.rise);

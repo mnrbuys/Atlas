@@ -3,14 +3,14 @@ import { path, polygon } from "./chunk-surface.js";
 
 const point = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t)];
 
-export function roofTiles(context, face, thatched, seed, shaded) {
+export function thatchRoof(context, face, seed) {
   const [left, right, ridgeRight, ridgeLeft] = face;
   context.save();
   path(context, face, true);
   context.clip();
   const [towardX, towardY] = point(left, ridgeLeft, .5);
   const rows = Math.max(4, Math.floor(Math.hypot(ridgeLeft[0] - left[0], ridgeLeft[1] - left[1]) / 1.19));
-  const columns = Math.ceil(Math.hypot(right[0] - left[0], right[1] - left[1]) / (thatched ? 1.45 : 2.2));
+  const columns = Math.ceil(Math.hypot(right[0] - left[0], right[1] - left[1]) / 1.45);
   for (let y = 0; y < rows; y++) {
     const p = y / rows;
     const q = (y + .90) / rows;
@@ -18,22 +18,12 @@ export function roofTiles(context, face, thatched, seed, shaded) {
     const b = point(right, ridgeRight, p);
     const c = point(right, ridgeRight, q);
     const d = point(left, ridgeLeft, q);
-    if (thatched) {
-      context.lineWidth = .34;
-      for (let x = 0; x < columns; x++) {
-        const u = (x + hash(seed + y, x, 75) * .74) / columns;
-        context.strokeStyle = hash(seed + x, y, 76) > .52 ? "#d8bd7d88" : "#62503b93";
-        path(context, [point(a, b, u), point(d, c, u - .016)]);
-        context.stroke();
-      }
-    } else {
-      for (let x = -1; x <= columns; x++) {
-        const u = (x + (y % 2) * .48) / columns;
-        const v = u + .88 / columns;
-        const light = hash(seed + x, y, 41);
-        polygon(context, [point(a, b, u), point(a, b, v), point(d, c, v), point(d, c, u)],
-          light > (shaded ? .72 : .63) ? "#dfb98a39" : light > .29 ? "#392f2624" : "#2c27233d");
-      }
+    context.lineWidth = .34;
+    for (let x = 0; x < columns; x++) {
+      const u = (x + hash(seed + y, x, 75) * .74) / columns;
+      context.strokeStyle = hash(seed + x, y, 76) > .52 ? "#d8bd7d88" : "#62503b93";
+      path(context, [point(a, b, u), point(d, c, u - .016)]);
+      context.stroke();
     }
     const sheen = y === rows - 2 ? "#debf886c" : "#26241c59";
     context.lineWidth = y === rows - 2 ? .51 : .30;
@@ -41,10 +31,8 @@ export function roofTiles(context, face, thatched, seed, shaded) {
     path(context, [a, b]);
     context.stroke();
   }
-  if (thatched) {
-    context.fillStyle = "#d5ba8159";
-    context.fillRect(towardX, towardY, 2.6, .63);
-  }
+  context.fillStyle = "#d5ba8159";
+  context.fillRect(towardX, towardY, 2.6, .63);
   context.restore();
 }
 

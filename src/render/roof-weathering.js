@@ -1,3 +1,4 @@
+import { paintShingles } from './shingles.js';
 import { hash } from '../math.js';
 import { unproject } from '../world/grid.js';
 import { walls } from './brewing-art.js';
@@ -6,12 +7,6 @@ import { snowRoof } from './settlement.js';
 const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 const clamp=x=>Math.max(0,Math.min(1,x));
 const palettes={
-  terracotta:['#b45536','#c06443','#aa492e','#b75c40','#a74935'],
-  clay:['#985b40','#a46a4c','#88533e','#ad7350','#905b48'],
-  umber:['#6e4b37','#795541','#624331','#83604a','#6b4b3b'],
-  charcoal:['#554a40','#5e5247','#4a4038','#675b4f','#51463d'],
-  school:['#73695b','#7b7061','#675e54','#817364','#706359'],
-  slate:['#666561','#6e6c65','#595b58','#747169','#62635f'],
   boards:['#756049','#685746','#80694f','#64584a','#786652'],
   grey:['#96907b','#817b67','#a49a80','#8c856e','#77715f'],
   honey:['#a38b58','#917747','#ad9663','#9a8251','#846b42'],
@@ -33,12 +28,12 @@ export function roofFaceLit([a,b,d,f],rise){
 
 // Faces run from the eave [a,b] to the ridge [f,d]. A repeated ridge
 // point is valid for a triangular spire face. Always lay an opaque base.
-export function weatheredRoof(c,face,{material,lit,frozen,lod=0,seed=0}){
+export function weatheredRoof(c,face,{material,lit,frozen,lod=0,seed=0,roofSeed=seed,finish}){
   const [a,b,d,f]=face,at=(s,t)=>mix(mix(a,b,s),mix(f,d,s),t);
   const pal=palettes[material],light=lit?1:.77;
   const thatch=material==='grey'||material==='honey'||material==='dark';
-  const terracotta=material==='terracotta';
-  const tiled=terracotta||material==='clay'||material==='umber'||material==='charcoal'||material==='school'||material==='slate';
+  const shingled=material==='shingles';
+  if(shingled&&!frozen)return paintShingles(c,face,{finish,lit,lod,seed,roofSeed});
   const base=frozen?(lit?'#dce4e4':'#b8c5c6'):shade(pal[0],light);
   c.save();c.globalAlpha=1;c.globalCompositeOperation='source-over';
   fill(c,face,base);
@@ -46,7 +41,7 @@ export function weatheredRoof(c,face,{material,lit,frozen,lod=0,seed=0}){
   if(frozen){
     // Texture the final snow surface, not a second roof underneath it.
     // The face clip keeps the flecks off adjacent walls and roof slopes.
-    if(lod===0&&tiled&&(d[0]!==f[0]||d[1]!==f[1]))snowRoof(c,a,b,f,d,!lit,seed);
+    if(lod===0&&shingled&&(d[0]!==f[0]||d[1]!==f[1]))snowRoof(c,a,b,f,d,!lit,seed);
   }else{
     const pick=i=>shade(pal[Math.floor(hash(seed,i,608)*pal.length)],light);
     if(thatch||material==='boards'){
@@ -64,34 +59,6 @@ export function weatheredRoof(c,face,{material,lit,frozen,lod=0,seed=0}){
       if(thatch&&material==='honey')for(let i=0;i<count;i++){
         const t=.79+hash(seed,i,612)*.1;
         line(c,at(i/count,t),at((i+1)/count,t+.025),'#4d3e2b50',.23);
-      }
-    }else if(terracotta){
-      // Pronounced overlapping courses with staggered joints and a sunlit lip.
-      const rows=[6,4,3][lod],cols=[9,6,4][lod];
-      for(let j=0;j<rows;j++){
-        const t=j/rows,h=(j+1)/rows;
-        for(let i=0;i<=cols;i++){
-          const offset=i-(j%2)*.5;
-          const l=clamp(offset/cols),r=clamp((offset+1)/cols);
-          if(l>=r)continue;
-          fill(c,[at(l,t),at(r,t),at(r,h),at(l,h)],pick(j*23+i));
-          if(lod<2&&l>0)line(c,at(l,t),at(l,h),'#512016ac',.15);
-        }
-        line(c,at(0,t),at(1,t),'#50221bd9',.25);
-        if(lod<2)line(c,at(0,t+.16/rows),at(1,t+.16/rows),'#ffc08b99',.13);
-      }
-    }else{
-      const rows=lod===0?8:lod===1?5:3,cols=lod===0?10:lod===1?6:4;
-      for(let j=0;j<rows;j++)for(let i=0;i<=cols;i++){
-        const n=j*23+i,shift=(j%2)*.5;
-        const l=clamp((i-shift)/cols),r=clamp((i+1-shift)/cols);
-        if(r<=l)continue;
-        const t=j/rows,h=(j+1)/rows;
-        const toe=clamp(t+(hash(seed,n,610)-.5)*.24/rows);
-        fill(c,[at(l,t),at((l+r)/2,toe),at(r,t),at(r,h),at(l,h)],pick(n));
-        line(c,at(l,t),at((l+r)/2,toe),'#30261e65',lod===2?.24:.16);
-        line(c,at((l+r)/2,toe),at(r,t),'#30261e65',lod===2?.24:.16);
-        if(lod<2&&l>0)line(c,at(l,t),at(l,h),'#30261e4a',.13);
       }
     }
     // Broad, muted patches remain legible after sprite downsampling.
@@ -115,7 +82,7 @@ export function solidSpire(c,eave,peak,options){
   c.restore();
   const rise=mix(eave[0],eave[2],.5)[1]-peak[1];
   const order=[0,1,2,3].sort((i,j)=>mix(eave[i],eave[(i+1)%4],.5)[1]-mix(eave[j],eave[(j+1)%4],.5)[1]);
-  for(const i of order){const face=[eave[i],eave[(i+1)%4],peak,peak];weatheredRoof(c,face,{...options,lit:roofFaceLit(face,rise),seed:(options.seed??0)+i});}
+  for(const i of order){const face=[eave[i],eave[(i+1)%4],peak,peak];weatheredRoof(c,face,{...options,roofSeed:options.roofSeed??options.seed,lit:roofFaceLit(face,rise),seed:(options.seed??0)+i});}
 }
 
 function gableGeometry(L,{rect,h,rise,alongT=true}){
@@ -129,15 +96,11 @@ function gableGeometry(L,{rect,h,rise,alongT=true}){
   return {g,e,ridge,gables,ridgeFor,faces};
 }
 function paintGableRoof(c,{faces,ridge},options){
-  for(const [i,face] of faces.entries())weatheredRoof(c,face,{...options,lit:roofFaceLit(face,options.rise),seed:(options.seed??0)+i});
-  if(options.material==='terracotta'&&!options.frozen){
+  for(const [i,face] of faces.entries())weatheredRoof(c,face,{...options,roofSeed:options.roofSeed??options.seed,lit:roofFaceLit(face,options.rise),seed:(options.seed??0)+i});
+  if(options.material==='shingles'&&!options.frozen){
     const [a,b]=ridge;
-    line(c,a,b,'#642d20',.88);
-    line(c,[a[0],a[1]-.15],[b[0],b[1]-.15],'#cb7048',.53);
-    if(options.lod<2)for(let i=1;i<7;i++){
-      const [x,y]=mix(a,b,i/7);
-      line(c,[x,y-.47],[x,y+.36],'#713325',.16);
-    }
+    line(c,a,b,'#3e3329',.62);
+    line(c,[a[0],a[1]-.16],[b[0],b[1]-.16],'#94816a',.31);
     return;
   }
   line(c,...ridge,options.frozen?'#dfe7e7':'#655b4b',.32);
