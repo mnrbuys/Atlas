@@ -51,7 +51,7 @@ const catalog = [
   ["firewood-yard","Firewood Yard","wood",5,5,"yard","Mid Production",null,{Logs:2},{Firewood:8}],
   ["sawyer-yard","Sawyer Yard","wood",5,6,"yard","Mid Production",null,{Logs:2},{Planks:3}],
   ["charcoal-burner","Charcoal Burner","wood",4,4,"kiln","Mid Production",null,{Logs:2},{Charcoal:2}],
-  ["woodworker","Woodworker","wood",4,4,"workshop","Crafting",null,{Planks:2},{"Wooden Goods":1}],
+  ["woodworker","Woodworker","wood",5,4,"workshop","Crafting",null,{Planks:2},{"Wooden Goods":1}],
   ["carpenters-workshop","Carpenter’s Workshop","wood",4,4,"workshop","Crafting",null,{Logs:1},{"Wooden Shingles":4}],
   ["joiners-workshop","Joiner’s Workshop","wood",4,4,"workshop","Crafting",null,{Planks:2},{"Wooden Furniture":1}],
   ["hunters-lodge","Hunter's Lodge","gathering",4,4,"cottage","Gathering",null,{},{Game:1}],
