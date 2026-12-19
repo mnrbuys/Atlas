@@ -2,7 +2,8 @@ import { PLACEMENT_CELL_SIZE, project } from '../world/grid.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { withBuildingTextureScale } from './building-texture-density.js';
 import { addShadowBeneath } from './building-shadow.js';
-import { TRADE_TYPES } from './trade-art.js';
+import { makeTradeSurface, TRADE_TYPES } from './trade-art.js';
+import { makeWoodworkerSurface } from './woodworker-art.js';
 
 // Reference footprint areas for models with fixed-size vertical details.
 const referenceCells = Object.freeze({
@@ -69,11 +70,13 @@ function churchFallback(building,frozen,lod) {
 }
 
 export function paintPlacedBuilding(paint,building,frozen,lod,variant,previewing) {
+  // Replace only the finished trade model, not its construction stages.
+  const painter=building.type==='woodworker'&&paint===makeTradeSurface?makeWoodworkerSurface:paint;
   const scale=buildingArtScale(building);
   const model=scale===1?building:{...building,u1:building.u1/scale,v1:building.v1/scale};
   const surface=withBuildingTextureScale(scale,()=>{
     try {
-      return paint(model,frozen,lod,variant,previewing);
+      return painter(model,frozen,lod,variant,previewing);
     } catch(error) {
       if(!isChurch(building.type))throw error;
       const message=String(error);
