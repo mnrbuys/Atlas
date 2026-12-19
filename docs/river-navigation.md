@@ -1,10 +1,10 @@
 # River navigation in Marches Atlas
 
-Open **Map legend → Navigable rivers** and select a river. The picker groups named rivers first, followed by channels identified by their upstream coordinates. Click a distance beside a boat class to jump to its last reachable point. A dash means that the vessel cannot enter. The anchor marks the final limit for all boats. Hover over the anchor to see the reason. Zoomed out, anchors appear as small circles.
+Open **Map legend → Navigable rivers** and select a river. The picker groups named rivers first, followed by channels identified by their upstream coordinates. Click a distance beside a boat class to jump to its last reachable point. A dash means that the vessel cannot enter. The anchor marks the final limit for all boats. Hover over the anchor to see the reason. For a slope limit, the tooltip shows the gradient on the last passable stretch and the gradient immediately upstream. Zoomed out, anchors appear as small circles.
 
 Zoom in to see connected lakes shaded by the largest boat that can reach each part of the lake. Red marks inaccessible water. Hover over the lake to see estimated depth and access.
 
-The shipped map has **246 continuous routes** covering 6,111.4 km. These include 91 named routes and 155 channels identified by coordinates. Merchant boats can enter 110 routes and large barges can enter 17. Of 353 connected lake basins, 336 have some accessible water.
+The shipped map has **252 continuous routes** covering 6,283.0 km. These include 94 named routes and 158 channels identified by coordinates. Merchant boats can enter 111 routes and large barges can enter 17. Of 386 connected lake basins, 368 have some accessible water.
 
 ## Coverage audit
 
@@ -19,7 +19,22 @@ All 25 rivers labelled on the base map now have a navigable section. The previou
 | Dee (Galloway) | 3.7 | 3.1 | — |
 | Don (Aberdeenshire) | 3.2 | 1.3 | — |
 
-The terrain classifies 127 coastal outlets as rivers. Of these, 109 support a continuous 3 km trip. At the remaining 18, the model finds rapids at 13 outlets, shallow lakes at three and excessive gradients at two before the 3 km mark. The route count also includes 20 smaller coastal channels and 117 tributaries. The [route table](#route-table) counts shared reaches only once.
+The terrain classifies 127 coastal outlets as rivers. Of these, 110 support a continuous 3 km trip. At the remaining 17, the model finds rapids at 12 outlets, shallow lakes at three and excessive gradients at two before the 3 km mark. The route count also includes 20 smaller coastal channels and 122 tributaries. The [route table](#route-table) counts shared reaches only once.
+
+### Review of upstream limits
+
+The distances below follow the displayed channel inland from the river mouth. The grade in the final column is the first failing grade. The two Scottish Dees have separate outlets and profiles.
+
+| River | Small boat (km) | Merchant (km) | Barge (km) | Why passage ends |
+| --- | ---: | ---: | ---: | --- |
+| Nith | 39.1 | 21.8 | — | The old 23.5 km stop relied on one low reading. The later gradient reaches 2.09 m/km. |
+| Dee (Galloway) | 3.7 | 3.1 | — | The terrain rises from 10 m to 26 m in two steps. The lower drop still qualifies as rapids. |
+| Tay | 22.2 | 22.2 | 21.9 | The terrain rises from 19 m to 27 m and stays high above the step. |
+| Dee (Aberdeenshire) | 34.2 | 2.6 | — | The gradient increases from 1.98 to 2.01 m/km and continues rising. |
+| Great Ouse | 89.7 | 68.8 | 68.8 | The model restricts passage at St Ives and ends it at St Neots. |
+| Annan | 4.1 | 2.4 | — | One low reading previously hid the route. The gradient reaches 2.10 m/km before the lake. |
+| Coquet | 3.4 | 2.4 | — | The gradient rises from 1.87 to 2.28 m/km. |
+| Derwent (Cumbria) | 4.9 | 2.9 | — | The gradient rises from 1.83 to 2.16 m/km. |
 
 ## How the game decides
 
@@ -38,16 +53,16 @@ Each route must have 3 km of continuous passage from the coast or a qualifying c
 * **Dimensions** are gameplay estimates. The game uses the ratio of runoff to a fixed reference of 360 runoff units. The game tests streams and rivers against the same vessel limits. Width in metres is 20 times the square root of that ratio and depth is 1.5 times the ratio raised to 0.32. These estimates stay fixed across seasons and zoom levels. The data lacks surveyed depths and seasonal low flows.
 * **Lakes** use estimated depth from basin area, distance to shore and the flow of any through-channel, with up to 0.35 m deducted from channel depth for silting. For a pool the depth estimate in metres is 0.40 plus half the clearance from shore in terrain cells plus 0.20 times the square root of the area in square kilometres. A deeper through-channel takes precedence. The game treats open water as level. Access spreads from a reachable channel across shared cell edges where the elevation changes by at most 6 m. A shallow neck can restrict the rest of the lake. A dry gap separates basins.
 * **Gradient** uses low ground within 1 km downstream and looks up to 5 km upstream to reduce errors from high banks. At a fork the bank check follows an arm only if it carries at least 80% of the downstream flow. The game estimates rise over 20 km downstream, using a minimum denominator of 5 km near the mouth. It then averages those slopes over up to 2 km each way, weighted by channel distance. The upstream average stops at forks.
-* **Rapids** close the channel when the valley floor rises at least 6 m within 1 km and the game confirms a step of at least 6 m at the foot of the drop. It checks the lowest ground over 2 km to filter out isolated spikes. The mapped Bristol tidal courses use their low-gradient routing beds.
+* **Rapids** close the channel when the valley floor rises at least 6 m within 1 km and the game confirms a step of at least 6 m at the foot of the drop. It checks the lowest ground over 2 km to filter out isolated spikes. To avoid mistaking a single depression for rapids, at least two of the three nearest raw elevation samples downstream must confirm the drop. If fewer than three samples exist, all available samples must agree. The mapped Bristol tidal courses use their low-gradient routing beds.
 * **Tidal approaches** follow connected water cells out to chart points on the Humber, Thames, Severn, Mersey, Tay, Clyde and Forth. They inherit the river mouth's boat class. Distances exclude these approaches.
 * **Limits** reflect the simulated terrain, sampled about every 330 m. There is no comprehensive inventory of medieval weirs, bridge clearances or rapids. Small hazards, local shoals and seasonal passage may differ. Use the results for gameplay only.
 
 ## Historical checks
 
-The model starts in 1066. The following historical accounts inform plausibility and two conservative limits. They cannot establish exact conditions in that year.
+The model starts in 1066. The following historical accounts inform the gameplay assumptions. They cannot establish exact conditions in that year.
 
 * The [Trent](https://en.wikipedia.org/wiki/River_Trent#Navigation) model reaches well beyond Nottingham. The account identifies Trent Bridge as a difficulty before later improvements. The game assumes the bridge stops large barges and lets smaller boats pass.
-* On the [Great Ouse](https://en.wikipedia.org/wiki/River_Great_Ouse), later works from St Ives towards St Neots and Bedford bypassed mill weirs and shallows. The game stops near St Ives.
+* On the [Great Ouse](https://en.wikipedia.org/wiki/River_Great_Ouse), later works from St Ives towards St Neots and Bedford bypassed mill weirs and shallows. For gameplay the model ends barge and merchant access near St Ives and lets shallow-draught craft continue to St Neots. These are approximate limits based on the stretch that later required improvements. The historical record does not establish continuous passage to St Neots in 1066.
 * The [Humber](https://en.wikipedia.org/wiki/Humber) connects the Trent and [Yorkshire Ouse](https://en.wikipedia.org/wiki/River_Ouse,_Yorkshire). The simulation follows the Ouse past York. Its shared downstream stretch at Trent Falls is counted once under the Trent.
 * The [Thames](https://en.wikipedia.org/wiki/River_Thames) route passes Oxford. The [Severn](https://en.wikipedia.org/wiki/River_Severn) passes Worcester. Later locks and engineering works make modern limits unreliable guides to the medieval period.
 * The [Wye](https://en.wikipedia.org/wiki/River_Wye) illustrates a limitation. The generated confluence lies near Gloucester instead of Chepstow. The overlay follows the water drawn in the game. Historical accounts also describe obstructions on this river. The simulated Weaver likewise extends into parts of the historical Severn catchment.
@@ -62,22 +77,23 @@ Run `node tools/review-rivers.mjs` to regenerate this table and verify labelled 
 | --- | --- | --- | ---: | ---: | ---: | --- |
 | River Thames | Thames estuary | 51.65°N 1.90°W | 223.8 | 209.6 | 161.6 | Channel too shallow or narrow |
 | River Trent | Humber | 52.66°N 2.14°W | 220.8 | 187.4 | 116.8 | Channel too shallow or narrow |
-| River Weaver | Coast | 52.54°N 3.24°W | 147.2 | 7.0 | 4.7 | Estimated rapids |
+| River Weaver | Coast | 52.53°N 3.26°W | 149.3 | 7.0 | 4.7 | Estimated rapids |
 | River Nene | Coast | 52.23°N 1.02°W | 141.9 | 134.0 | 21.1 | Channel too shallow or narrow |
 | River Severn | Severn estuary | 52.56°N 2.39°W | 123.3 | 103.0 | 47.5 | Lake too shallow |
 | Ouse (Yorkshire) | River Trent | 54.19°N 1.60°W | 105.6 | 102.1 | 75.2 | Estimated rapids |
 | Avon (Warwickshire) | River Severn | 52.38°N 1.26°W | 104.9 | 82.3 | — | Channel too shallow or narrow |
 | Fenland channel (south) | River Nene | 52.53°N 0.87°W | 93.2 | 54.2 | — | Channel too shallow or narrow |
+| Great Ouse | Coast | 52.23°N 0.27°W | 89.7 | 68.8 | 68.8 | Historical limit · St Neots |
 | Yare and Wensum | Coast | 52.79°N 0.93°E | 79.7 | 58.4 | — | Lake too shallow |
 | Witham basin | Coast | 53.28°N 0.41°W | 78.8 | 60.2 | 12.9 | Channel too shallow or narrow |
 | River Aire | Ouse (Yorkshire) | 53.69°N 1.84°W | 74.9 | 52.5 | — | Estimated rapids |
 | Avon (Hampshire) | Coast | 51.15°N 2.05°W | 69.5 | 24.7 | 2.4 | Channel too shallow or narrow |
-| Great Ouse | Coast | 52.32°N 0.09°W | 68.8 | 68.8 | 68.8 | Historical limit · St Ives |
 | River Cam | Great Ouse | 52.11°N 0.00°E | 68.3 | 58.9 | — | Channel too shallow or narrow |
 | Little Ouse | Great Ouse | 52.38°N 0.79°E | 60.5 | 52.3 | — | Channel too shallow or narrow |
 | River Tees | Coast | 54.54°N 1.70°W | 58.5 | 44.6 | — | Gradient exceeds 2 m/km |
 | River Mersey | Mersey estuary | 53.55°N 2.38°W | 57.7 | 50.8 | 1.6 | Estimated rapids |
 | River Teme | River Severn | 52.39°N 2.76°W | 57.3 | 17.0 | — | Channel too shallow or narrow |
+| River Earn | River Tay | 56.38°N 4.03°W | 56.9 | 35.0 | — | Gradient exceeds 2 m/km |
 | Witham (Lincoln) | River Trent | 52.95°N 0.62°W | 56.8 | 26.5 | — | Channel too shallow or narrow |
 | Stour (Dorset) | Avon (Hampshire) | 50.97°N 2.34°W | 55.6 | 30.6 | — | Channel too shallow or narrow |
 | River Medway | Coast | 51.14°N 0.16°E | 54.7 | 31.8 | — | Mapped channel ends |
@@ -99,8 +115,8 @@ Run `node tools/review-rivers.mjs` to regenerate this table and verify labelled 
 | River Kennet | River Thames | 51.43°N 1.52°W | 47.5 | 21.2 | — | Estimated rapids |
 | Stour (Essex) | Coast | 52.07°N 0.59°E | 47.0 | 10.4 | — | Channel too shallow or narrow |
 | River Tame | River Trent | 52.52°N 1.92°W | 45.2 | 28.7 | — | Estimated rapids |
+| River Avon (Bristol) | Coast | 51.34°N 2.30°W | 44.6 | 38.5 | — | Estimated rapids |
 | River Forth | Firth of Forth | 56.18°N 4.38°W | 44.2 | 20.7 | — | Mapped channel ends |
-| River Earn | River Tay | 56.37°N 3.86°W | 44.0 | 35.0 | — | Estimated rapids |
 | River Wey | River Thames | 51.18°N 0.75°W | 43.4 | 27.2 | — | Channel too shallow or narrow |
 | River Waveney | Yare and Wensum | 52.39°N 1.31°E | 43.1 | 14.7 | — | Lake too shallow |
 | River Dee | Coast | 52.99°N 2.96°W | 42.8 | 42.8 | — | Estimated rapids |
@@ -109,6 +125,7 @@ Run `node tools/review-rivers.mjs` to regenerate this table and verify labelled 
 | Fenland channel (north) | River Nene | 52.79°N 0.24°W | 41.3 | 31.6 | — | Channel too shallow or narrow |
 | Eden (Fife) | Coast | 56.27°N 3.30°W | 41.0 | 12.7 | — | Estimated rapids |
 | River Arun | Coast | 51.00°N 0.80°W | 40.5 | 19.5 | — | Channel too shallow or narrow |
+| River Nith | Coast | 55.27°N 3.80°W | 39.1 | 21.8 | — | Gradient exceeds 2 m/km |
 | River Thame | River Thames | 51.83°N 0.85°W | 39.0 | 10.1 | — | Channel too shallow or narrow |
 | Unnamed channel | Fenland channel (north) | 52.71°N 0.47°W | 38.8 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Coast | 52.80°N 1.27°E | 38.4 | — | — | Channel too shallow or narrow |
@@ -116,8 +133,10 @@ Run `node tools/review-rivers.mjs` to regenerate this table and verify labelled 
 | River Ribble | Coast | 53.82°N 2.50°W | 36.2 | 33.8 | — | Estimated rapids |
 | River Itchen | River Test | 51.09°N 1.19°W | 36.1 | — | — | Channel too shallow or narrow |
 | Unnamed channel | River Trent | 52.99°N 1.79°W | 36.0 | 11.9 | — | Gradient exceeds 2 m/km |
+| Unnamed channel | River Tweed | 55.51°N 1.92°W | 34.3 | — | — | Channel too shallow or narrow |
 | River Dee (Aberdeenshire) | Coast | 57.05°N 2.50°W | 34.2 | 2.6 | — | Gradient exceeds 2 m/km |
 | Unnamed channel | Coast | 51.09°N 2.59°W | 33.7 | — | — | Channel too shallow or narrow |
+| River Taw | Coast | 50.94°N 3.90°W | 33.3 | 22.3 | — | Gradient exceeds 2 m/km |
 | River Ancholme | Coast | 53.42°N 0.45°W | 32.2 | 16.0 | — | Channel too shallow or narrow |
 | River Wye | River Severn | 52.06°N 2.44°W | 31.9 | 16.9 | 15.0 | Gradient exceeds 2 m/km |
 | River Lune | Coast | 54.19°N 2.60°W | 31.9 | 10.9 | — | Estimated rapids |
@@ -130,7 +149,6 @@ Run `node tools/review-rivers.mjs` to regenerate this table and verify labelled 
 | River Clwyd | Coast | 53.14°N 3.32°W | 29.5 | 10.9 | — | Channel too shallow or narrow |
 | Unnamed channel | River Weaver | 52.69°N 3.28°W | 29.2 | — | — | Estimated rapids |
 | Unnamed channel | Coast | 57.62°N 5.31°W | 28.7 | 4.1 | — | Estimated rapids |
-| River Avon (Bristol) | Coast | 51.39°N 2.42°W | 28.7 | 28.7 | — | Estimated rapids |
 | Unnamed channel | River Usk | 51.87°N 2.78°W | 28.5 | 8.1 | — | Estimated rapids |
 | River Tyne | Coast | 54.98°N 1.77°W | 28.4 | 28.4 | 20.9 | Estimated rapids |
 | Derwent (Derbyshire) | River Trent | 53.05°N 1.48°W | 28.1 | 13.6 | — | Estimated rapids |
@@ -138,7 +156,7 @@ Run `node tools/review-rivers.mjs` to regenerate this table and verify labelled 
 | River Conwy | Coast | 53.09°N 3.80°W | 27.8 | 12.2 | — | Estimated rapids |
 | Unnamed channel | Ouse (Yorkshire) | 53.96°N 0.93°W | 27.8 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Avon (Hampshire) | 51.27°N 1.80°W | 27.5 | — | — | Channel too shallow or narrow |
-| River Taw | Coast | 50.97°N 3.96°W | 27.4 | 22.3 | — | Estimated rapids |
+| River Exe | Coast | 50.84°N 3.51°W | 27.3 | 15.3 | — | Gradient exceeds 2 m/km |
 | River Clyde | Firth of Clyde | 55.82°N 4.10°W | 27.0 | 27.0 | 26.0 | Estimated rapids |
 | River Eden | Coast | 54.89°N 2.83°W | 26.9 | 26.5 | — | Estimated rapids |
 | Ouse (Sussex) | Coast | 50.96°N 0.05°E | 25.5 | — | — | Channel too shallow or narrow |
@@ -148,12 +166,12 @@ Run `node tools/review-rivers.mjs` to regenerate this table and verify labelled 
 | Unnamed channel | Coast | 57.97°N 4.65°W | 24.2 | 3.4 | — | Estimated rapids |
 | Unnamed channel | River Mersey | 53.41°N 2.12°W | 23.8 | 13.8 | — | Estimated rapids |
 | Unnamed channel | Coast | 55.09°N 2.96°W | 23.5 | 16.1 | — | Gradient exceeds 2 m/km |
-| River Nith | Coast | 55.16°N 3.71°W | 23.5 | 21.8 | — | Estimated rapids |
 | Unnamed channel | Vale of Pickering | 54.17°N 0.69°W | 22.9 | — | — | Channel too shallow or narrow |
 | Unnamed channel | River Nene | 52.48°N 0.02°W | 22.3 | 12.0 | — | Channel too shallow or narrow |
 | Unnamed channel | River Exe | 50.81°N 3.37°W | 22.2 | — | — | Gradient exceeds 2 m/km |
 | River Tay | Firth of Tay | 56.46°N 3.46°W | 22.2 | 22.2 | 21.9 | Estimated rapids |
 | River Lossie | Coast | 57.60°N 3.34°W | 22.1 | — | — | Gradient exceeds 2 m/km |
+| Unnamed channel | River Severn | 52.47°N 2.20°W | 21.2 | — | — | Channel too shallow or narrow |
 | Unnamed channel | River Medway | 51.15°N 0.69°E | 21.2 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Channel at 53.65°N 2.79°W | 53.52°N 2.97°W | 20.8 | — | — | Channel too shallow or narrow |
 | Unnamed channel | River Ness | 57.46°N 4.51°W | 20.7 | 20.7 | — | Estimated rapids |
@@ -162,7 +180,6 @@ Run `node tools/review-rivers.mjs` to regenerate this table and verify labelled 
 | Unnamed channel | River Soar | 52.57°N 1.19°W | 20.0 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Coast | 52.14°N 1.08°E | 19.2 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Witham basin | 52.91°N 0.25°W | 19.2 | 3.7 | — | Channel too shallow or narrow |
-| Unnamed channel | River Severn | 52.45°N 2.23°W | 18.7 | — | — | Estimated rapids |
 | River Loddon | River Thames | 51.36°N 0.94°W | 18.5 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Coast | 51.18°N 2.79°W | 17.9 | 0.5 | — | Channel too shallow or narrow |
 | Unnamed channel | Little Ouse | 52.47°N 0.91°E | 17.4 | — | — | Channel too shallow or narrow |
@@ -173,6 +190,7 @@ Run `node tools/review-rivers.mjs` to regenerate this table and verify labelled 
 | North Esk | Coast | 56.81°N 2.64°W | 17.1 | 4.3 | — | Gradient exceeds 2 m/km |
 | Unnamed channel | River Leven (Dunbartonshire) | 56.18°N 4.67°W | 17.0 | — | — | Lake too shallow |
 | Unnamed channel | Coast | 53.82°N 0.83°W | 16.5 | 0.5 | — | Channel too shallow or narrow |
+| River Torridge | River Taw | 50.96°N 4.17°W | 16.2 | 14.4 | — | Estimated rapids |
 | Unnamed channel | Coast | 53.65°N 2.79°W | 16.2 | 2.6 | — | Channel too shallow or narrow |
 | Unnamed channel | Coast | 58.42°N 4.18°W | 16.0 | 6.9 | — | Gradient exceeds 2 m/km |
 | Unnamed channel | River Tame | 52.59°N 1.54°W | 16.0 | — | — | Channel too shallow or narrow |
@@ -191,10 +209,10 @@ Run `node tools/review-rivers.mjs` to regenerate this table and verify labelled 
 | Unnamed channel | River Trent | 53.53°N 0.73°W | 13.5 | — | — | Channel too shallow or narrow |
 | Unnamed channel | River Eden | 54.97°N 2.68°W | 13.5 | — | — | Gradient exceeds 2 m/km |
 | Unnamed channel | River Weaver | 52.78°N 2.47°W | 13.4 | — | — | Channel too shallow or narrow |
-| River Exe | Coast | 50.74°N 3.55°W | 13.2 | 13.2 | — | Estimated rapids |
 | Unnamed channel | River Arun | 51.06°N 0.48°W | 13.2 | — | — | Channel too shallow or narrow |
 | Unnamed channel | River Trent | 52.98°N 0.89°W | 13.1 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Coast | 50.93°N 0.31°W | 13.1 | — | — | Channel too shallow or narrow |
+| Unnamed channel | Coast | 51.70°N 3.72°W | 13.0 | — | — | Lake too shallow |
 | Unnamed channel | Channel at 51.74°N 0.45°E | 51.84°N 0.71°E | 12.7 | — | — | Channel too shallow or narrow |
 | Unnamed channel | River Thames | 51.64°N 1.45°W | 12.6 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Ouse (Yorkshire) | 54.04°N 1.53°W | 12.6 | — | — | Gradient exceeds 2 m/km |
@@ -207,6 +225,7 @@ Run `node tools/review-rivers.mjs` to regenerate this table and verify labelled 
 | Unnamed channel | River Mersey | 53.43°N 2.63°W | 11.5 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Coast | 58.52°N 3.50°W | 11.4 | 2.5 | — | Gradient exceeds 2 m/km |
 | River Findhorn | Coast | 57.59°N 3.66°W | 11.4 | 8.8 | — | Estimated rapids |
+| River Tamar | Coast | 50.51°N 4.21°W | 11.3 | 11.3 | — | Estimated rapids |
 | Unnamed channel | River Swale | 54.31°N 1.45°W | 11.2 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Coast | 51.82°N 4.56°W | 11.2 | — | — | Lake too shallow |
 | Unnamed channel | Coast | 55.69°N 4.71°W | 11.1 | — | — | Gradient exceeds 2 m/km |
@@ -232,12 +251,12 @@ Run `node tools/review-rivers.mjs` to regenerate this table and verify labelled 
 | Unnamed channel | Ouse (Yorkshire) | 53.98°N 1.30°W | 8.6 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Coast | 50.77°N 3.02°W | 8.6 | — | — | Gradient exceeds 2 m/km |
 | Unnamed channel | River Trent | 52.95°N 1.28°W | 8.5 | — | — | Channel too shallow or narrow |
+| Unnamed channel | River Weaver | 52.87°N 2.65°W | 8.5 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Don (Yorkshire) | 53.53°N 1.35°W | 8.4 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Coast | 56.96°N 5.77°W | 8.2 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Coast | 51.67°N 3.90°W | 8.2 | — | — | Estimated rapids |
 | Unnamed channel | Coast | 51.54°N 3.12°W | 8.1 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Coast | 51.62°N 0.79°E | 8.0 | — | — | Channel too shallow or narrow |
-| River Torridge | River Taw | 51.01°N 4.20°W | 7.9 | 7.9 | — | Estimated rapids |
 | Unnamed channel | Coast | 56.22°N 5.07°W | 7.8 | — | — | Mapped channel ends |
 | Unnamed channel | Coast | 55.17°N 1.63°W | 7.8 | — | — | Estimated rapids |
 | Unnamed channel | Coast | 52.75°N 3.94°W | 7.5 | — | — | Lake too shallow |
@@ -248,7 +267,6 @@ Run `node tools/review-rivers.mjs` to regenerate this table and verify labelled 
 | Unnamed channel | Coast | 56.63°N 2.60°W | 7.2 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Coast | 51.83°N 4.99°W | 7.2 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Coast | 56.01°N 3.82°W | 7.2 | — | — | Channel too shallow or narrow |
-| Unnamed channel | Coast | 51.67°N 3.79°W | 7.1 | — | — | Estimated rapids |
 | Unnamed channel | River Parrett | 50.99°N 2.88°W | 6.9 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Channel at 52.69°N 3.28°W | 52.82°N 3.00°W | 6.7 | — | — | Channel too shallow or narrow |
 | River Spey | Coast | 57.64°N 3.10°W | 6.7 | 4.3 | 3.3 | Gradient exceeds 2 m/km |
@@ -257,20 +275,21 @@ Run `node tools/review-rivers.mjs` to regenerate this table and verify labelled 
 | Unnamed channel | Fenland channel (north) | 52.75°N 0.08°E | 6.4 | — | — | Channel too shallow or narrow |
 | Unnamed channel | River Parrett | 50.97°N 2.79°W | 6.4 | — | — | Channel too shallow or narrow |
 | Unnamed channel | River Aire | 53.75°N 1.41°W | 6.3 | 6.3 | — | Estimated rapids |
+| Unnamed channel | River Exe | 50.79°N 3.62°W | 6.2 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Avon (Hampshire) | 51.08°N 1.95°W | 6.2 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Avon (Warwickshire) | 52.38°N 1.49°W | 6.1 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Coast | 54.24°N 3.01°W | 6.1 | — | — | Gradient exceeds 2 m/km |
 | Unnamed channel | Coast | 53.43°N 0.12°E | 6.0 | — | — | Channel too shallow or narrow |
-| River Tamar | Coast | 50.48°N 4.22°W | 6.0 | 6.0 | — | Estimated rapids |
 | Unnamed channel | Coast | 58.52°N 3.90°W | 5.5 | — | — | Estimated rapids |
 | Unnamed channel | Coast | 50.68°N 3.30°W | 5.4 | — | — | Gradient exceeds 2 m/km |
 | Unnamed channel | Coast | 57.53°N 1.87°W | 5.4 | — | — | Gradient exceeds 2 m/km |
 | River Lochy | Coast | 56.84°N 5.11°W | 5.3 | 5.3 | — | Estimated rapids |
 | River Ayr | Coast | 55.47°N 4.56°W | 5.3 | 4.5 | — | Estimated rapids |
 | Unnamed channel | Witham basin | 53.07°N 0.29°W | 5.3 | — | — | Channel too shallow or narrow |
+| Unnamed channel | River Nith | 55.23°N 3.82°W | 5.2 | — | — | Channel too shallow or narrow |
 | Unnamed channel | River Clyde | 55.88°N 4.46°W | 5.1 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Coast | 54.86°N 4.48°W | 5.0 | — | — | Gradient exceeds 2 m/km |
-| Unnamed channel | Coast | 54.66°N 3.51°W | 4.9 | 2.9 | — | Gradient exceeds 2 m/km |
+| Derwent (Cumbria) | Coast | 54.66°N 3.51°W | 4.9 | 2.9 | — | Gradient exceeds 2 m/km |
 | Unnamed channel | Coast | 53.66°N 0.76°W | 4.7 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Coast | 51.49°N 3.60°W | 4.7 | — | — | Channel too shallow or narrow |
 | Unnamed channel | River Idle | 53.52°N 0.99°W | 4.7 | — | — | Channel too shallow or narrow |
@@ -281,23 +300,25 @@ Run `node tools/review-rivers.mjs` to regenerate this table and verify labelled 
 | Unnamed channel | Coast | 55.25°N 4.82°W | 4.3 | — | — | Gradient exceeds 2 m/km |
 | Unnamed channel | Coast | 53.55°N 0.15°W | 4.2 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Coast | 57.44°N 5.42°W | 4.2 | — | — | Gradient exceeds 2 m/km |
+| River Annan | Coast | 55.01°N 3.26°W | 4.1 | 2.4 | — | Gradient exceeds 2 m/km |
 | Unnamed channel | Channel at 55.45°N 2.73°W | 55.50°N 2.54°W | 4.0 | — | — | Estimated rapids |
 | Unnamed channel | River Ribble | 53.74°N 2.64°W | 3.9 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Coast | 58.58°N 3.64°W | 3.9 | — | — | Estimated rapids |
 | Unnamed channel | River Avon (Bristol) | 51.48°N 2.56°W | 3.8 | — | — | Estimated rapids |
 | Unnamed channel | Coast | 51.57°N 3.03°W | 3.8 | — | — | Gradient exceeds 2 m/km |
+| Unnamed channel | River Ness | 57.21°N 4.62°W | 3.8 | — | — | Estimated rapids |
 | Unnamed channel | Channel at 51.26°N 1.01°E | 51.29°N 1.20°E | 3.8 | — | — | Lake too shallow |
 | Unnamed channel | River Kennet | 51.42°N 1.35°W | 3.8 | — | — | Channel too shallow or narrow |
 | River Dee (Galloway) | Coast | 54.86°N 4.04°W | 3.7 | 3.1 | — | Estimated rapids |
 | Unnamed channel | Coast | 57.64°N 2.54°W | 3.7 | 2.2 | — | Gradient exceeds 2 m/km |
-| Unnamed channel | Coast | 55.99°N 2.65°W | 3.7 | — | — | Estimated rapids |
+| Unnamed channel | Coast | 55.99°N 2.65°W | 3.7 | — | — | Gradient exceeds 2 m/km |
 | Unnamed channel | River Tay | 56.41°N 3.51°W | 3.6 | — | — | Estimated rapids |
 | Unnamed channel | Coast | 52.41°N 4.06°W | 3.6 | — | — | Estimated rapids |
 | Unnamed channel | Ouse (Yorkshire) | 54.04°N 1.22°W | 3.6 | — | — | Channel too shallow or narrow |
 | Unnamed channel | River Severn | 52.25°N 2.20°W | 3.6 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Coast | 53.27°N 2.86°W | 3.5 | — | — | Channel too shallow or narrow |
 | Unnamed channel | Coast | 50.36°N 4.63°W | 3.4 | — | — | Mapped channel ends |
-| Unnamed channel | Coast | 55.35°N 1.62°W | 3.4 | 2.4 | — | Gradient exceeds 2 m/km |
+| River Coquet | Coast | 55.35°N 1.62°W | 3.4 | 2.4 | — | Gradient exceeds 2 m/km |
 | Unnamed channel | Coast | 56.19°N 3.02°W | 3.4 | — | — | Gradient exceeds 2 m/km |
 | Unnamed channel | Coast | 56.00°N 3.68°W | 3.3 | — | — | Estimated rapids |
 | Unnamed channel | River Eden | 54.87°N 2.94°W | 3.2 | — | — | Estimated rapids |

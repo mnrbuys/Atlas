@@ -29,6 +29,15 @@ function marker(ctx, x, y, size) {
   ctx.restore();
 }
 
+function stopReason(reach) {
+  if (reach.blockedGrade == null) return reach.stop;
+  const max=classes[1].maxGrade;
+  const grade=reach.blockedGrade.toFixed(2);
+  // Avoid displaying a rounded reading equal to the limit as a failure.
+  return Number(grade)>max ? "Next stretch · "+grade+" m/km (max "+max+")"
+    : "Next stretch · just over "+max+" m/km";
+}
+
 function describe(route, reach, limit) {
   const type=classes[reach.tier];
   const size="Est. "+Math.round(reach.width)+" m wide · "+reach.depth.toFixed(1)+" m deep";
@@ -36,8 +45,8 @@ function describe(route, reach, limit) {
     reach.estuary ?? (reach.basin ? "Lake · "+route.name : route.name),
     type.name+" · "+type.craft,
     reach.estuary ? "River mouth · "+size : size,
-    ...(reach.estuary ? [] : ["Gradient · "+reach.grade.toFixed(2)+" m/km"]),
-    ...(limit ? ["Upstream limit · "+coordinates(route.limit),reach.stop]
+    ...(reach.estuary ? [] : [(limit ? "Last passable gradient · " : "Gradient · ")+reach.grade.toFixed(2)+" m/km"]),
+    ...(limit ? ["Upstream limit · "+coordinates(route.limit),stopReason(reach)]
       : ["Range · "+route.limits[reach.tier].km.toFixed(1)+" km along "+route.name]),
   ].join("\n");
 }
@@ -118,7 +127,7 @@ export function makeRiverNavigation(map, terrain, renderer, camera) {
     summary.textContent="";
     if(limit){
       const end=route.reaches.at(-1);
-      const reason=limit.point===route.limit ? end.stop :
+      const reason=limit.point===route.limit ? stopReason(end) :
         limit.reach.restriction ?? "Smaller craft continue upstream";
       summary.textContent=coordinates(limit.point)+"\n"+reason;
       // Short final stretches can be only a few pixels at regional scale.

@@ -140,6 +140,7 @@ test("a steepening wide channel tapers through both smaller classes before stopp
   assert.deepEqual([...new Set(route.reaches.map(r=>r.tier))],[3,2,1]);
   assert.ok(route.reaches.every(r=>r.depth>=2.5 && r.width>=40 && r.grade<=2));
   assert.equal(route.reaches.at(-1).stop,"Gradient exceeds 2 m/km");
+  assert.ok(route.reaches.at(-1).blockedGrade>2);
 });
 
 test("a shallow confluence caps both branches even when the bed deepens upstream",()=>{
@@ -261,4 +262,24 @@ test("a minor feeder does not turn bank samples into a barrier on the main river
   });
   assert.equal(routes[0].reaches.at(-1).i,60);
   assert.ok(routes[0].reaches.every(p=>p.tier===2));
+});
+
+test("one low sample below a step cannot create rapids across the entire channel",()=>{
+  const [route]=river(65,t=>{
+    t.elevation.fill(4);
+    t.elevation[29]=2;
+    t.elevation.fill(9,30);
+  });
+  assert.equal(route.reaches.at(-1).i,65);
+  assert.ok(route.reaches.every(p=>!p.rapid));
+});
+
+test("a second low reading confirms a drop even with a high bank between readings",()=>{
+  const [route]=river(65,t=>{
+    t.elevation.fill(4);
+    t.elevation[28]=15;
+    t.elevation.fill(10,30);
+  });
+  assert.equal(route.reaches.at(-1).i,29);
+  assert.equal(route.reaches.at(-1).stop,"Estimated rapids");
 });

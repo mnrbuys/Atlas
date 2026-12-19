@@ -50,7 +50,7 @@ function lakePoint(i) {
 // Use the valley floor over the last kilometre to suppress bank pixels.
 // Require two kilometres of high ground to confirm a sudden step. Mark the
 // foot before classifying any routes so a later branch cannot undo a stop.
-function profile(node, guides) {
+function profile(node, guides, elevation) {
   node.floor = node.bed = node.height;
   let lower = node, km = 0;
   while (lower.below && km < 20) {
@@ -70,7 +70,14 @@ function profile(node, guides) {
     if (node.bed - p.below.bed < 6) continue;
     let foot = node;
     while (foot.below && !foot.below.tidal && foot.below.height >= node.bed) foot = foot.below;
-    if (foot.below && node.bed - foot.below.height >= 6) foot.rapid = true;
+    const base = foot.below;
+    if (!base || node.bed - base.height < 6) break;
+    // The upstream minimum filter can spread a single low pixel over
+    // several reaches. Confirm the drop against independent raw samples.
+    const heights = [];
+    for (let b = base; b && heights.length < 3; b = b.below) heights.push(elevation[b.i]);
+    const confirmed = heights.filter(h => node.bed - h >= 6).length >= Math.min(2, heights.length);
+    if (confirmed) foot.rapid = true;
     break;
   }
 }
@@ -98,14 +105,18 @@ function meanSlope(node) {
 // Approximate pre-improvement limits. Snap to the nearest mapped channel
 // within one kilometre. A missing channel must never create a new route.
 function historicalLimits(nodes) {
-  for(const [place,lon,lat] of [["Trent Bridge, Nottingham",-1.134,52.938],["St Ives",-.076,52.324]]){
+  const limits = [
+    [-1.134,52.938,2,"Barge limit · Trent Bridge, Nottingham"],
+    [-.076,52.324,1,"Shallow-draught boats only beyond St Ives"],
+    [-.271,52.226,0,"St Neots"],
+  ];
+  for(const [lon,lat,tier,reason] of limits){
     const nearest=nearestChannel(nodes,lon,lat);
-    if(nearest){
-      if(place==="St Ives")nearest.barrier=place;
-      else {
-        nearest.maxTier=2;
-        nearest.restriction="Barge limit · "+place;
-      }
+    if(!nearest)continue;
+    if(!tier)nearest.barrier=reason;
+    else {
+      nearest.maxTier=tier;
+      nearest.restriction=reason;
     }
   }
 }
@@ -174,7 +185,7 @@ export function navigationRoutes(terrain,waterways,rivers=[]) {
       p=p.above.length===1 ? p.above[0] : p.above.find(q=>flow[q.i]>=.8*flow[p.i]);
     }
     node.height=best.height;
-    profile(node, terrain.riverGuides);
+    profile(node, terrain.riverGuides, elevation);
     queue.push(...node.above);
   }
   for (const node of queue) {
@@ -197,7 +208,10 @@ export function navigationRoutes(terrain,waterways,rivers=[]) {
         node.blockedLake=next.basin;
       }
       else if(next?.rapid) node.stop="Estimated rapids";
-      else if(next) node.stop="Gradient exceeds "+classes[1].maxGrade+" m/km";
+      else if(next){
+        node.stop="Gradient exceeds "+classes[1].maxGrade+" m/km";
+        node.blockedGrade=next.grade;
+      }
       else if(undersized.has(node.i)) node.stop="Channel too shallow or narrow";
       else node.stop="Mapped channel ends";
     }

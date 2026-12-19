@@ -10,7 +10,7 @@ import { riverNameAnchors } from "../src/world/river-names.js";
 import { navigationRoutes, classes, MIN_ROUTE_KM } from "../src/world/river-navigation.js";
 import { projectTerrain } from "../src/world/grid.js";
 import { TERRAIN_WIDTH } from "../src/config.js";
-import { coordinates } from "../src/world/navigation-names.js";
+import { coordinates, nearestChannel } from "../src/world/navigation-names.js";
 
 function raster(name) {
   const path = new URL("../assets/britain-" + name + ".bin.gz", import.meta.url);
@@ -38,6 +38,24 @@ const missing = rivers.filter(river=>!routes.some(route=>route.name===river.name
   && !river.sections.some(section=>covered.has(section.points)));
 assert.deepEqual(missing.map(river=>river.name),[], "Base map rivers without any charted route");
 console.error("Rivers with mapped navigation",rivers.length);
+
+// Check the reviewed mouths by their actual channel positions. A similar
+// name elsewhere on the map cannot satisfy these checks.
+const reviewed = [
+  ["River Nith", -3.578,55.000], ["River Dee (Galloway)", -4.060,54.835],
+  ["River Tay", -3.278,56.360], ["River Dee (Aberdeenshire)", -2.073,57.152],
+  ["Great Ouse", .374,52.754], ["River Annan", -3.272,54.982],
+  ["River Coquet", -1.589,55.340], ["Derwent (Cumbria)", -3.571,54.652],
+];
+const mouths = new Map(routes.filter(r=>!r.reaches[0].below).map(r=>[r.reaches[0].i,r]));
+for(const [name,lon,lat] of reviewed){
+  assert.equal(nearestChannel(mouths,lon,lat)?.name,name);
+}
+const ouse = routes.find(r=>r.name==="Great Ouse");
+assert.equal(ouse.limits[3].reach,ouse.limits[2].reach);
+assert.equal(ouse.limits[2].reach.maxTier,1);
+assert.ok(ouse.limits[1].km>ouse.limits[2].km);
+assert.equal(ouse.limits[1].reach.barrier,"St Neots");
 
 const outlets = [];
 for(let i=0;i<terrain.channel.length;i++){

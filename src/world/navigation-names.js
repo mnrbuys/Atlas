@@ -6,6 +6,8 @@ import { unproject } from "./grid.js";
 // drainage diverges from historical courses. These references can only name
 // an already qualified route. They never determine where boats can travel.
 const references = [
+  [-3.273,54.985,"River Annan"], [-1.607,55.346,"River Coquet"],
+  [-3.532,54.648,"Derwent (Cumbria)"],
   [.150,52.529,"Great Ouse"], [.335,52.599,"Great Ouse (Fen branch)"],
   [-.409,52.580,"River Nene"], [1.332,52.624,"Yare and Wensum"],
   [.039,53.071,"Witham basin"], [.289,52.395,"River Cam"],
