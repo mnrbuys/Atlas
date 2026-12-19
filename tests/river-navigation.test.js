@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { navigationClass, navigationRoutes, dimensions } from "../src/world/river-navigation.js";
+import { navigationClass, navigationRoutes, surveyRivers, dimensions } from "../src/world/river-navigation.js";
 import { tidalPaths } from "../src/world/navigation-tides.js";
 import { geoToTile, tileToGeo } from "../src/world/britain.js";
 import { project } from "../src/world/grid.js";
@@ -8,7 +8,7 @@ import { TERRAIN_WIDTH as W } from "../src/config.js";
 import { NAVIGABLE_FLOW } from "../src/world/drainage.js";
 
 // Cell 0 is the sea. Each following reach is approximately 330 metres.
-function river(count, change=()=>{}) {
+function river(count, change=()=>{}, survey=navigationRoutes) {
   const n=count+1;
   const terrain={
     channel:new Uint8Array(n).fill(2,1),
@@ -23,7 +23,7 @@ function river(count, change=()=>{}) {
     return {x,y};
   };
   change(terrain);
-  return navigationRoutes(terrain,{centerline:i=>terrain.channel[i] ? [point(i),point(i-1)] : undefined});
+  return survey(terrain,{centerline:i=>terrain.channel[i] ? [point(i),point(i-1)] : undefined});
 }
 
 test("navigation requires both dimensions and a gentle gradient",()=>{
@@ -282,4 +282,27 @@ test("a second low reading confirms a drop even with a high bank between reading
   });
   assert.equal(route.reaches.at(-1).i,29);
   assert.equal(route.reaches.at(-1).stop,"Estimated rapids");
+});
+
+test("whitewater starts on the first blocked reach and includes later drops upstream",()=>{
+  const {rapids,routes}=river(100,t=>{
+    t.elevation.fill(10,30,65);
+    t.elevation.fill(22,65);
+  },surveyRivers);
+  assert.deepEqual(rapids.map(p=>p.index),[30,65]);
+  const [route]=routes;
+  assert.equal(route.reaches.at(-1).rapidIndex,30);
+  assert.deepEqual(rapids[0].points.at(-1),route.limit);
+  assert.deepEqual(rapids.map(p=>p.drop),[8,12]);
+});
+
+test("a width limit or a single low sample produces no whitewater",()=>{
+  const {rapids,routes}=river(65,t=>{
+    t.elevation.fill(4);
+    t.elevation[29]=2;
+    t.elevation.fill(9,30);
+    t.flow.fill(70,50);
+  },surveyRivers);
+  assert.equal(rapids.length,0);
+  assert.equal(routes[0].reaches.at(-1).rapidIndex,undefined);
 });

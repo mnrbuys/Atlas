@@ -7,7 +7,8 @@ import { TerrainGen } from "../src/TerrainGen.js";
 import { makeShoreline } from "../src/world/shoreline.js";
 import { makeWaterways } from "../src/render/waterways.js";
 import { riverNameAnchors } from "../src/world/river-names.js";
-import { navigationRoutes, classes, MIN_ROUTE_KM } from "../src/world/river-navigation.js";
+import { rapidBreakers } from "../src/render/rapids.js";
+import { surveyRivers, classes, MIN_ROUTE_KM } from "../src/world/river-navigation.js";
 import { projectTerrain } from "../src/world/grid.js";
 import { TERRAIN_WIDTH } from "../src/config.js";
 import { coordinates, nearestChannel } from "../src/world/navigation-names.js";
@@ -22,7 +23,18 @@ const terrain = new TerrainGen(undefined, new Int16Array(dem.buffer,dem.byteOffs
 const shoreline = makeShoreline(terrain);
 const water = makeWaterways(terrain,shoreline);
 const rivers = riverNameAnchors(terrain,water,shoreline);
-const routes = navigationRoutes(terrain,water,rivers).sort((a,b)=>b.km-a.km);
+const {routes,rapids} = surveyRivers(terrain,water,rivers);
+routes.sort((a,b)=>b.km-a.km);
+const falls = new Set(rapids.map(site=>site.index));
+const dry = rapids.filter(site=>!rapidBreakers(site,water).length);
+assert.deepEqual(dry.map(site=>site.index),[], "Rapids without visible whitewater");
+const stops = routes.filter(route=>route.reaches.at(-1).stop==="Estimated rapids");
+for (const route of stops) {
+  const end = route.reaches.at(-1);
+  assert.ok(falls.has(end.rapidIndex),route.name);
+  assert.equal(terrain.downstream[end.rapidIndex],end.i,route.name);
+}
+console.error("Verified",rapids.length,"rapid reaches including",stops.length,"navigation limits.");
 const owner = new Map();
 for (const route of routes) {
   for (const reach of route.reaches) {

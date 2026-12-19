@@ -41,9 +41,10 @@ function fieldGroundBounds({u0,v0,u1,v1}) {
 }
 export class ChunkManager {
   #tier = 0;
-  constructor(pixi, world, terrain, shoreline, roads, fieldManager, buildingManager, roadManager, waterways) {
+  constructor(pixi, world, terrain, shoreline, roads, fieldManager, buildingManager, roadManager, waterways, rapids) {
     const paintGround = makeGroundPainter(terrain, shoreline, waterways);
     this.waterways = waterways;
+    this.rapids = rapids;
     const coast = {};
     // Roads can span a flowing channel, but not a lake or open coast.
     const landAt = (x,y) => {
@@ -112,6 +113,7 @@ export class ChunkManager {
         const grass = tier === 2 && season !== "winter" ? paintGrass(context, bounds, season, this.grassCleared, worn) : [];
         if (season === "spring") paintSpringFlowers(context, bounds, terrain, waterways, tier, cleared);
         if (showRoads) roadLayer.paint(context, bounds, false, tier);
+        rapids.paint(context, bounds, tier);
         waterways.paint(context, bounds, tier, grass, this.grassCleared);
         paintShoreDetails(context, bounds, shoreline, waterways, tier, grass, this.grassCleared);
         if (showRoads) roadLayer.paint(context, bounds, true, tier);

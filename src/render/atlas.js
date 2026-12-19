@@ -4,7 +4,7 @@ import { hash } from "../math.js";
 import { riverHalfWidth } from "../world/channel-width.js";
 import { OPEN_WATER, waterChannel } from "../world/water-material.js";
 
-export function makeAtlasCanvas(terrain, shoreline) {
+export function makeAtlasCanvas(terrain, shoreline, rapids) {
   const canvas = document.createElement("canvas");
   canvas.width = TERRAIN_WIDTH;
   canvas.height = TERRAIN_HEIGHT;
@@ -58,5 +58,6 @@ export function makeAtlasCanvas(terrain, shoreline) {
       context.stroke();
     }
   }
+  rapids.paintAtlas(context);
   return canvas;
 }

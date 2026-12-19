@@ -5,6 +5,8 @@ import { ATLAS_TILE_SIZE, MAP_WIDTH, MAP_HEIGHT, TILE_HEIGHT, TILE_WIDTH } from 
 import { unproject } from "../world/grid.js";
 import { makeShoreline } from "../world/shoreline.js";
 import { makeWaterProbe } from "../world/navigable-water.js";
+import { surveyRivers } from "../world/river-navigation.js";
+import { makeRapids } from "./rapids.js";
 import { riverNameAnchors } from "../world/river-names.js";
 import { OPEN_WATER } from "../world/water-material.js";
 import { places } from "../world/geography.js";
@@ -55,9 +57,12 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
 
   const shoreline = makeShoreline(terrain);
   const waterways = makeWaterways(terrain, shoreline);
+  const riverNames = riverNameAnchors(terrain, waterways, shoreline);
+  const survey = surveyRivers(terrain, waterways, riverNames);
+  const rapids = makeRapids(survey.rapids, waterways);
   const roads = makeRoadNetwork(terrain, waterways);
   const atlas = new pixi.Container();
-  const atlasSprite = new pixi.Sprite(pixi.Texture.from(makeAtlasCanvas(terrain, shoreline), true));
+  const atlasSprite = new pixi.Sprite(pixi.Texture.from(makeAtlasCanvas(terrain, shoreline, rapids), true));
   atlasSprite.width = MAP_WIDTH * ATLAS_TILE_SIZE;
   atlasSprite.height = MAP_HEIGHT * ATLAS_TILE_SIZE;
   atlas.addChild(atlasSprite);
@@ -66,7 +71,7 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
   atlas.setFromMatrix(new pixi.Matrix(xScale, yScale, -xScale, yScale));
   world.addChild(atlas);
   const detail = world.addChild(new pixi.Container());
-  const chunks = new ChunkManager(pixi, detail, terrain, shoreline, roads, fieldManager, buildingManager, roadManager, waterways);
+  const chunks = new ChunkManager(pixi, detail, terrain, shoreline, roads, fieldManager, buildingManager, roadManager, waterways, rapids);
   // Harbour works need to know where the water is navigable and how deep.
   buildingManager.setWaterProbe(makeWaterProbe(terrain, waterways));
   // The building renderer's container is the last thing ChunkManager adds.
@@ -148,7 +153,8 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
   return {
     roads,
     waterways,
-    riverNames: riverNameAnchors(terrain, chunks.waterways, shoreline),
+    riverNames,
+    navigationRoutes: survey.routes,
     async loadSubregions(data) {
       subregions = await buildSubregions(data, terrain, waterways, shoreline);
       borders.setSubregions(subregions.borders);

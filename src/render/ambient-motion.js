@@ -53,6 +53,7 @@ export function makeAmbientMotion(map, chunks) {
       grass = chunks.motionGrass().filter(({x, y, size}) => inBounds(x, y, bounds, 8)
         && !chunks.bridgeAt(x, y) && !chunks.grassCleared(x, y, size * .5)).slice(0, 750);
       water = collectWaterMotion(bounds, chunks.waterways, chunks.bridgeAt);
+      chunks.rapids.addMotion(water, bounds, chunks.bridgeAt);
       lastFrame = -Infinity;
     },
     draw(camera, now, active, weather) {

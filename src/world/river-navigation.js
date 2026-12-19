@@ -77,7 +77,7 @@ function profile(node, guides, elevation) {
     const heights = [];
     for (let b = base; b && heights.length < 3; b = b.below) heights.push(elevation[b.i]);
     const confirmed = heights.filter(h => node.bed - h >= 6).length >= Math.min(2, heights.length);
-    if (confirmed) foot.rapid = true;
+    if (confirmed) foot.rapid = Math.max(foot.rapid ?? 0, node.bed - base.height);
     break;
   }
 }
@@ -122,6 +122,12 @@ function historicalLimits(nodes) {
 }
 
 export function navigationRoutes(terrain,waterways,rivers=[]) {
+  return surveyRivers(terrain,waterways,rivers).routes;
+}
+
+// Keep the physical drops even on reaches above the first obstruction.
+// The route builder prunes those branches from the navigable network.
+export function surveyRivers(terrain,waterways,rivers=[]) {
   const {channel,flow,downstream,land,lake,elevation}=terrain;
   const survey = lakeSurvey(terrain, KM*TERRAIN_TILE_SPAN*1000, dimensions);
   const names=new Map();
@@ -188,9 +194,11 @@ export function navigationRoutes(terrain,waterways,rivers=[]) {
     profile(node, terrain.riverGuides, elevation);
     queue.push(...node.above);
   }
+  const rapids = [];
   for (const node of queue) {
     node.grade = node.openWater ? 0 : meanSlope(node);
-    if (node.openWater) node.rapid = false;
+    if (node.openWater) node.rapid = 0;
+    if (node.rapid) rapids.push({index:node.i,points:node.points,drop:node.rapid});
     node.tier = node.rapid ? 0 : navigationClass(
       node.width, node.depth, node.grade, Math.min(node.below?.tier ?? 3,node.below?.maxTier ?? 3)
     );
@@ -207,7 +215,10 @@ export function navigationRoutes(terrain,waterways,rivers=[]) {
         node.stop="Lake too shallow";
         node.blockedLake=next.basin;
       }
-      else if(next?.rapid) node.stop="Estimated rapids";
+      else if(next?.rapid){
+        node.stop="Estimated rapids";
+        node.rapidIndex=next.i;
+      }
       else if(next){
         node.stop="Gradient exceeds "+classes[1].maxGrade+" m/km";
         node.blockedGrade=next.grade;
@@ -236,7 +247,7 @@ export function navigationRoutes(terrain,waterways,rivers=[]) {
   nameRoutes(routes);
   addTidalApproaches(terrain,routes);
   chartLakes(routes,navigationClass);
-  return routes;
+  return {routes,rapids};
 }
 
 // Distances are cumulative from the mouth or confluence. A class that

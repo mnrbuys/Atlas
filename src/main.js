@@ -68,7 +68,7 @@ async function start() {
   const contourToggle = document.getElementById("contours-toggle");
   contourToggle.checked = false;
   const contours = makeContours(map, terrain, contourToggle, document.getElementById("contour-spacing"));
-  const navigation = makeRiverNavigation(map, terrain, renderer, camera);
+  const navigation = makeRiverNavigation(map, renderer, camera);
 
   makePaperGrain();
   makeCompass();

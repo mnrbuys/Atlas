@@ -1,6 +1,10 @@
 # River navigation in Marches Atlas
 
-Open **Map legend → Navigable rivers** and select a river. The picker groups named rivers first, followed by channels identified by their upstream coordinates. Click a distance beside a boat class to jump to its last reachable point. A dash means that the vessel cannot enter. The anchor marks the final limit for all boats. Hover over the anchor to see the reason. For a slope limit, the tooltip shows the gradient on the last passable stretch and the gradient immediately upstream. Zoomed out, anchors appear as small circles.
+Open **Map legend → Navigable rivers** and select a river. The picker groups named rivers first, followed by channels identified by their upstream coordinates. Click a distance beside a boat class to jump to its last reachable point. A dash means that the vessel cannot enter. The ≋ symbol marks an upstream limit caused by rapids. An anchor marks other limits. Hover over either marker to see why boats stop. For a slope limit, the tooltip shows the gradient on the last passable stretch and the gradient immediately upstream. Zoomed out, markers appear as small circles.
+
+To inspect a rapid, choose **River Tay** or **River Dee (Galloway)** and click the shallow-draught distance. Look just upstream of the marker. The exposed rocks and whitewater remain visible when you switch off the overlay. At 3× zoom or closer, foam moves downstream unless reduced motion is enabled.
+
+The terrain model identifies 800 stretches with rapids, including 60 that stop a mapped route. Several adjacent stretches can form one rapid. These are estimates based on riverbed elevation.
 
 Zoom in to see connected lakes shaded by the largest boat that can reach each part of the lake. Red marks inaccessible water. Hover over the lake to see estimated depth and access.
 

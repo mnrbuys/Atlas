@@ -1,8 +1,8 @@
 import { lakeOverlay } from "./navigation-lakes.js";
-import { navigationRoutes, classes } from "../world/river-navigation.js";
+import { classes } from "../world/river-navigation.js";
 import { coordinates } from "../world/navigation-names.js";
 
-function marker(ctx, x, y, size) {
+function marker(ctx, x, y, size, rapids) {
   ctx.save();
   ctx.translate(x,y);
   ctx.scale(size/9,size/9);
@@ -18,6 +18,15 @@ function marker(ctx, x, y, size) {
     ctx.arc(0,0,3.5,0,Math.PI*2);
     ctx.fillStyle=ctx.strokeStyle;
     ctx.fill();
+  } else if(rapids){
+    ctx.strokeStyle="#146373";
+    ctx.lineWidth=1.6;
+    ctx.lineCap="round";
+    for(const h of [-3,0.5,4]){
+      ctx.moveTo(-5,h);
+      ctx.bezierCurveTo(-2,h-4,2,h+3,5,h-1);
+    }
+    ctx.stroke();
   } else {
     ctx.arc(0,-4,1.6,0,Math.PI*2);
     ctx.moveTo(0,-2.4); ctx.lineTo(0,5.5);
@@ -51,7 +60,7 @@ function describe(route, reach, limit) {
   ].join("\n");
 }
 
-export function makeRiverNavigation(map, terrain, renderer, camera) {
+export function makeRiverNavigation(map, renderer, camera) {
   const toggle=document.getElementById("navigation-toggle");
   const key=document.getElementById("navigation-key");
   const select=document.getElementById("navigation-river");
@@ -83,7 +92,7 @@ export function makeRiverNavigation(map, terrain, renderer, camera) {
   let routes, lakes, dirty=true, lastPointer, lastX, lastY, lastZoom;
   const segments=[], limits=[], lines=[];
   function load() {
-    routes=navigationRoutes(terrain,renderer.waterways,renderer.riverNames);
+    routes=renderer.navigationRoutes.slice();
     lakes=lakeOverlay(routes,renderer.waterways);
     routes.sort((a,b)=>a.name.replace(/^River /,"").localeCompare(b.name.replace(/^River /,"")));
     // Keep the named rivers together as more minor channels qualify.
@@ -132,7 +141,7 @@ export function makeRiverNavigation(map, terrain, renderer, camera) {
       summary.textContent=coordinates(limit.point)+"\n"+reason;
       // Short final stretches can be only a few pixels at regional scale.
       const next=route.limits[tier+1];
-      const zoom=next && limit.km>next.km && limit.km-next.km<3 ? .15 : .07;
+      const zoom=limit.reach.rapidIndex!=null ? .55 : next && limit.km>next.km && limit.km-next.km<3 ? .15 : .07;
       camera.flyTo(limit.point.x,limit.point.y,zoom);
       if(camera.narrow)document.getElementById("biome-legend").open=false;
     }
@@ -190,8 +199,10 @@ export function makeRiverNavigation(map, terrain, renderer, camera) {
         const last=reach.points.at(-1);
         const [u,v]=camera.screenAt(last.x,last.y);
         const scale=(size+6)/(Math.hypot(x-u,y-v)||1);
-        item.anchorX=x+(x-u)*scale;
-        item.anchorY=y+(y-v)*scale;
+        // Leave the whitewater upstream of the limit unobscured.
+        const rapid=reach.rapidIndex!=null;
+        item.anchorX=x+(rapid ? v-y : x-u)*scale;
+        item.anchorY=y+(rapid ? x-u : y-v)*scale;
         ctx.beginPath();
         ctx.moveTo(x,y);
         ctx.lineTo(item.anchorX,item.anchorY);
@@ -199,7 +210,7 @@ export function makeRiverNavigation(map, terrain, renderer, camera) {
         ctx.lineWidth=1.5;
         ctx.stroke();
       }
-      marker(ctx,item.anchorX??x,item.anchorY??y,size);
+      marker(ctx,item.anchorX??x,item.anchorY??y,size,reach.rapidIndex!=null);
     }
     const route=routes[select.value];
     const point=route?.limits[selectedTier].point;
