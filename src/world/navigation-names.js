@@ -67,5 +67,11 @@ export function nameRoutes(routes) {
     const nearest=nearestChannel(owner,lon,lat);
     if(nearest)nearest.name=name;
   }
-  for(const route of routes) route.name ??= "Channel at "+coordinates(route.limit);
+  // A map label can cover several branches. Keep it on the longest
+  // course and identify the remaining arms by their own endpoints.
+  const named = new Set();
+  for(const route of [...routes].sort((a,b)=>b.km-a.km)){
+    if(!route.name || named.has(route.name)) route.name="Channel at "+coordinates(route.limit);
+    named.add(route.name);
+  }
 }

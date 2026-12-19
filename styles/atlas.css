@@ -354,3 +354,5 @@ header{
 #navigation-classes button:is(:hover,[aria-pressed="true"]):enabled{border-color:var(--line);background:#ffffff14}
 #navigation-classes div+div{margin-top:2px}
 #navigation-summary{max-width:200px}
+
+.lake-key{color:var(--muted);margin:4px 0;line-height:1.35}

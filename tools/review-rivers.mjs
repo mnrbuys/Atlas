@@ -42,7 +42,7 @@ for (const {name,km,reaches,limit,limits,approach} of routes) {
     assert.ok(reach.tier > 0 && !reach.rapid,name);
     for (let tier=1; tier<=3; tier++) {
       const boat = classes[tier];
-      const fits = (reach.below?.tier ?? 3) >= tier && reach.width >= boat.width
+      const fits = Math.min(reach.below?.tier ?? 3,reach.below?.maxTier ?? 3) >= tier && reach.width >= boat.width
         && reach.depth >= boat.depth && reach.grade <= boat.maxGrade;
       assert.equal(reach.tier >= tier,fits,name);
       if (fits) expected.set(tier,{km:(expected.get(tier)?.km ?? 0)+reach.km,point:reach.points[0]});
@@ -58,4 +58,11 @@ for (const {name,km,reaches,limit,limits,approach} of routes) {
   const channel = name.startsWith("Channel at") ? "Unnamed channel" : name;
   console.log("| "+[channel,downstream,coordinates(limit),...distances,reaches.at(-1).stop].join(" | ")+" |");
 }
+const lakes = new Set(routes.flatMap(route=>route.lakes));
+const open = [...lakes].filter(lake=>[...lake.cells.values()].some(cell=>cell.tier));
+for (const lake of lakes) for (const cell of lake.cells.values()) {
+  assert.ok(terrain.lake[cell.i]);
+  if(cell.tier) assert.ok(cell.depth >= classes[cell.tier].depth && cell.river);
+}
+console.error("Connected lake basins",lakes.size,"with boat access",open.length);
 console.error("Verified",routes.length,"routes and",owner.size,"reaches.");
