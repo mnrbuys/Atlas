@@ -77,8 +77,15 @@ export function makeRiverNavigation(map, terrain, renderer, camera) {
     routes=navigationRoutes(terrain,renderer.waterways,renderer.riverNames);
     lakes=lakeOverlay(routes,renderer.waterways);
     routes.sort((a,b)=>a.name.replace(/^River /,"").localeCompare(b.name.replace(/^River /,"")));
+    // Keep the named rivers together as more minor channels qualify.
+    const named=document.createElement("optgroup");
+    const channels=document.createElement("optgroup");
+    named.label="Named rivers";
+    channels.label="Channels by location";
+    select.append(named,channels);
     for(const [i,route] of routes.entries()){
-      select.add(new Option(route.name+" · "+Math.round(route.km)+" km",i));
+      const group=route.name.startsWith("Channel at ") ? channels : named;
+      group.append(new Option(route.name+" · "+route.km.toFixed(1)+" km",i));
       const reaches=route.approach ? [route.approach,...route.reaches] : route.reaches;
       lines.push({route,reaches});
       for(const reach of reaches){

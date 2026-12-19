@@ -32,7 +32,9 @@ export function lakeSurvey(terrain, cellMetres, dimensions) {
     const area = pending.length * (cellMetres/1000)**2;
     for (const i of pending) {
       const clearance = Math.max(.5,-(lakeDistance?.[i] ?? -5)/10);
-      const pool = .45 + .5*clearance + .2*Math.sqrt(area);
+      // Keep silty one- and two-cell pools below 0.75 m at the bank
+      // unless the river cuts a deeper passage through them.
+      const pool = .40 + .5*clearance + .2*Math.sqrt(area);
       const depth = Math.max(pool, dimensions(flow[i]).depth - .35*Math.min(1,150/flow[i]));
       basin.cells.set(i,{i,depth,width:2*clearance*cellMetres,tier:0});
     }

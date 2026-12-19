@@ -3,16 +3,17 @@ import { nameRoutes, nearestChannel } from "./navigation-names.js";
 import { addTidalApproaches } from "./navigation-tides.js";
 import { MAP_SCALE, TERRAIN_WIDTH, TERRAIN_TILE_SPAN } from "../config.js";
 import { project, unproject } from "./grid.js";
-import { NAVIGABLE_FLOW, RIVER_FLOW } from "./drainage.js";
+import { NAVIGABLE_FLOW } from "./drainage.js";
 
 // Atlas uses an approximately equidistant grid at 55° N (see britain.js).
 // Distances follow the river in map coordinates, never screen pixels.
 const KM = 111.2 / (83.95690458 * MAP_SCALE);
+export const MIN_ROUTE_KM = 3;
 export const classes = [
   null,
-  {name:"Minor", width:12, depth:.8, maxGrade:1.25, colour:"#66e7f0", craft:"Shallow-draught boats"},
-  {name:"Navigable", width:20, depth:1.2, maxGrade:.8, colour:"#1785ed", craft:"Merchant boats"},
-  {name:"Major", width:40, depth:2, maxGrade:.65, colour:"#183e99", craft:"Large barges"},
+  {name:"Minor", width:9, depth:.75, maxGrade:2, colour:"#66e7f0", craft:"Shallow-draught boats"},
+  {name:"Navigable", width:16, depth:1, maxGrade:1, colour:"#1785ed", craft:"Merchant boats"},
+  {name:"Major", width:35, depth:1.8, maxGrade:.7, colour:"#183e99", craft:"Large barges"},
 ];
 
 // A downstream bottleneck limits the largest boat that can get here.
@@ -26,7 +27,7 @@ export function navigationClass(width, depth, grade, downstreamTier = 3) {
 }
 
 // The visual ribbon is exaggerated for visibility. Use hydraulic geometry
-// scaled to the game's merchant-boat runoff threshold instead of pixel width.
+// calibrated at the original runoff reference, independent of vessel limits.
 export function dimensions(flow) {
   const ratio=flow/NAVIGABLE_FLOW;
   return {width:20*Math.sqrt(ratio),depth:1.5*ratio**.32};
@@ -117,13 +118,11 @@ export function navigationRoutes(terrain,waterways,rivers=[]) {
   const nodes=new Map(), mouths=[], undersized=new Set();
   for(let i=0;i<channel.length;i++){
     if(!land[i] || (!channel[i] && !lake[i])) continue;
-    if(flow[i]<RIVER_FLOW){
-      if(channel[i] && channel[downstream[i]]===2)undersized.add(downstream[i]);
-      continue;
-    }
+    // The terrain's stream/river split controls rendering. Some mapped
+    // streams are wide and deep enough to carry shallow-draught boats.
     const {width,depth}=dimensions(flow[i]);
     if(!navigationClass(width,depth,0)){
-      undersized.add(downstream[i]);
+      if(channel[i])undersized.add(downstream[i]);
       continue;
     }
     const next=downstream[i];
@@ -165,12 +164,14 @@ export function navigationRoutes(terrain,waterways,rivers=[]) {
   const queue = [...mouths];
   for (const node of queue) {
     // Low ground returning upstream indicates a bank sample, especially
-    // at lake edges. Look along an unbranched channel for up to five km.
+    // at lake edges. Follow the main channel for up to five km. A minor
+    // feeder should not interrupt that check on a much larger river.
+    // Stop at comparable forks so one valley cannot mask another's rise.
     let best=node;
     for(let km=0,p=node;p && km<5;){
       if(p.height<best.height)best=p;
       km+=p.km;
-      p=p.above.length===1 ? p.above[0] : null;
+      p=p.above.length===1 ? p.above[0] : p.above.find(q=>flow[q.i]>=.8*flow[p.i]);
     }
     node.height=best.height;
     profile(node, terrain.riverGuides);
@@ -183,8 +184,7 @@ export function navigationRoutes(terrain,waterways,rivers=[]) {
       node.width, node.depth, node.grade, Math.min(node.below?.tier ?? 3,node.below?.maxTier ?? 3)
     );
   }
-  // Longest usable arm determines whether a branch can sustain a full
-  // five-kilometre trip of its own, excluding its parent's mileage.
+  // Measure each branch independently, excluding its parent's mileage.
   for(const node of queue.reverse()){
     if(!node.tier) continue;
     node.above.sort((a,b)=>flow[b.i]-flow[a.i]);
@@ -203,7 +203,7 @@ export function navigationRoutes(terrain,waterways,rivers=[]) {
     }
     node.span=node.km+Math.max(0,...node.above.map(p=>p.span));
   }
-  const routes=[], starts=mouths.filter(p=>p.tier && p.span>=5);
+  const routes=[], starts=mouths.filter(p=>p.tier && p.span>=MIN_ROUTE_KM);
   for(const start of starts){
     let node=start, km=0;
     const reaches=[],votes=new Map();
@@ -211,9 +211,9 @@ export function navigationRoutes(terrain,waterways,rivers=[]) {
       km+=node.km;
       reaches.push(node);
       if(node.name)votes.set(node.name,(votes.get(node.name)??0)+node.km);
-      const eligible=node.above.filter(p=>km+p.span>=5);
+      const eligible=node.above.filter(p=>km+p.span>=MIN_ROUTE_KM);
       const main=eligible.filter(p=>node.name && p.name===node.name).sort((a,b)=>b.span-a.span)[0] ?? eligible[0];
-      for(const arm of node.above)if(arm!==main && arm.span>=5)starts.push(arm);
+      for(const arm of node.above)if(arm!==main && arm.span>=MIN_ROUTE_KM)starts.push(arm);
       node=main;
     }
     const name=[...votes].sort((a,b)=>b[1]-a[1])[0]?.[0];

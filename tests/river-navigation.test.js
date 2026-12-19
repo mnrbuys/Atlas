@@ -27,22 +27,22 @@ function river(count, change=()=>{}) {
 }
 
 test("navigation requires both dimensions and a gentle gradient",()=>{
-  assert.equal(navigationClass(11.99,3,0),0);
-  assert.equal(navigationClass(50,.79,0),0);
-  assert.equal(navigationClass(12,.8,1.25),1);
-  assert.equal(navigationClass(20,1.2,.5),2);
-  assert.equal(navigationClass(40,1.99,.65),2);
-  assert.equal(navigationClass(40,2,.65),3);
-  assert.equal(navigationClass(100,6,1.26),0);
+  assert.equal(navigationClass(8.99,3,0),0);
+  assert.equal(navigationClass(50,.74,0),0);
+  assert.equal(navigationClass(9,.75,2),1);
+  assert.equal(navigationClass(16,1,1),2);
+  assert.equal(navigationClass(35,1.79,.7),2);
+  assert.equal(navigationClass(35,1.8,.7),3);
+  assert.equal(navigationClass(100,6,2.01),0);
   assert.deepEqual(dimensions(NAVIGABLE_FLOW),{width:20,depth:1.5});
 });
 
-test("requires five km of uninterrupted channel from an outlet",()=>{
-  assert.equal(river(15).length,0);
-  assert.equal(river(16).length,1);
-  assert.equal(river(50,t=>t.channel[10]=0).length,0);
+test("requires three km of uninterrupted channel from an outlet",()=>{
+  assert.equal(river(9).length,0);
+  assert.equal(river(10).length,1);
+  assert.equal(river(50,t=>t.channel[6]=0).length,0);
   assert.equal(river(50,t=>t.downstream[1]=5).length,0);
-  assert.equal(river(50,t=>t.flow[20]=120)[0].reaches.at(-1).i,19);
+  assert.equal(river(50,t=>t.flow[20]=72)[0].reaches.at(-1).i,19);
 });
 
 test("a shallow reach restricts larger craft everywhere above it",()=>{
@@ -60,13 +60,13 @@ test("sustained steep terrain or a drop cuts off upstream reaches",()=>{
   assert.equal(route.reaches.at(-1).stop,"Estimated rapids");
 });
 
-test("tributaries must independently support five km and reach the main stem",()=>{
+test("tributaries must independently support three km and reach the main stem",()=>{
   const split=t=>{t.downstream[41]=10; t.flow.fill(200,41);};
-  assert.equal(river(55,split).length,1);
-  const routes=river(56,split);
-  assert.deepEqual(routes.map(r=>r.reaches.length),[40,16]);
+  assert.equal(river(49,split).length,1);
+  const routes=river(50,split);
+  assert.deepEqual(routes.map(r=>r.reaches.length),[40,10]);
   assert.equal(routes[1].reaches[0].tier,1);
-  assert.equal(river(56,t=>{split(t); t.channel[5]=0;}).length,0);
+  assert.equal(river(50,t=>{split(t); t.channel[5]=0;}).length,0);
 });
 
 test("a tidal approach follows water around headlands and stops at a land barrier",()=>{
@@ -108,16 +108,16 @@ test("the tidal approach prefers the deeper centre when water is connected",()=>
 
 test("width, depth and slope independently trigger smaller boats in order",()=>{
   for(const [width,depth,grade,tier] of [
-    [40,2,.65,3], [39,2.5,.65,2], [19,2.5,.65,1],
-    [40,1.99,.1,2], [40,1.19,.1,1], [40,.79,.1,0],
-    [40,2.5,.66,2], [40,2.5,.80,2], [40,2.5,.81,1], [40,2.5,1,1],
-    [40,2.5,1.26,0], [40,2.5,Infinity,0],
+    [35,1.8,.7,3], [34.99,2.5,.7,2], [15.99,2.5,.7,1],
+    [40,1.79,.1,2], [40,.99,.1,1], [40,.74,.1,0],
+    [40,2.5,.71,2], [40,2.5,1,2], [40,2.5,1.01,1], [40,2.5,2,1],
+    [40,2.5,2.01,0], [40,2.5,Infinity,0],
   ]) assert.equal(navigationClass(width,depth,grade),tier);
 });
 
 test("gradual shallowing gives each craft its own last reachable point and distance",()=>{
-  const [route]=river(80,t=>{
-    for(let i=1;i<=80;i++)t.flow[i]=2500*Math.exp(-i/24);
+  const [route]=river(100,t=>{
+    for(let i=1;i<=100;i++)t.flow[i]=2500*Math.exp(-i/24);
   });
   assert.deepEqual([...new Set(route.reaches.map(r=>r.tier))],[3,2,1]);
   const [,small,merchant,barge]=route.limits;
@@ -133,13 +133,13 @@ test("gradual shallowing gives each craft its own last reachable point and dista
 });
 
 test("a steepening wide channel tapers through both smaller classes before stopping",()=>{
-  const [route]=river(150,t=>{
+  const [route]=river(220,t=>{
     t.flow.fill(2400);
-    for(let i=1;i<=150;i++)t.elevation[i]=2+.002*i*i;
+    for(let i=1;i<=220;i++)t.elevation[i]=2+.002*i*i;
   });
   assert.deepEqual([...new Set(route.reaches.map(r=>r.tier))],[3,2,1]);
-  assert.ok(route.reaches.every(r=>r.depth>=2.5 && r.width>=40 && r.grade<=1.25));
-  assert.equal(route.reaches.at(-1).stop,"Gradient exceeds 1.25 m/km");
+  assert.ok(route.reaches.every(r=>r.depth>=2.5 && r.width>=40 && r.grade<=2));
+  assert.equal(route.reaches.at(-1).stop,"Gradient exceeds 2 m/km");
 });
 
 test("a shallow confluence caps both branches even when the bed deepens upstream",()=>{
@@ -230,7 +230,7 @@ test("a shallow neck within a lake restricts both deeper water and the upstream 
     t.lake.fill(1,21,32);
     t.channel.fill(0,22,32);
     t.flow.fill(2500);
-    t.flow[25]=220;
+    t.flow[25]=180;
   });
   const cells=route.lakes[0].cells;
   assert.equal(cells.get(24).tier,3);
@@ -238,4 +238,27 @@ test("a shallow neck within a lake restricts both deeper water and the upstream 
   assert.ok(cells.get(26).depth>=2);
   assert.equal(cells.get(26).tier,1);
   assert.equal(route.reaches.at(-1).tier,1);
+});
+
+test("a short mapped stream qualifies by dimensions without changing its terrain class",()=>{
+  const [route]=river(12,t=>{
+    t.channel.fill(1,1);
+    t.flow.fill(80,1);
+    t.flow[12]=72;
+  });
+  assert.equal(route.reaches.length,11);
+  assert.ok(route.reaches.every(p=>p.tier===1 && p.width>=9));
+  assert.equal(route.reaches.at(-1).stop,"Channel too shallow or narrow");
+});
+
+test("a minor feeder does not turn bank samples into a barrier on the main river",()=>{
+  const routes=river(72,t=>{
+    t.flow.fill(800);
+    t.flow.fill(710,31,61);
+    t.flow.fill(90,61);
+    t.downstream[61]=30;
+    t.elevation.fill(40,21,32);
+  });
+  assert.equal(routes[0].reaches.at(-1).i,60);
+  assert.ok(routes[0].reaches.every(p=>p.tier===2));
 });
