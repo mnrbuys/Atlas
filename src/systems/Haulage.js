@@ -9,6 +9,7 @@ import { travel } from "./Footpaths.js";
 // tavern fetch the goods they keep on hand (`stocks`).
 export const LOAD = 6;
 const BUFFER_BATCHES = 2;
+const STOREHOUSES = new Set(["small-storehouse", "storehouse"]);
 const total = buffer => Object.values(buffer).reduce((sum, value) => sum + value, 0);
 
 // Stores hold anything; any other building only gives up what it makes.
@@ -37,7 +38,7 @@ export function shortfalls(site, recipe, capacity, inFlight = []) {
   return needs.sort((a, b) => a.ratio - b.ratio);
 }
 
-function claim(worker, site, item, want, sources, path) {
+function claim(worker, site, item, want, sources, path, storageCapacity = null) {
   const from = worker.walkPosition ?? site;
   let best = null, steps = Infinity;
   for (const source of sources) {
@@ -51,7 +52,7 @@ function claim(worker, site, item, want, sources, path) {
   if (!best) return false;
   const {source, approach} = best;
   worker.farmTask = {
-    haul:true, worker, site, source, item, want, load:0, from, target:source,
+    haul:true, worker, site, source, item, want, load:0, from, target:source, storageCapacity,
     path:approach, position:approach[0], travel:0, revision:path.revision, action:"Fetching " + item,
     cancel() {
       worker.walkPosition = unproject(...this.position);
@@ -83,13 +84,39 @@ function haul(task, path, days) {
   // Hand over only what the source still holds; another worker may have
   // collected some of it while this load was on the road.
   const output = task.source.inventory.output;
-  const count = Math.min(task.load, Math.floor(output[task.item] ?? 0));
+  // Storehouse stock goes into the output buffer, where consumers look for it.
+  const storage = task.storageCapacity != null;
+  const destination = storage ? task.site.inventory.output : task.site.inventory.input;
+  const room = storage ? Math.max(0, task.storageCapacity - total(destination)) : Infinity;
+  const count = Math.min(task.load, Math.floor(output[task.item] ?? 0), room);
   if (count > 0) {
     output[task.item] -= count;
-    const input = task.site.inventory.input;
-    input[task.item] = (input[task.item] ?? 0) + count;
+    destination[task.item] = (destination[task.item] ?? 0) + count;
   }
   task.cancel();
+}
+
+// Only collect goods made by producers. Never shuffle stock between stores
+// or pull from granaries and barns, which have their own supply chains.
+function collectForStore(worker, site, sites, defs, capacity, inFlight, path) {
+  const room = capacity - total(site.inventory.output) - inFlight.reduce((n, task) => n + task.want, 0);
+  if (room < 1) return false;
+  const candidates = new Map();
+  for (const source of sites) {
+    if (source === site || STOREHOUSES.has(source.type)) continue;
+    for (const item of Object.keys(defs[source.type]?.recipe?.outputs ?? {})) {
+      const stock = Math.floor(source.inventory.output[item] ?? 0);
+      if (stock < 1) continue;
+      const group = candidates.get(item) ?? {sources:[], stock:0};
+      group.sources.push(source);
+      group.stock = Math.max(group.stock, stock);
+      candidates.set(item, group);
+    }
+  }
+  for (const [item, {sources}] of [...candidates].sort((a, b) => b[1].stock - a[1].stock)) {
+    if (claim(worker, site, item, Math.min(LOAD, room), sources, path, capacity)) return true;
+  }
+  return false;
 }
 
 // Returns false when there is no settlement or path network to walk on.
@@ -98,6 +125,8 @@ export function supplyWorkshops(population, path, start, end, defs) {
   const days = end - start;
   for (const village of population.villages) {
     const sites = village.sites.filter(b => !b.construction && !b.npcTown && b.inventory);
+    // Let consumers fetch ingredients before storehouse workers collect stock.
+    const stores = sites.filter(site => STOREHOUSES.has(site.type));
     for (const site of sites) {
       const def = defs[site.type], inputs = wanted(def);
       if (!inputs || !Object.keys(inputs).length) continue;
@@ -118,6 +147,16 @@ export function supplyWorkshops(population, path, start, end, defs) {
         }
       }
       for (const worker of workers) if (worker.farmTask?.haul) haul(worker.farmTask, path, days);
+    }
+    for (const site of stores) {
+      const capacity = defs[site.type]?.capacity;
+      if (!(capacity > 0)) continue;
+      for (const worker of village.workers(site)) {
+        const task = worker.farmTask;
+        if (task?.haul && (task.site !== site || !sites.includes(task.source))) task.cancel();
+        if (!worker.farmTask && !worker.buildTask) collectForStore(worker, site, sites, defs, capacity, trips(village, site), path);
+        if (worker.farmTask?.haul) haul(worker.farmTask, path, days);
+      }
     }
   }
   return true;
