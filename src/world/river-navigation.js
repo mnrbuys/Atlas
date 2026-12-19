@@ -1,3 +1,4 @@
+import { lakeSurvey, chartLakes } from "./navigation-lakes.js";
 import { nameRoutes, nearestChannel } from "./navigation-names.js";
 import { addTidalApproaches } from "./navigation-tides.js";
 import { MAP_SCALE, TERRAIN_WIDTH, TERRAIN_TILE_SPAN } from "../config.js";
@@ -9,9 +10,9 @@ import { NAVIGABLE_FLOW, RIVER_FLOW } from "./drainage.js";
 const KM = 111.2 / (83.95690458 * MAP_SCALE);
 export const classes = [
   null,
-  {name:"Minor", width:12, depth:1.2, maxGrade:1, colour:"#66e7f0", craft:"Shallow-draught boats"},
-  {name:"Navigable", width:20, depth:1.5, maxGrade:.8, colour:"#1785ed", craft:"Merchant boats"},
-  {name:"Major", width:40, depth:2.5, maxGrade:.65, colour:"#183e99", craft:"Large barges"},
+  {name:"Minor", width:12, depth:.8, maxGrade:1.25, colour:"#66e7f0", craft:"Shallow-draught boats"},
+  {name:"Navigable", width:20, depth:1.2, maxGrade:.8, colour:"#1785ed", craft:"Merchant boats"},
+  {name:"Major", width:40, depth:2, maxGrade:.65, colour:"#183e99", craft:"Large barges"},
 ];
 
 // A downstream bottleneck limits the largest boat that can get here.
@@ -51,7 +52,7 @@ function lakePoint(i) {
 function profile(node, guides) {
   node.floor = node.bed = node.height;
   let lower = node, km = 0;
-  while (lower.below && km < 10) {
+  while (lower.below && km < 20) {
     const previousKm = km;
     km += lower.km;
     lower = lower.below;
@@ -68,7 +69,7 @@ function profile(node, guides) {
     if (node.bed - p.below.bed < 6) continue;
     let foot = node;
     while (foot.below && !foot.below.tidal && foot.below.height >= node.bed) foot = foot.below;
-    foot.rapid = true;
+    if (foot.below && node.bed - foot.below.height >= 6) foot.rapid = true;
     break;
   }
 }
@@ -98,12 +99,19 @@ function meanSlope(node) {
 function historicalLimits(nodes) {
   for(const [place,lon,lat] of [["Trent Bridge, Nottingham",-1.134,52.938],["St Ives",-.076,52.324]]){
     const nearest=nearestChannel(nodes,lon,lat);
-    if(nearest)nearest.barrier=place;
+    if(nearest){
+      if(place==="St Ives")nearest.barrier=place;
+      else {
+        nearest.maxTier=2;
+        nearest.restriction="Barge limit · "+place;
+      }
+    }
   }
 }
 
 export function navigationRoutes(terrain,waterways,rivers=[]) {
   const {channel,flow,downstream,land,lake,elevation}=terrain;
+  const survey = lakeSurvey(terrain, KM*TERRAIN_TILE_SPAN*1000, dimensions);
   const names=new Map();
   for(const river of rivers)for(const section of river.sections)names.set(section.points,river.name);
   const nodes=new Map(), mouths=[], undersized=new Set();
@@ -125,8 +133,24 @@ export function navigationRoutes(terrain,waterways,rivers=[]) {
     if(!points)continue;
     const km=length(points);
     if(!(km>0))continue;
-    nodes.set(i,{i,points,width,depth,km,above:[],name:names.get(points),
+    const basin=survey(i);
+    const water=basin?.cells.get(i);
+    const openWater=basin?.cells.has(next) && !channel[i];
+    nodes.set(i,{i,points,km,above:[],name:names.get(points),basin,openWater,
+      width:openWater ? water.width : width,
+      depth:openWater ? water.depth : water ? Math.min(depth,water.depth) : depth,
       height:elevation[i]});
+  }
+  // Both arms at Tewkesbury can carry the base map's Severn label.
+  // Trace the Avon only to its junction with the Worcester arm.
+  const avon = nearestChannel(nodes,-2.079,52.084);
+  const severn = nearestChannel(nodes,-2.224,52.154);
+  if (avon && severn) {
+    const stem = new Set();
+    for(let p=severn;p && !stem.has(p);p=nodes.get(downstream[p.i])) stem.add(p);
+    for(let p=avon;p && !stem.has(p) && p.name==="River Severn";p=nodes.get(downstream[p.i])){
+      p.name="Avon (Warwickshire)";
+    }
   }
   historicalLimits(nodes);
   for(const node of nodes.values()){
@@ -140,13 +164,23 @@ export function navigationRoutes(terrain,waterways,rivers=[]) {
   // Visit only reaches connected to the sea, downstream before upstream.
   const queue = [...mouths];
   for (const node of queue) {
+    // Low ground returning upstream indicates a bank sample, especially
+    // at lake edges. Look along an unbranched channel for up to five km.
+    let best=node;
+    for(let km=0,p=node;p && km<5;){
+      if(p.height<best.height)best=p;
+      km+=p.km;
+      p=p.above.length===1 ? p.above[0] : null;
+    }
+    node.height=best.height;
     profile(node, terrain.riverGuides);
     queue.push(...node.above);
   }
   for (const node of queue) {
-    node.grade = meanSlope(node);
+    node.grade = node.openWater ? 0 : meanSlope(node);
+    if (node.openWater) node.rapid = false;
     node.tier = node.rapid ? 0 : navigationClass(
-      node.width, node.depth, node.grade, node.below?.tier ?? 3
+      node.width, node.depth, node.grade, Math.min(node.below?.tier ?? 3,node.below?.maxTier ?? 3)
     );
   }
   // Longest usable arm determines whether a branch can sustain a full
@@ -158,8 +192,12 @@ export function navigationRoutes(terrain,waterways,rivers=[]) {
     node.above=node.above.filter(p=>p.tier);
     if(!node.above.length) {
       if(node.barrier) node.stop="Historical limit · "+node.barrier;
+      else if(next?.basin && next.depth<classes[1].depth){
+        node.stop="Lake too shallow";
+        node.blockedLake=next.basin;
+      }
       else if(next?.rapid) node.stop="Estimated rapids";
-      else if(next) node.stop="Gradient exceeds 1 m/km";
+      else if(next) node.stop="Gradient exceeds "+classes[1].maxGrade+" m/km";
       else if(undersized.has(node.i)) node.stop="Channel too shallow or narrow";
       else node.stop="Mapped channel ends";
     }
@@ -183,6 +221,7 @@ export function navigationRoutes(terrain,waterways,rivers=[]) {
   }
   nameRoutes(routes);
   addTidalApproaches(terrain,routes);
+  chartLakes(routes,navigationClass);
   return routes;
 }
 

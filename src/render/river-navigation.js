@@ -1,3 +1,4 @@
+import { lakeOverlay } from "./navigation-lakes.js";
 import { navigationRoutes, classes } from "../world/river-navigation.js";
 import { coordinates } from "../world/navigation-names.js";
 
@@ -32,7 +33,7 @@ function describe(route, reach, limit) {
   const type=classes[reach.tier];
   const size="Est. "+Math.round(reach.width)+" m wide · "+reach.depth.toFixed(1)+" m deep";
   return [
-    reach.estuary ?? route.name,
+    reach.estuary ?? (reach.basin ? "Lake · "+route.name : route.name),
     type.name+" · "+type.craft,
     reach.estuary ? "River mouth · "+size : size,
     ...(reach.estuary ? [] : ["Gradient · "+reach.grade.toFixed(2)+" m/km"]),
@@ -70,10 +71,11 @@ export function makeRiverNavigation(map, terrain, renderer, camera) {
     document.getElementById("navigation-classes").append(row);
   }
 
-  let routes, dirty=true, lastPointer, lastX, lastY, lastZoom;
+  let routes, lakes, dirty=true, lastPointer, lastX, lastY, lastZoom;
   const segments=[], limits=[], lines=[];
   function load() {
     routes=navigationRoutes(terrain,renderer.waterways,renderer.riverNames);
+    lakes=lakeOverlay(routes,renderer.waterways);
     routes.sort((a,b)=>a.name.replace(/^River /,"").localeCompare(b.name.replace(/^River /,"")));
     for(const [i,route] of routes.entries()){
       select.add(new Option(route.name+" · "+Math.round(route.km)+" km",i));
@@ -109,7 +111,8 @@ export function makeRiverNavigation(map, terrain, renderer, camera) {
     summary.textContent="";
     if(limit){
       const end=route.reaches.at(-1);
-      const reason=limit.point===route.limit ? end.stop : "Smaller craft continue upstream";
+      const reason=limit.point===route.limit ? end.stop :
+        limit.reach.restriction ?? "Smaller craft continue upstream";
       summary.textContent=coordinates(limit.point)+"\n"+reason;
       // Short final stretches can be only a few pixels at regional scale.
       const next=route.limits[tier+1];
@@ -131,6 +134,7 @@ export function makeRiverNavigation(map, terrain, renderer, camera) {
     const ctx=canvas.getContext("2d");
     ctx.setTransform(ratio,0,0,ratio,0,0);
     ctx.clearRect(0,0,width,height);
+    lakes.draw(ctx,camera);
     ctx.lineCap=ctx.lineJoin="round";
     const paths=classes.map(()=>new Path2D());
     const [left,top,right,bottom]=camera.bounds();
@@ -214,8 +218,9 @@ export function makeRiverNavigation(map, terrain, renderer, camera) {
         Math.min((mx-item.anchorX)**2+(my-item.anchorY)**2,tipDistance<=16?tipDistance:Infinity);
       if(distance<=best){ best=distance; hit=item; }
     }
-    if(!hit)return;
-    tip.textContent=describe(hit.route,hit.reach,hit.limit);
+    const lake=hit?.limit ? null : lakes.describe(camera,pointer);
+    if(!hit && !lake)return;
+    tip.textContent=lake ?? describe(hit.route,hit.reach,hit.limit);
     tip.hidden=false;
     tip.style.left=Math.max(6,Math.min(mx+15,camera.width-tip.offsetWidth-8))+"px";
     tip.style.top=(my+tip.offsetHeight+24>camera.height?my-tip.offsetHeight-12:my+12)+"px";
