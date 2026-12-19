@@ -165,6 +165,8 @@ function distanceFromReach(x, y, reach, distance, sample) {
       sample.dx = dx / length;
       sample.dy = dy / length;
       sample.radius = radius;
+      // Bound the speed change at a constriction or tributary junction.
+      sample.contraction = clamp((points[0].width + points.at(-1).width) / (2 * radius), .75, 1.35);
       sample.tidal = mix(reach.tideStart, reach.tideEnd, (i - 1 + t) / (points.length - 1));
       sample.gravel = reach.kind === Bank.ROCK;
       sample.reeds = reach.reeds;

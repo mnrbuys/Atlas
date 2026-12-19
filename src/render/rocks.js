@@ -7,8 +7,7 @@ const PALETTES = {
   river: ["#4d544d", "#686d61", "#8c8c7b", "#aba793", "#c6bfa7"],
 };
 
-export function paintDetailedRock(context, x, y, size, seed, material = "river") {
-  const colors = PALETTES[material];
+export function rockProfile(x, y, size, seed, material = "river") {
   const shape = hash(seed, 1, 174);
   const slab = material === "limestone" || shape < .25;
   const height = size * (slab ? .18 + hash(seed, 1, 175) * .27
@@ -24,7 +23,13 @@ export function paintDetailedRock(context, x, y, size, seed, material = "river")
   const front = [x - size * .41, y + size * .26];
   const ridge = [x + size * .11 + ridgeSide, y - height * (.22 + shape * .30)];
   const foot = [x + size * .09, y + size * .30];
-  const silhouette = [left, leftPeak, peak, farPeak, right, base, front];
+  return {silhouette:[left, leftPeak, peak, farPeak, right, base, front], shape, height, ridge, foot};
+}
+
+export function paintDetailedRock(context, x, y, size, seed, material = "river") {
+  const colors = PALETTES[material];
+  const {silhouette, shape, height, ridge, foot} = rockProfile(x, y, size, seed, material);
+  const [left, leftPeak, peak, farPeak, right, base, front] = silhouette;
   polygon(context, [[left[0], y + .25], [right[0] + size * .42, y + size * .12],
     [right[0] + size * .8, y + size * .42], [front[0], y + size * .42]], "#27332f60");
   polygon(context, silhouette, colors[1]);

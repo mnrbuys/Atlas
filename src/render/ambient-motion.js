@@ -18,6 +18,7 @@ export function makeAmbientMotion(map, chunks) {
   canvas.hidden = true;
   map.appendChild(canvas);
   const context = canvas.getContext("2d");
+  let exposedRocks;
   let ratio = 1, lastFrame = -Infinity;
   let leaves = [], hedgeLeaves = [], grass = [], crops = [], water = [];
   // Animated vegetation is on a foreground canvas, so footprint clipping must
@@ -53,7 +54,13 @@ export function makeAmbientMotion(map, chunks) {
       grass = chunks.motionGrass().filter(({x, y, size}) => inBounds(x, y, bounds, 8)
         && !chunks.bridgeAt(x, y) && !chunks.grassCleared(x, y, size * .5)).slice(0, 750);
       water = collectWaterMotion(bounds, chunks.waterways, chunks.bridgeAt);
-      chunks.rapids.addMotion(water, bounds, chunks.bridgeAt);
+      const stones = chunks.rapids.addMotion(water, bounds, chunks.bridgeAt);
+      exposedRocks = stones.length ? new Path2D() : null;
+      for (const outline of stones) {
+        exposedRocks.moveTo(...outline[0]);
+        for (let i = 1; i < outline.length; i++) exposedRocks.lineTo(...outline[i]);
+        exposedRocks.closePath();
+      }
       lastFrame = -Infinity;
     },
     draw(camera, now, active, weather) {
@@ -67,6 +74,14 @@ export function makeAmbientMotion(map, chunks) {
       context.setTransform(a * z, b * z, c * z, d * z, x * ratio, y * ratio);
       context.lineCap = "round";
       drawWaterMotion(context, water, seconds, weather);
+      // The moving water is on a foreground canvas. Reveal the actual
+      // rock faces beneath it, including rocks in neighbouring wakes.
+      if (exposedRocks) {
+        context.globalCompositeOperation = "destination-out";
+        context.fillStyle = "#fff";
+        context.fill(exposedRocks);
+        context.globalCompositeOperation = "source-over";
+      }
       context.globalAlpha = .91;
       for (const tuft of grass) {
         const {x, y, seed} = tuft;

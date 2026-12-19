@@ -1,3 +1,4 @@
+import { paintCurrent } from "./river-surface.js";
 import { hash, perlin } from "../math.js";
 
 // Trace the bilinear waterline between neighbouring ground samples. Work in
@@ -48,10 +49,17 @@ function facets(context, waterways, left, top, right, bottom) {
       const {edge, channel, fresh, dx, dy, tide} = surface;
       if (edge > -.95) continue;
       const patch = perlin(x / 23, y / 8, 244);
-      const swell = channel ? .66 : fresh ? .48 : 1 - .36 * tide;
-      if (!channel && seed + patch * .46 < .68 - swell * .23) continue;
-      const length = Math.min(-edge * (channel ? 1.4 : .8), (.85 + hash(i, j, 245) ** 2 * 4.8) * swell);
-      const u = channel ? dx : 1, v = channel ? dy : .08 + patch * .31;
+      if (channel) {
+        // Keep a broken reflection even with motion disabled.
+        const length = Math.min(-edge * .93, 4 + seed * 6);
+        context.globalAlpha = .075 + .07 * seed + patch * .1;
+        paintCurrent(context, x, y, dx, dy, length, length * .39, seed);
+        continue;
+      }
+      const swell = fresh ? .48 : 1 - .36 * tide;
+      if (seed + patch * .46 < .68 - swell * .23) continue;
+      const length = Math.min(-edge * .8, (.85 + hash(i, j, 245) ** 2 * 4.8) * swell);
+      const u = 1, v = .08 + patch * .31;
       const a = u * length, b = v * length;
       const curve = (.16 + seed * .52) * swell;
       const path = seed + patch * .34 > .92 ? glints : light;
@@ -65,6 +73,7 @@ function facets(context, waterways, left, top, right, bottom) {
       }
     }
   }
+  context.globalAlpha = 1;
   stroke(context, dark, "#102e3a2e", .60);
   stroke(context, light, "#9bced12b", .38);
   stroke(context, glints, "#d4ece067", .43);

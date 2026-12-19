@@ -1,6 +1,7 @@
+import { clearCurrent } from "./river-surface.js";
 import { clamp, hash, mix, perlin } from "../math.js";
 import { unprojectTerrain } from "../world/grid.js";
-import { paintDetailedRock, paintRiverPebble } from "./rocks.js";
+import { paintDetailedRock, paintRiverPebble, rockProfile } from "./rocks.js";
 
 // The survey's points run downstream. Place broken shelves across the actual
 // meander, keeping the same rocks and foam sources at every terrain zoom.
@@ -12,9 +13,9 @@ export function rapidBreakers({index, points, drop}, water) {
     lengths.push(lengths[i-1]+Math.hypot(b.x-a.x,b.y-a.y));
   }
   const length=lengths.at(-1);
-  const intensity=clamp(drop/12,.5,1);
+  const intensity=clamp((drop-6)/12,0,1);
   let segment=1;
-  const rows=Math.max(1,Math.round(length/(18-5*intensity)));
+  const rows=Math.max(1,Math.round(length/(22-6*intensity)));
   for (let row=0; row<rows; row++) {
     const s=length*(row+.28+.36*hash(index,row,701))/rows;
     while (lengths[segment]<s) segment++;
@@ -25,23 +26,25 @@ export function rapidBreakers({index, points, drop}, water) {
     const u=(b.x-a.x)/span, v=(b.y-a.y)/span;
     // A channel crossing a lake sill can have a centreline without a ribbon.
     const radius=mix(a.width??12,b.width??12,t);
-    const count=Math.max(1,Math.round(radius/4.8));
-    const skew=(hash(index,row,702)-.5)*.48;
+    const count=Math.max(1,Math.round(radius/5.6));
+    // Break up cross-channel lines with diagonal ledges and open runs.
+    const skew=(hash(index,row,702)-.5)*1.14;
     for(let j=0;j<count;j++){
       const seed=index*1024+row*32+j;
-      if(count>2 && j!==Math.floor(count/2) && hash(seed,0,703)<.24)continue;
+      if(count>2 && j!==Math.floor(count/2) && hash(seed,0,703)<.25)continue;
       const offset=radius*1.64*((j+.16+.68*hash(seed,0,704))/count-.5);
-      const along=offset*skew+Math.min(17,length*.35)*(hash(seed,0,705)-.5);
+      const ledge=perlin(offset/20,row*.77,index);
+      const along=clamp(offset*skew+Math.min(25,length*.38)*(hash(seed,0,705)-.5+ledge),-s,length-s);
       const x=mix(a.x,b.x,t)+u*along-v*offset;
       const y=mix(a.y,b.y,t)+v*along+u*offset;
-      const size=Math.min(.38*radius,1.35+hash(seed,0,706)*3.2,-water.waterDistance(x,y)*.38);
+      const size=Math.min(.38*radius,1.38+hash(seed,0,706)**1.5*4.2,-water.waterDistance(x,y)*.38);
       if(size<.48)continue;
-      let tail=size*(4.5+hash(seed,0,707)*2.5);
+      let tail=size*(5.4+intensity*2.2+hash(seed,0,707)*2.7);
       // Shorten the wash on tight bends before it reaches the opposite bank.
       for(let d=size;d<tail+size;d+=size){
         if(water.waterDistance(x+u*d,y+v*d)>-2.4*size){tail=d-size;break;}
       }
-      waves.push({x,y,u,v,size,tail,seed,rock:hash(seed,0,708)<.36});
+      waves.push({x,y,u,v,size,tail,seed,intensity,rock:hash(seed,0,708)<.44});
     }
   }
   return waves;
@@ -51,7 +54,7 @@ export function rapidBreakers({index, points, drop}, water) {
 // the wakes before colouring them so overlapping shelves share a broken froth.
 function foamTexture(waves, water) {
   const scale=2;
-  const pad=44;
+  const pad=Math.ceil(Math.max(...waves.map(w=>Math.max(w.tail,w.size*3))))+10;
   const left=Math.floor(Math.min(...waves.map(w=>w.x)))-pad;
   const top=Math.floor(Math.min(...waves.map(w=>w.y)))-pad;
   const canvas=document.createElement("canvas");
@@ -60,44 +63,63 @@ function foamTexture(waves, water) {
   const ctx=canvas.getContext("2d");
   const image=ctx.createImageData(width,height);
   const energy=new Float32Array(width*height);
-  for(const {x,y,u,v,size,tail,rock} of waves){
+  // Skip empty corners and gaps when distorting the water. The padding
+  // includes the maximum displacement of the noise below.
+  const start=new Int32Array(height).fill(width), end=new Int32Array(height);
+  for(const {x,y,u,v,size,tail,rock,intensity} of waves){
     const radius=Math.max(3*size,tail);
     const cx=(x-left)*scale, cy=(y-top)*scale;
+    const margin=3*size*scale+18;
+    const x0=Math.max(0,Math.floor(cx+Math.min(0,u*tail*scale)-margin));
+    const x1=Math.min(width,Math.ceil(cx+Math.max(0,u*tail*scale)+margin));
+    const y0=Math.max(0,Math.floor(cy+Math.min(0,v*tail*scale)-margin));
+    const y1=Math.min(height,Math.ceil(cy+Math.max(0,v*tail*scale)+margin));
+    for(let j=y0;j<y1;j++){
+      start[j]=Math.min(start[j],x0);
+      end[j]=Math.max(end[j],x1);
+    }
     for(let j=Math.floor(cy-radius*scale);j<=cy+radius*scale;j++){
       for(let i=Math.floor(cx-radius*scale);i<=cx+radius*scale;i++){
         const dx=(i-cx)/scale,dy=(j-cy)/scale;
         const along=(dx*u+dy*v)/size, across=(dy*u-dx*v)/size;
         const progress=along*size/Math.max(tail,size);
         if(along< -2 || progress>1 || Math.abs(across)>3)continue;
-        const crest=along+.65-.48*across*across;
-        const lip=Math.max(0,1-Math.abs(crest)*.84)*Math.max(0,1-across*across*.24);
-        const wake=Math.max(0,1-Math.abs(progress)) * Math.max(0,1-across*across*.13)
-          * clamp(along+1,0,1);
-        energy[j*width+i]+=(lip*.76+wake*.78)*(rock?1.1:.86);
+        // A standing lip on the upstream face. Two foamy seams wrap
+        // around exposed stone, leaving a darker pocket in its lee.
+        const crest=along+.93-.63*across*across;
+        const lip=Math.max(0,1-Math.abs(crest)*1.25)*Math.max(0,1-across*across*.22);
+        const spread=1.12+.48*Math.sin(3*progress);
+        const seam=Math.abs(across)-spread;
+        const split=Math.max(0,1-seam*seam*1.3);
+        const sheet=Math.max(0,1-across*across*.38);
+        const wake=(1-Math.abs(progress))*clamp(along+.55,0,1)
+          * (rock ? split+sheet*clamp(progress*1.4,0,.6) : sheet+.24*split);
+        const wash=Math.max(0,1-Math.abs(progress))*Math.max(0,1-across*across/9);
+        energy[j*width+i]+=(lip*.95+wake*.74+wash*.12)*(.83+.32*intensity);
       }
     }
   }
   const {u,v}=waves[Math.floor(waves.length/2)];
-  for(let j=0;j<height;j++)for(let i=0;i<width;i++){
+  for(let j=0;j<height;j++)for(let i=start[j];i<end[j];i++){
     const x=left+i/scale,y=top+j/scale;
     const along=x*u+y*v, across=y*u-x*v;
-    const drift=perlin(along/14,across/5,730);
-    const dx=Math.round(8*perlin(x/7,y/7,731)+3*perlin(x/2,y/2,732)+17*drift*u);
-    const dy=Math.round(8*perlin(x/7,y/7,733)+3*perlin(x/2,y/2,734)+17*drift*v);
-    if(i+dx<0 || i+dx>=width)continue;
+    const drift=perlin(along/15,across/4.5,730);
+    const dx=Math.round(4*perlin(x/9,y/9,731)+2*perlin(x/2,y/2,732)+11*drift*u);
+    const dy=Math.round(4*perlin(x/9,y/9,733)+2*perlin(x/2,y/2,734)+11*drift*v);
+    if(i+dx<0 || i+dx>=width || j+dy<0 || j+dy>=height)continue;
     const power=energy[(j+dy)*width+i+dx];
     if(!power)continue;
     const edge=clamp(-water.waterDistance(x,y)*.7,0,1);
     if(!edge)continue;
     const grain=hash(i,j,735);
-    const cross=across+drift*3;
-    const churn=perlin(along/8,cross/2,736)+.65*perlin(along/3,cross/.85,737)+.6*(grain-.5);
-    const foam=clamp(Math.min(.76,power*.65)+churn*.96,0,1);
+    const cross=across+drift*1.5;
+    const churn=perlin(along/9,cross/1.6,736)+.6*perlin(along/3.4,cross/.82,737)+.5*(grain-.5);
+    const foam=clamp(Math.min(.87,power*.83)+churn*.92,0,1);
     const k=4*(j*width+i);
-    image.data[k]=74+175*foam;
-    image.data[k+1]=139+116*foam;
+    image.data[k]=43+206*foam;
+    image.data[k+1]=120+135*foam;
     image.data[k+2]=142+108*foam;
-    image.data[k+3]=255*edge*clamp(power*1.9,0,1)*(.37+.63*foam);
+    image.data[k+3]=255*edge*clamp(power*2.1,0,1)*(.47+.53*foam);
   }
   ctx.putImageData(image,0,0);
   return {canvas,left,top,width:width/scale,height:height/scale};
@@ -164,27 +186,27 @@ export function makeRapids(rapids, water) {
       ctx.restore();
     },
     addMotion(points,bounds,bridgeAt){
-      for(const {x,y,u,v,size,tail,seed} of visible(bounds)){
+      const stones=[];
+      for(const {x,y,u,v,size,tail,seed,intensity,rock} of visible(bounds)){
+        if(rock)stones.push(rockProfile(x,y,size*.96,seed,"slate").silhouette);
         if(tail<2*size)continue;
         for(let i=0;i<4;i++){
-          const side=(i%2?-1:1)*size*(.7+.62*hash(seed,i,715));
-          const px=x-v*side,py=y+u*side;
-          let clear=true;
-          const half=size*.48;
-          for(let d=0;d<tail+1;d++){
-            const a=px+u*d,b=py+v*d;
-            if(bridgeAt(a,b) || bridgeAt(a-v*half,b+u*half) || bridgeAt(a+v*half,b-u*half)){
-              clear=false;
-              break;
-            }
-          }
-          if(!clear)continue;
-          // Move short cross-current crests downstream along both flanks.
-          points.push({x:px+u*tail*.5,y:py+v*tail*.5,dx:-v,dy:u,vx:u*tail,vy:v*tail,
-            phase:hash(seed,i,716),speed:.82+.6*hash(seed,i,717),length:half,
-            tide:0,alpha:.98,depth:size,seed:hash(seed,i,718)});
+          const sign=i%2 ? -1 : 1;
+          const side=sign*size*((rock ? 1.12 : .14)+.32*hash(seed,i,715));
+          const splay=sign*size*(rock ? .46 : .26);
+          const length=Math.min(tail*.26,size*1.78);
+          const width=length*.49;
+          const travel=tail-length;
+          const px=x-v*side+u*tail*.5, py=y+u*side+v*tail*.5;
+          if(!clearCurrent(water,bridgeAt,px,py,u,v,travel*.5+length,width+Math.abs(splay)))continue;
+          // Drops control velocity independently of the length of the wake.
+          const velocity=(12+intensity*13)*(.86+.28*hash(seed,i,717));
+          points.push({x:px,y:py,dx:u,dy:v,vx:u*travel,vy:v*travel,
+            phase:hash(seed,i,716),speed:velocity/travel,length,width,splay,foam:true,
+            tide:0,alpha:.92,depth:size,seed:hash(seed,i,718)});
         }
       }
+      return stones;
     },
   };
 }

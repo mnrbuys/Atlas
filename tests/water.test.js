@@ -187,3 +187,22 @@ test("quay previews allow wet cells while still blocking roads on the water", ()
   assert.match(manager.cellReason("timber-quay", 5, 10), /roads/);
   assert.match(manager.validate("timber-quay", 5, 10).reason, /roads/);
 });
+
+test("current accelerates through constrictions and slows in the shallows", () => {
+  const river = water({river:true});
+  function current(depth, contraction) {
+    const stream = {...river, sampleSurface(x, y, out) {
+      river.sampleSurface(x, y, out);
+      out.edge = -depth * out.radius;
+      out.contraction = contraction;
+    }};
+    return collectWaterMotion([-20, -3, 20, 3], stream, () => false);
+  }
+  const speed = p => Math.hypot(p.vx,p.vy) * p.speed;
+  const centre = current(1, 1);
+  const bank = current(.15, 1);
+  const narrow = current(1, 1.3);
+  assert.ok(centre.length && bank.length && narrow.length);
+  assert.ok(Math.max(...bank.map(speed)) < Math.min(...centre.map(speed)));
+  assert.ok(Math.max(...centre.map(speed)) < Math.min(...narrow.map(speed)));
+});

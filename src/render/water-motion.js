@@ -1,3 +1,4 @@
+import { clearCurrent, paintCurrent } from "./river-surface.js";
 import { clamp, hash, mix } from "../math.js";
 
 // Sample once when the visible area changes. Animation only advances phases,
@@ -12,53 +13,51 @@ export function collectWaterMotion([left, top, right, bottom], waterways, bridge
   function add(x, y, phase, seed, stream = false) {
     waterways.sampleSurface(x, y, sample);
     if (sample.edge > -1 || bridgeAt(x, y)) return;
-    const {channel, fresh, radius, edge, tidal, tide} = sample;
+    const {channel, fresh, radius, edge, tide} = sample;
     if (stream && !channel) return;
     const depth = -edge;
-    let dx, dy, vx, vy, length, speed, alpha;
     if (channel) {
       // Fast threads in the centre, slower water at the shallows and banks.
-      const current = clamp(depth / radius, 0, 1);
-      dx = sample.dx;
-      dy = sample.dy;
-      const travel = 4 + 9 * current;
-      vx = dx * travel;
-      vy = dy * travel;
-      length = 1 + seed * 1.8;
-      speed = (.41 + seed * .22) * (radius < 6 ? 1.4 : 1);
-      alpha = .25 + current * .21;
-    } else {
-      const shore = depth < 16;
-      const swell = fresh ? .32 : mix(1, .46, tide);
-      let nx = .16, ny = -.98;
-      if (shore) {
-        // Positive distance points towards dry ground. Rotate the crest
-        // tangent to the local bank and send the wash towards it.
-        nx = waterways.waterDistance(x + 1, y) - waterways.waterDistance(x - 1, y);
-        ny = waterways.waterDistance(x, y + 1) - waterways.waterDistance(x, y - 1);
-        const magnitude = Math.hypot(nx, ny);
-        if (!magnitude) return;
-        nx /= magnitude;
-        ny /= magnitude;
-      }
-      dx = -ny;
-      dy = nx;
-      const travel = Math.min(depth * .78, (3 + seed * 5) * swell);
-      vx = nx * travel;
-      vy = ny * travel;
-      length = Math.min(depth * .76, (.9 + seed * 3.4) * (.5 + .6 * swell));
-      speed = (.23 + seed * .18) * (.55 + swell * .6);
-      alpha = (shore ? .44 : .24) * (.3 + swell * .7);
+      const current = Math.sqrt(clamp(depth / radius, 0, 1));
+      const travel = (5 + 12 * current) * clamp(radius / 6, .48, 1);
+      const length = Math.min(depth * 1.45, 4 + seed * 5);
+      const width = Math.min(depth * .61, length * .44);
+      const {dx, dy, tidal, contraction = 1} = sample;
+      if (!clearCurrent(waterways, bridgeAt, x, y, dx, dy, travel / 2 + length, width)) return;
+      // Narrowing water accelerates. Broadening water slows at the outlet.
+      const velocity = (1.3 + 5.6 * current) * contraction * (.92 + seed * .16);
+      points.push({x, y, dx, dy, vx:dx*travel, vy:dy*travel, length, width,
+        speed:velocity / travel, phase, alpha:.26 + current * .15, seed, depth, tide:tidal});
+      return;
     }
+    const shore = depth < 16;
+    const swell = fresh ? .32 : mix(1, .46, tide);
+    let nx = .16, ny = -.98;
+    if (shore) {
+      // Positive distance points towards dry ground. Rotate the crest
+      // tangent to the local bank and send the wash towards it.
+      nx = waterways.waterDistance(x + 1, y) - waterways.waterDistance(x - 1, y);
+      ny = waterways.waterDistance(x, y + 1) - waterways.waterDistance(x, y - 1);
+      const magnitude = Math.hypot(nx, ny);
+      if (!magnitude) return;
+      nx /= magnitude;
+      ny /= magnitude;
+    }
+    const dx = -ny;
+    const dy = nx;
+    const travel = Math.min(depth * .78, (3 + seed * 5) * swell);
+    const vx = nx * travel;
+    const vy = ny * travel;
+    const length = Math.min(depth * .76, (.9 + seed * 3.4) * (.5 + .6 * swell));
+    const speed = (.23 + seed * .18) * (.55 + swell * .6);
+    const alpha = (shore ? .44 : .24) * (.3 + swell * .7);
     // Keep the whole stroke under the deck and within the channel at bends.
     const reachX = .5 * vx + length * dx, reachY = .5 * vy + length * dy;
     if (!clear(x - reachX, y - reachY) || !clear(x + reachX, y + reachY)) return;
-    if (channel && (!clear(x - reachX * .5, y - reachY * .5)
-      || !clear(x + reachX * .5, y + reachY * .5))) return;
-    if (!channel && (!clear(x + vx * .5 - dx * length, y + vy * .5 - dy * length)
-      || !clear(x - vx * .5 + dx * length, y - vy * .5 + dy * length))) return;
+    if (!clear(x + vx * .5 - dx * length, y + vy * .5 - dy * length)
+      || !clear(x - vx * .5 + dx * length, y - vy * .5 + dy * length)) return;
     points.push({x, y, dx, dy, vx, vy, length, speed, phase, alpha, seed, depth,
-      tide: channel ? tidal : fresh ? 0 : tide});
+      tide: fresh ? 0 : tide});
   }
   for (let row = Math.floor(top / spacing) - 1; row <= Math.ceil(bottom / spacing); row++) {
     for (let col = Math.floor(left / spacing) - 1; col <= Math.ceil(right / spacing); col++) {
@@ -96,13 +95,20 @@ export function drawWaterMotion(context, points, seconds, weather) {
     const progress = waterPhase(seconds, p);
     const crest = Math.sin(Math.PI * progress);
     const x = p.x + (progress - .5) * p.vx, y = p.y + (progress - .5) * p.vy;
-    const length = p.length * (.45 + crest * .55);
-    context.globalAlpha = p.alpha * crest ** 2 * (1 + storm * .54);
-    context.beginPath();
-    context.moveTo(x - p.dx * length, y - p.dy * length);
-    context.quadraticCurveTo(x + p.dy * .66, y - p.dx * .66, x + p.dx * length, y + p.dy * length);
-    context.stroke();
-    if (rain > 0 && p.seed < rain * .66 && p.depth > 2.2) {
+    context.globalAlpha = Math.min(1, p.alpha * crest ** 2 * (1 + storm * .54));
+    if (p.width) {
+      // Flow divides at the rock, spreads into a wake, then diffuses.
+      const drift = p.splay ? p.splay * crest : 0;
+      paintCurrent(context, x - p.dy * drift, y + p.dx * drift, p.dx, p.dy,
+        p.length * (.69 + .31 * progress), p.width * (.55 + .45 * crest), p.seed, p.foam);
+    } else {
+      const length = p.length * (.45 + crest * .55);
+      context.beginPath();
+      context.moveTo(x - p.dx * length, y - p.dy * length);
+      context.quadraticCurveTo(x + p.dy * .66, y - p.dx * .66, x + p.dx * length, y + p.dy * length);
+      context.stroke();
+    }
+    if (!p.foam && rain > 0 && p.seed < rain * .66 && p.depth > 2.2) {
       const age = (seconds * (.81 + p.seed) + p.phase) % 1;
       const r = .18 + age * 1.72;
       context.globalAlpha = rain * (1 - age) * .45;
