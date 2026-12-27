@@ -196,7 +196,7 @@ export function bindPlacementPanel(world,renderer,{onChange=()=>{},onStart=()=>{
   }
   populate();updateHistory();el("placement-controls").disabled=false;
   el("session-summary").hidden=!sandbox;
-  return {pick,hover,key,setAvailable,grantWorkshop(check,commit){
+  return {get editing(){return mode==="plot"&&Boolean(context.editing);},pick,hover,key,setAvailable,grantWorkshop(check,commit){
     context={};grant={check,commit};category.value=BUILDINGS[WORKSHOP].category;populate();selector.value=WORKSHOP;newBuilding();setAvailable(false);setMode("building");
   },plotFor(next){if(!available)return;context=next;el("plot-type").disabled=true;setMode("plot");},
   cancel:()=>{context={};el("plot-type").disabled=false;setMode("inspect");},viewChanged(nextStep,halfHeight){

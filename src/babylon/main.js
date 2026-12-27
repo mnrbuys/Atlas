@@ -228,7 +228,7 @@ async function start() {
   function frame(now){
     const elapsed=Math.min((now-last)/1000,1);last=now;
     // Like the original, hidden tabs and the pre-founding screen do not advance.
-    session.advance(elapsed,!document.hidden);weather.update(calendar.tick,calendar.month);
+    session.advance(elapsed,!document.hidden&&!placement.editing);weather.update(calendar.tick,calendar.month);
     const view=renderer.getView(),local=weather.sample(view.u,view.v);
     renderer.setEnvironment(calendar,local);renderer.updatePeople(calendar.tick);
     effects.draw(local,now,elapsed,calendar.speed>0&&!document.hidden&&!matchMedia("(prefers-reduced-motion: reduce)").matches);

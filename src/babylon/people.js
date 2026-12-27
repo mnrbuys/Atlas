@@ -15,31 +15,41 @@ export function createPeople(B,scene,world,height){
     if(!materials.has(hex)){const m=new B.StandardMaterial("Villager "+hex,scene);m.diffuseColor=B.Color3.FromHexString(hex);m.specularColor=new B.Color3(0,0,0);materials.set(hex,m);}
     return materials.get(hex);
   };
-  const make=(person)=>{
-    const root=new B.TransformNode("Resident "+person.id,scene),scale=isChild(person)?.74:1;
-    root.scaling.setAll(scale);
-    const body=B.MeshBuilder.CreateCylinder("person:body",{height:.049,diameterTop:.023,diameterBottom:.031,tessellation:6},scene);
-    body.parent=root;body.position.y=.039;body.material=mat(colours[Math.abs(person.key??person.id)%colours.length]);
-    const head=B.MeshBuilder.CreateSphere("person:head",{diameter:.021,segments:5},scene);
-    head.parent=root;head.position.y=.075;head.material=mat("#b68f6d");
-    const hat=B.MeshBuilder.CreateCylinder("person:cap",{height:.008,diameter:.027,tessellation:7},scene);
-    hat.parent=root;hat.position.y=.086;hat.material=mat("#634c3a");
-    const legs=[];
-    for(const side of [-1,1]){
-      const leg=B.MeshBuilder.CreateBox("person:leg",{width:.009,height:.024,depth:.011},scene);
-      leg.parent=root;leg.position.set(side*.008,.013,0);leg.material=mat("#4b4039");legs.push(leg);
+  // Hidden source meshes share geometry and draw calls. Instances retain
+  // their own parent transforms and picking metadata.
+  const sources=new Map();
+  function part(root,person,name,shape,options,colour,x,y){
+    const key=name+colour;
+    let source=sources.get(key);
+    if(!source){
+      source=B.MeshBuilder[shape](key,options,scene);
+      source.isVisible=false;source.material=mat(colour);
+      sources.set(key,source);
     }
-    for(const m of [body,head,hat,...legs])m.metadata={person};
+    const instance=source.createInstance("person:"+name);
+    instance.parent=root;instance.position.set(x,y,0);instance.metadata={person};
+    return instance;
+  }
+  const make=person=>{
+    const root=new B.TransformNode("Resident "+person.id,scene);
+    const add=(...args)=>part(root,person,...args);
+    const coat=colours[Math.abs(person.key??person.id)%colours.length];
+    add("body","CreateCylinder",{height:.049,diameterTop:.023,diameterBottom:.031,tessellation:6},coat,0,.039);
+    add("belt","CreateCylinder",{height:.004,diameter:.030,tessellation:6},"#503b2c",0,.037);
+    add("head","CreateSphere",{diameter:.021,segments:5},"#b68f6d",0,.075);
+    add("cap","CreateCylinder",{height:.009,diameterTop:.017,diameterBottom:.027,tessellation:7},"#634c3a",0,.086);
+    add("brim","CreateCylinder",{height:.003,diameter:.035,tessellation:8},"#745335",0,.081);
+    const legs=[-1,1].map(side=>add("leg","CreateBox",{width:.009,height:.024,depth:.011},"#4b4039",side*.008,.013));
     return {root,legs,at:null,to:null,path:[],distance:0,index:person.id,rest:0,point:null,onTask:false};
   };
-  function stops(p,v){
+  function stops(p,v,places){
     const camp=v.yard(p)??[],work=p.work??p.school;
-    const places=v.sites.filter(b=>!b.construction&&["Trade","Storage","Worship","Logistics"].includes(BUILDINGS[b.type].role));
+
     return [p.home??camp[0],work,places[p.id%Math.max(1,places.length)],p.home??camp[1]].filter(Boolean);
   }
   const pointOf=(site)=>Array.isArray(site)?site:site?entranceSegment(site)?.mid:null;
-  function walk(state,p,v,days){
-    const options=stops(p,v),pathfinder=world.fields.path;
+  function walk(state,p,v,days,places){
+    const options=stops(p,v,places),pathfinder=world.fields.path;
     if(!options.length)return [v.u,v.v];
     if(!state.at||state.onTask){
       state.at=state.point??options[p.id%options.length];state.onTask=false;state.path=[];state.rest=0;
@@ -75,24 +85,31 @@ export function createPeople(B,scene,world,height){
     update(tick,view){
       const days=lastTick===null?0:Math.max(0,tick-lastTick);lastTick=tick;
       const alive=new Set();
-      for(const village of world.population?.villages??[])for(const p of village.residents){
-        alive.add(p);
-        const nearby=view.halfHeight<=9&&Math.hypot(village.u-view.u,village.v-view.v)<view.halfHeight*4+16;
-        let state=figures.get(p);
-        if(!nearby){state?.root.setEnabled(false);continue;}
-        if(!state){state=make(p);figures.set(p,state);}
-        const task=p.buildTask??p.farmTask;
-        let point;
-        if(task?.position?.every(Number.isFinite)){point=unproject(...task.position);state.point=point;state.onTask=true;state.at=null;state.path=[];}
-        else point=walk(state,p,village,days);
-        const hidden=task?.unloading||(!task&&!state.path.length&&hasInterior(state.at));
-        state.root.setEnabled(!hidden);
-        if(!point?.every(Number.isFinite))continue;
-        const old=state.root.position.clone(),next=B.Vector3.FromArray(toScene(...point,height(...point)+.014));
-        state.root.position.copyFrom(next);
-        if(B.Vector3.DistanceSquared(next,old)>1e-7){state.root.rotation.y=Math.atan2(next.x-old.x,next.z-old.z);}
-        const moving=Boolean(task&&!task.action||state.path.length);
-        for(const [i,leg] of state.legs.entries())leg.rotation.x=moving?Math.sin(tick*20+i*Math.PI)*.55:0;
+      for(const village of world.population?.villages??[]){
+        let places;
+        for(const p of village.residents){
+          alive.add(p);
+          const nearby=view.halfHeight<=9&&Math.hypot(village.u-view.u,village.v-view.v)<view.halfHeight*4+16;
+          let state=figures.get(p);
+          if(!nearby){state?.root.setEnabled(false);continue;}
+          if(!state){state=make(p);figures.set(p,state);}
+          state.root.scaling.setAll(isChild(p)?.74:1);
+          const task=p.buildTask??p.farmTask;
+          let point;
+          if(task?.position?.every(Number.isFinite)){point=unproject(...task.position);state.point=point;state.onTask=true;state.at=null;state.path=[];}
+          else{
+            places??=village.sites.filter(b=>!b.construction&&["Trade","Storage","Worship","Logistics"].includes(BUILDINGS[b.type].role));
+            point=walk(state,p,village,days,places);
+          }
+          const hidden=task?.unloading||(!task&&!state.path.length&&hasInterior(state.at));
+          state.root.setEnabled(!hidden);
+          if(!point?.every(Number.isFinite))continue;
+          const old=state.root.position.clone(),next=B.Vector3.FromArray(toScene(...point,height(...point)+.014));
+          state.root.position.copyFrom(next);
+          if(B.Vector3.DistanceSquared(next,old)>1e-7){state.root.rotation.y=Math.atan2(next.x-old.x,next.z-old.z);}
+          const moving=Boolean(task&&!task.action||state.path.length);
+          for(const [i,leg] of state.legs.entries())leg.rotation.x=moving?Math.sin(tick*20+i*Math.PI)*.55:0;
+        }
       }
       for(const [p,state] of figures)if(!alive.has(p)){state.root.dispose();figures.delete(p);}
     }

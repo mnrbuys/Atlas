@@ -246,3 +246,33 @@ test("without fuel, winter exposure still affects a housed and fed hamlet after 
   assert.ok(v.residents.length<8);
   assert.ok(v.history.some(line=>line.includes("cold exposure")));
 });
+
+test("400 residents in one settlement keep family, housing and work links across a monthly save",()=>{
+  const w=setup();
+  found(w);
+  const village=w.session.village;
+  // Seed completed housing and supplies to isolate scale from game balance.
+  for(let i=0;i<101;i++){
+    const home=w.world.buildings.create("hovel-3x3",6+(i%11)*.75,11+Math.floor(i/11)*.75);
+    assert.ok(home);
+    assert.equal(w.world.population.forSite(home),village);
+  }
+  for(let i=0;i<98;i++)village.arrive(4);
+  assert.equal(village.residents.length,400);
+  village.portions=400*60;
+  village.heatReserve=20000;
+  for(let day=0;day<30;day++)w.session.advance(.3);
+  const data=JSON.stringify(w.session.save({x:0,y:0,zoom:1}));
+  const next=setup();
+  assert.deepEqual(next.session.restore(JSON.parse(data)),[]);
+  const loaded=next.session.village;
+  assert.equal(loaded.residents.length,400);
+  assert.equal(loaded.portions,400*30);
+  assert.equal(loaded.homes.length,101);
+  assert.equal(loaded.records.length,village.records.length);
+  const links=v=>v.residents.map(p=>[p.id,p.spouse?.id,p.home?.u0,p.home?.v0,p.work?.type]);
+  assert.deepEqual(links(loaded),links(village));
+  assert.ok(loaded.residents.every(p=>p.home&&loaded.sites.includes(p.home)));
+  next.session.advance(.3);
+  assert.equal(loaded.portions,400*29);
+});
