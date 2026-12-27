@@ -137,3 +137,43 @@ test("contours follow the actual mesh triangles and use survey metres",async()=>
   assert.ok(lines.flat().every(p=>Math.abs(p[1]/a-Math.round(p[1]/a*2)/2)<1e-9));
   assert.ok(contourInterval(200)>contourInterval(4));
 });
+
+test("original production responds to actual workers and pause/resume in the live session",()=>{
+  const w=setup(),{world,session}=w,workshop=found(w);
+  const lodge=commitPlacement(world,buildingCandidate(world.buildings,"hunters-lodge",[11,11])).site;
+  assert.ok(lodge?.construction);
+  for(let i=0;i<90&&lodge.construction;i++)session.advance(.3);
+  assert.equal(lodge.completion,100);
+  const village=session.village;
+  const worker=village.residents.find(p=>p.work===workshop);
+  assert.ok(worker);
+  if(!lodge.workerCount)assert.ok(village.assign(worker,lodge));
+  const initial=lodge.inventory.output.Game??0;
+  session.advance(3);
+  assert.ok((lodge.inventory.output.Game??0)>initial);
+  assert.ok(world.buildings.setProductionPaused(lodge,true));
+  const stopped=lodge.inventory.output.Game??0;
+  session.advance(3);assert.ok((lodge.inventory.output.Game??0)<=stopped);
+  assert.ok(world.buildings.setProductionPaused(lodge,false));
+  session.advance(3);assert.ok((lodge.inventory.output.Game??0)>stopped);
+});
+
+test("the connected calendar drives a real farm worker through seasonal field preparation",()=>{
+  const w=setup(),{world,session}=w,workshop=found(w);
+  const farm=world.buildings.create("small-farmhouse",12,10);
+  const granary=world.buildings.create("small-granary",13,10);
+  assert.ok(farm&&granary);
+  const field=commitPlacement(world,plotCandidate(world.fields,[[12,11],[12.5,11.5]],"rectangle")).site;
+  assert.ok(field);world.fields.changeCrop(field,"barley");
+  if(!farm.workerCount)assert.ok(session.village.assign(session.village.workers(workshop)[0],farm));
+  assert.ok(farm.workerCount>0);
+  for(let i=0;i<40;i++)session.advance(.3);
+  assert.ok(["Sown","Growing","Ripe"].includes(field.stage),field.stage);
+  assert.ok(field.sowAt<Infinity);
+  // A known test-fixture provision prevents a food crisis masking the
+  // farm calendar. This does not change any live gameplay rules.
+  session.village.portions=2500;
+  for(let i=0;i<160;i++)session.advance(.3);
+  assert.ok(field.stage==="Stubble"||field.delivered>0||field.produce>0,field.stage);
+  assert.ok((granary.inventory.output.Barley??0)>0||field.produce>0||field.delivered>0);
+});

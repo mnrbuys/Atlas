@@ -38,20 +38,7 @@
   </section>
   <p id="weather-label" class="note" hidden></p>
   <p id="sandbox-note" class="note" hidden>Placement sandbox · changes last for this session only. The simulation clock is paused.</p>
-  <section id="village-panel" hidden class="inspection">
-    <h2 id="hamlet-name">Hamlet</h2><p id="hamlet-stats"></p>
-    <label for="people">Population</label><select id="people"></select>
-    <button id="find-hamlet" class="wide">Return to hamlet</button>
-    <details><summary>Settlement log</summary><p id="hamlet-log"></p></details>
-  </section>
-  <section id="save-panel" hidden class="inspection">
-    <details><summary>Saved games</summary><p class="spec">Browser-local 3D slots; original 2D slots are read-only.</p>
-    <div class="button-row"><button id="save-game" disabled>Save</button><button id="export-game" disabled>Export JSON</button></div>
-    <label for="save-slots">Saved games</label><select id="save-slots"></select>
-    <div class="button-row"><button id="load-game" disabled>Load</button><button id="delete-game" disabled>Delete 3D</button></div>
-    <label class="file-label">Import JSON<input id="import-game" type="file" accept=".json,application/json"></label>
-    <p id="save-status" role="status"></p></details>
-  </section>
+
 </main>
 <aside class="construction-panel" aria-label="Placement tools">
   <section id="founding-panel" hidden>
@@ -85,6 +72,7 @@
         <select id="road-layout"><option value="grid">Construction grid · 45°</option><option value="straight">Free · straight corners</option><option value="rounded">Free · rounded corners</option></select>
       </div>
       <div id="plot-options" hidden>
+        <p id="plot-context" class="spec" hidden></p>
         <label for="plot-type">Land use</label>
         <select id="plot-type"><option value="">Field</option><option value="pasture">Unassigned pasture</option><option value="cow-pasture">Cattle pasture</option><option value="sheep-pasture">Sheep pasture</option></select>
         <label for="plot-shape">Outline</label>
@@ -98,6 +86,20 @@
       <span id="placement-count">No session changes</span><button id="placement-undo" disabled>Undo last</button>
     </div>
   </fieldset>
+  <section id="village-panel" hidden class="inspection">
+    <h2 id="hamlet-name">Hamlet</h2><p id="hamlet-stats"></p>
+    <label for="people">Population</label><select id="people"></select>
+    <button id="find-hamlet" class="wide">Return to hamlet</button>
+    <details><summary>Settlement log</summary><p id="hamlet-log"></p></details>
+  </section>
+  <section id="save-panel" hidden class="inspection">
+    <details><summary>Saved games</summary><p class="spec">Browser-local 3D slots; original 2D slots are read-only.</p>
+    <div class="button-row"><button id="save-game" disabled>Save</button><button id="export-game" disabled>Export JSON</button></div>
+    <label for="save-slots">Saved games</label><select id="save-slots"></select>
+    <div class="button-row"><button id="load-game" disabled>Load</button><button id="delete-game" disabled>Delete 3D</button></div>
+    <label class="file-label">Import JSON<input id="import-game" type="file" accept=".json,application/json"></label>
+    <p id="save-status" role="status"></p></details>
+  </section>
 </aside>
 <div id="loading" role="status">Loading 3D engine…</div>
 <footer class="status"><span id="position">Great Britain</span><span id="scale"></span><span id="view-stat"></span><span id="population-total" hidden></span><span class="help">Drag · scroll · WASD · R to fit</span></footer>

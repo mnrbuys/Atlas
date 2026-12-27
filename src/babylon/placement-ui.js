@@ -45,12 +45,15 @@ export function bindPlacementPanel(world,renderer,{onChange=()=>{},onStart=()=>{
     onChange();
   }
   function setMode(next){
+    if(next==="inspect"&&!grant){context={};el("plot-type").disabled=false;}
     if(next!=="inspect"&&(!available&&!grant||grant&&next!=="building"))return;
     mode=next;resetDraft();
     document.getElementById("scene").classList.toggle("placing",active());
     renderer.setPlacementActive(active());
     for(const button of document.querySelectorAll(".tool-tabs button"))button.setAttribute("aria-pressed",String(button.dataset.mode===mode));
     el("placement-draft").hidden=!active();
+    el("plot-context").hidden=!(mode==="plot"&&(context.house||context.editing));
+    el("plot-context").textContent=context.house?"Draw the house garden":context.editing?"Redraw "+context.editing.name:"";
     for(const id of ["building","road","plot"])el(id+"-options").hidden=id!==mode;
     confirm.textContent=mode==="building"?(grant?"Raise workshop":"Queue build"):mode==="road"?"Lay road":"Assign plot";
     if(active()){onStart();renderer.focusPlacement();}

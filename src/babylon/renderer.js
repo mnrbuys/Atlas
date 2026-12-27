@@ -1,7 +1,7 @@
 import { MAP_WIDTH, MAP_HEIGHT } from "../config.js";
 import { clamp } from "../math.js";
 import { makeTerrainGeometry, visibleTerrainChunks, heightAt, meshHeightAt, toScene, fromScene, DEEP_SEA_RGB } from "./terrain-data.js";
-import { Batch, buildRivers, buildDecorationLayers, snapshotRoads } from "./geometry.js";
+import { Batch, buildRivers, buildDecorationLayers, snapshotRoads,joinedRibbon } from "./geometry.js";
 
 import { makeStandingSampler,buildStandingWater } from "./water-geometry.js";
 import { createAtlasMaterials } from "./materials.js";
@@ -59,7 +59,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     m.setFloat("opacity",opacity);m.backFaceCulling=false;m.disableDepthWrite=true;
     return m;
   };
-  const fillMaterial=overlayMaterial("Placement footprint",.30),edgeMaterial=overlayMaterial("Placement boundary",.82),ghostMaterial=overlayMaterial("Building blueprint",.43);
+  const fillMaterial=overlayMaterial("Placement footprint",.30),edgeMaterial=overlayMaterial("Placement boundary",.82),ghostMaterial=overlayMaterial("Building blueprint",.43),navigationMaterial=overlayMaterial("River chart",.93);
   const listen=(target,type,callback,options={})=>target.addEventListener(type,callback,{...options,signal:handlers.signal});
   const aspect=()=>Math.max(.25,engine.getRenderWidth()/Math.max(1,engine.getRenderHeight()));
   function mesh(name,data,material,pickable) {
@@ -203,14 +203,18 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     if(key===navigationKey)return;navigationKey=key;
     for(const mesh of navigationMeshes)mesh.dispose();navigationMeshes=[];
     if(!navigationVisible)return;
-    const columns=[[],[],[],[]],offset=Math.max(.06,halfHeight*.001);
+    const chart=new Batch(),offset=Math.max(.075,halfHeight*.0018),width=Math.max(.028,halfHeight*.0037);
+    const colors=[null,[102,231,240],[23,133,237],[24,62,153]];
+    const height=(a,b)=>meshHeightAt(baseHeight,a,b,activeStep??1);
     for(const route of navigationRoutes)for(const reach of [route.approach,...route.reaches].filter(Boolean)){
       if(!reach.tier||reach.points.length<2)continue;
-      columns[reach.tier].push(reach.points.map(p=>{const [a,b]=unproject(p.x,p.y);return B.Vector3.FromArray(toScene(a,b,meshHeightAt(baseHeight,a,b,activeStep??1)+offset));}));
+      const points=reach.points.map(p=>unproject(p.x,p.y));
+      joinedRibbon(chart,height,points,width*1.35,[33,46,60],offset);
+      joinedRibbon(chart,height,points,width,colors[reach.tier],offset+.003);
     }
-    for(const tier of [1,2,3])if(columns[tier].length){
-      const mesh=B.MeshBuilder.CreateLineSystem("Navigability class "+tier,{lines:columns[tier]},scene);
-      mesh.color=B.Color3.FromHexString(["","#66e7f0","#1785ed","#183e99"][tier]);mesh.isPickable=false;navigationMeshes.push(mesh);
+    if(chart.indices.length){
+      const m=mesh("Navigable river classes",chart,navigationMaterial,false);m.renderingGroupId=1;
+      scene.setRenderingAutoClearDepthStencil(1,false);navigationMeshes.push(m);
     }
   }
   function refreshSimulation(){

@@ -192,7 +192,7 @@ async function start() {
     el("navigation-limits").replaceChildren();
     for(const tier of [1,2,3]){
       const limit=route.limits[tier],button=document.createElement("button");
-      button.textContent=limit?limit.km.toFixed(1)+" km":"—";button.disabled=!limit;button.title=classes[tier].craft;
+      button.textContent=classes[tier].name+" · "+(limit?limit.km.toFixed(1)+" km":"—");button.disabled=!limit;button.title=classes[tier].craft;button.style.setProperty("--class-colour",classes[tier].colour);
       if(limit)button.addEventListener("click",()=>{renderer.jump(...unproject(limit.point.x,limit.point.y),20,true);surveyView(route.name,classes[tier].craft+" · upstream limit");});
       el("navigation-limits").append(button);
     }

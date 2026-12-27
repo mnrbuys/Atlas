@@ -74,3 +74,7 @@ details summary{cursor:pointer;color:#e3d3ab;font-weight:600}
 .file-label{display:block}.file-label input{max-width:100%;font-size:11px}
 #save-status{margin-top:8px}
 @media(max-width:700px){#clock{font-size:10px;gap:2px}.time-buttons button{font-size:10px;padding:3px 5px}.panel{max-height:45dvh}.brand small{font-size:8px}.brand strong{font-size:18px}}
+
+#navigation-limits button{font-size:11px;line-height:1.25;padding:7px 4px;white-space:normal}
+#village-panel h2{font-size:20px}
+#navigation-limits button:not(:disabled){border-bottom:3px solid var(--class-colour,#888)}

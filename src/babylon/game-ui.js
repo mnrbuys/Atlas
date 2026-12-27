@@ -4,7 +4,7 @@ import { constructionStages,waitingReason } from "../systems/Construction.js";
 import { GARDEN,gardenStatus,isHouse } from "../systems/Gardens.js";
 import { fullName,occupation,isChild,skill } from "../systems/Villagers.js";
 import { STALL_CANOPIES } from "../world/market-stall.js";
-import { canTransfer } from "../systems/Livestock.js";
+import { canTransfer,herdSummary } from "../systems/Livestock.js";
 import { listSaves,writeSave,deleteSave } from "../systems/SaveGame.js";
 import { babylonStorage,validateSave } from "./game-session.js";
 import { project,unproject,TILE_HEIGHT } from "../world/grid.js";
@@ -75,8 +75,10 @@ export function bindGameplayUI(world,session,renderer,placement,{inspect,onChang
       const b=selected;if(!buildings.buildings.includes(b)){select(null,null);return;}
       const def=BUILDINGS[b.type],v=population.forSite(b);
       details.textContent=b.construction?Math.floor(b.completion)+"% · "+constructionStages(b.type)[constructionPhase(b)-1]+"\n"+([...b.construction.crew].map(t=>fullName(t.worker)+" · "+(t.action??"Travelling")).join("\n")||waitingReason(population,b)):
-        (b.npcTown?"Historic settlement":(b.workerCount??0)+"/"+def.workerCapacity+" workers · "+(def.beds??0)+" beds")+
-        "\n"+productionStatus(b,buildings.productionSources(b))+"\nInput: "+inventory(b.inventory?.input)+"\nOutput: "+inventory(b.inventory?.output)+(v?.workers(b)?.length?"\n"+v.workers(b).map(fullName).join(", "):"");
+        [b.npcTown?"Historic settlement":def.beds?(v?.occupants(b).length??0)+"/"+def.beds+" residents":def.seats?(v?.pupils(b).length??0)+"/"+def.seats+" pupils":def.workerCapacity?(b.workerCount??0)+"/"+def.workerCapacity+" workers":"Infrastructure",
+        def.recipe||def.role==="Harbour"?productionStatus(b,buildings.productionSources(b)):b.type==="builders-workshop"?(b.workerCount?"Builders available · "+v?.workers(b).filter(p=>p.buildTask).length+" dispatched":"Assign an adult to build"):null,
+        def.recipe?"Input: "+inventory(b.inventory?.input):null,def.recipe||Object.keys(b.inventory?.output??{}).length?"Output: "+inventory(b.inventory?.output):null,
+        v?.workers(b)?.length?v.workers(b).map(fullName).join(", "):null].filter(Boolean).join("\n");
       refreshControls("building/"+b.id+"/"+!!b.construction+"/"+b.productionPaused+"/"+b.stallCanopy+"/"+!!b.garden,()=>{
         if(!session.running)return;
         if(!b.npcTown&&!b.construction){
@@ -88,10 +90,11 @@ export function bindGameplayUI(world,session,renderer,placement,{inspect,onChang
       });
     }else if(kind==="field"){
       const f=selected;if(!fields.fields.includes(f)){select(null,null);return;}
+      el("inspect-title").textContent=f.name;
       const garden=f.pastureType===GARDEN,pasture=Boolean(f.pastureType)&&!garden;
       const g=garden?gardenStatus(f,calendar.tick,population):null;
       details.textContent=f.name+" · "+(garden?g?.phase??"Garden":pasture?PASTURE_TYPES[f.pastureType]:CROPS[f.crop]?.name)+"\n"+
-        (garden?"Produce "+Math.floor(f.stock??0)+" · Harvested "+(f.harvested??0):pasture?"Livestock "+(f.herd?.length??0)+" · Grass "+Math.round(f.grass??0)+" · Hay "+Math.round(f.hay??0):f.stage+" · "+fieldGrowthPercent(f,calendar.tick)+"% · Fertility "+Math.round(f.fertility)+"%\n"+(CROPS[f.crop]?.label??""));
+        (garden?(g?.text??"Garden")+" · Harvested "+(f.harvested??0):pasture?herdSummary(f,calendar.tick)+"\nGrass "+Math.round(f.grass??0)+" · Hay "+Math.round(f.hay??0):f.stage+" · "+fieldGrowthPercent(f,calendar.tick)+"% · Fertility "+Math.round(f.fertility)+"%\n"+(CROPS[f.crop]?.label??""));
       refreshControls("field/"+f.id+"/"+f.crop+"/"+f.pastureType+"/"+(f.herd?.length??0)+"/"+!!f.produce+"/"+f.stage,()=>{
         if(!session.running)return;
         if(!f.npcTown&&!garden){
