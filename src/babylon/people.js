@@ -10,6 +10,7 @@ import { toScene } from "./terrain-data.js";
 export function createPeople(B,scene,world,height){
   const figures=new Map(),materials=new Map();
   let lastTick=null;
+  const reducedMotion=globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
   const colours=["#94755c","#536b87","#77865b","#aa8050","#8c524c","#67635a"];
   const mat=hex=>{
     if(!materials.has(hex)){const m=new B.StandardMaterial("Villager "+hex,scene);m.diffuseColor=B.Color3.FromHexString(hex);m.specularColor=new B.Color3(0,0,0);materials.set(hex,m);}
@@ -107,7 +108,26 @@ export function createPeople(B,scene,world,height){
           const old=state.root.position.clone(),next=B.Vector3.FromArray(toScene(...point,height(...point)+.014));
           state.root.position.copyFrom(next);
           if(B.Vector3.DistanceSquared(next,old)>1e-7){state.root.rotation.y=Math.atan2(next.x-old.x,next.z-old.z);}
-          const moving=Boolean(task&&!task.action||state.path.length);
+          const carrying=task?.action?.startsWith("Carrying");
+          const hammering=task?.action==="Hammering";
+          if(carrying&&!state.sack){
+            state.sack=part(state.root,p,"sack","CreateSphere",{diameter:.032,segments:4},"#c29a59",0,.045);
+            state.sack.position.z=-.019;
+            state.sack.scaling.y=1.23;
+          }
+          state.sack?.setEnabled(Boolean(carrying));
+          if(hammering&&!state.hammer){
+            const pivot=new B.TransformNode("Hammer grip",scene);
+            pivot.parent=state.root;pivot.position.set(.017,.046,0);
+            part(pivot,p,"handle","CreateBox",{width:.005,height:.036,depth:.005},"#845632",0,.018);
+            part(pivot,p,"hammer","CreateBox",{width:.012,height:.011,depth:.021},"#545559",0,.036);
+            state.hammer=pivot;
+          }
+          if(state.hammer){
+            state.hammer.setEnabled(hammering);
+            state.hammer.rotation.x=reducedMotion?.matches ? .7 : .85+.85*Math.sin(tick*14+p.id);
+          }
+          const moving=!reducedMotion?.matches&&Boolean(task?(!task.action||carrying||task.action.startsWith("Fetching")):state.path.length);
           for(const [i,leg] of state.legs.entries())leg.rotation.x=moving?Math.sin(tick*20+i*Math.PI)*.55:0;
         }
       }

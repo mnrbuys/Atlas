@@ -119,7 +119,7 @@ function constructionSite(batch,site,height) {
   const [u,v]=[(site.u0+site.u1)/2,(site.v0+site.v1)/2];
   batch.box(u,v,height(u,v)+.02,.09,.12,.035,[173,153,114]);
 }
-export function buildArchitecture(batch,site,height,step) {
+export function buildArchitecture(batch,site,height,step,rotor=null) {
   const def=BUILDINGS[site.type];if(!def)return;
   if(site.construction){constructionSite(batch,site,height);return;}
   const u=(site.u0+site.u1)/2,v=(site.v0+site.v1)/2;
@@ -203,21 +203,23 @@ export function buildArchitecture(batch,site,height,step) {
   }
   if(site.type==="windmill"){
     const radius=w*.63,hub=y+h*1.48,z=-d*.59;
+    const sails=rotor?.(site,frame.point(0,z,hub),[Math.sin(angle),0,Math.cos(angle)])??batch;
     for(let i=0;i<4;i++){
       const a=Math.PI/4+i*Math.PI/2,dx=Math.cos(a),dy=Math.sin(a),nx=-dy*.035,ny=dx*.035;
       const p=(x,t)=>frame.point(x,z,hub+t);
-      batch.face([p(nx,ny),p(dx*radius+nx,dy*radius+ny),p(dx*radius-nx,dy*radius-ny),p(-nx,-ny)],[190,175,136]);
+      sails.face([p(nx,ny),p(dx*radius+nx,dy*radius+ny),p(dx*radius-nx,dy*radius-ny),p(-nx,-ny)],[190,175,136]);
     }
     const [a,b]=frame.world(0,z);batch.box(a,b,hub-.018,.04,.04,.036,WOOD,angle);
   }
   if(site.type==="water-mill"){
     const radius=Math.min(w,d)*.31,x=w*.57,hub=y+radius+.015;
+    const wheel=rotor?.(site,frame.point(x,0,hub),[Math.cos(angle),0,-Math.sin(angle)])??batch;
     const p=(a,r,offset=0)=>frame.point(x+offset,Math.cos(a)*r,hub+Math.sin(a)*r);
     for(let i=0;i<12;i++){
       const a=i*Math.PI/6,b=(i+1)*Math.PI/6;
-      for(const side of [-.012,.012])batch.face([p(a,radius,side),p(b,radius,side),p(b,radius*.76,side),p(a,radius*.76,side)],WOOD);
-      batch.face([p(a,radius,-.012),p(a,radius,.012),p(b,radius,.012),p(b,radius,-.012)],[124,91,57]);
-      batch.face([p(a,radius*.83),p(a+.09,radius*.83),p(a+.09,.012),p(a,.012)],WOOD);
+      for(const side of [-.012,.012])wheel.face([p(a,radius,side),p(b,radius,side),p(b,radius*.76,side),p(a,radius*.76,side)],WOOD);
+      wheel.face([p(a,radius,-.012),p(a,radius,.012),p(b,radius,.012),p(b,radius,-.012)],[124,91,57]);
+      wheel.face([p(a,radius*.83),p(a+.09,radius*.83),p(a+.09,.012),p(a,.012)],WOOD);
     }
   }
   if(site.type==="bakery"||site.type==="blacksmith"){

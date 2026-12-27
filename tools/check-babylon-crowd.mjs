@@ -43,9 +43,23 @@ try{
       result.push({count,setupMs,medianSubmitMs:frames.sort((a,b)=>a-b)[7],draws:stats.drawCallsCounter.current,
         picked:picked.hit&&picked.pickedMesh.metadata.person===village.residents[1]});
     }
+    const [builder,porter]=village.residents;
+    builder.buildTask.action="Hammering";
+    porter.farmTask={position:porter.buildTask.position,action:"Carrying Logs"};
+    porter.buildTask=null;
+    people.update(.5,view);scene.render();
+    const tool=scene.getMeshByName("person:hammer"),sack=scene.getMeshByName("person:sack");
+    const working=tool.isEnabled()&&sack.isEnabled();
+    const angle=tool.parent.rotation.x;
+    people.update(.6,view);
+    const swung=angle!==tool.parent.rotation.x;
+    builder.buildTask.action=null;porter.farmTask.action="Fetching Logs";
+    people.update(.7,view);
+    const cleared=!tool.isEnabled()&&!sack.isEnabled();
     village.residents=[];people.update(1,view);
-    return {result,remaining:scene.meshes.filter(m=>m.metadata?.person).length};
+    return {result,working,swung,cleared,remaining:scene.meshes.filter(m=>m.metadata?.person).length};
   });
+  assert.ok(results.working&&results.swung&&results.cleared);
   console.table(results.result);assert.deepEqual(errors,[]);assert.equal(results.remaining,0);
   if(process.env.ATLAS_SCREENSHOTS)await page.screenshot({path:process.env.ATLAS_SCREENSHOTS+"/crowd.png"});
   const last=results.result.at(-1);

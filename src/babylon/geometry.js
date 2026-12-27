@@ -189,7 +189,7 @@ function fieldGeometry(batch,props,field,height,detail,bounds) {
   }
 }
 
-function tree(batch,u,v,y,biome,i,j,detail) {
+function tree(batch,u,v,y,biome,i,j,detail,leaves) {
   const r=hash(i,j,15),h=.13+r*.17,seed=Math.floor(hash(i,j,21)*100000);
   const pine=biome===Biome.PINEWOOD||biome===Biome.UPLAND_BIRCH&&r<.30;
   const palette=pine?[63,101,70]:biome===Biome.BEECH_WOODLAND?[105,133,66]:biome===Biome.WET_WOODLAND?[70,119,73]:[78,119,63];
@@ -200,6 +200,7 @@ function tree(batch,u,v,y,biome,i,j,detail) {
     batch.cone(u,v,y+h*.26,h*.35,h*.72,base,detail?8:5);
     batch.cone(u,v,y+h*.58,h*.25,h*.56,base.map(x=>x+9),detail?8:5);
   }else {
+    batch=leaves;
     batch.canopy(u,v,y+h*.8,h*.46,h*.43,h*.43,base,seed,detail?8:5,detail?4:2);
     if(detail){
       batch.canopy(u+h*.22,v-h*.14,y+h*.77,h*.30,h*.29,h*.31,base.map(x=>x+8),seed+1,6,3);
@@ -208,15 +209,15 @@ function tree(batch,u,v,y,biome,i,j,detail) {
   }
 }
 
-export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>heightAt(terrain,u,v)) {
-  const ground=new Batch(),props=new Batch();
+export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>heightAt(terrain,u,v),layers=null) {
+  const ground=new Batch(),props=new Batch(),leaves=layers?.leaves??props;
   if(bounds.step>2)return {ground,props};
   const height=(u,v)=>meshHeightAt(baseHeight,u,v,bounds.step);
   const {buildings,fields}=world,detail=bounds.step<=.25;
 
   if(bounds.step<=1){
     for(const site of buildings.buildings) {
-      const [u,v]=center(site);if(inside(bounds,u,v))buildArchitecture(props,site,height,bounds.step);
+      const [u,v]=center(site);if(inside(bounds,u,v))buildArchitecture(props,site,height,bounds.step,layers?.rotor);
     }
     for(const field of fields.fields) {
       if(field.u1>=bounds.u0&&field.u0<=bounds.u1&&field.v1>=bounds.v0&&field.v0<=bounds.v1)fieldGeometry(ground,props,field,height,detail,bounds);
@@ -263,8 +264,8 @@ export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>hei
       else if(terrain.channel[id])continue;
     }
     const y=height(u,v);
-    if(wood)tree(props,u,v,y,biome,i,j,detail);
-    else if(hash(i,j,5)>.991)props.canopy(u,v,y+.022,.04,.038,.037,[94,121,67],i+j,6,3);
+    if(wood)tree(props,u,v,y,biome,i,j,detail,leaves);
+    else if(hash(i,j,5)>.991)leaves.canopy(u,v,y+.022,.04,.038,.037,[94,121,67],i+j,6,3);
     else if(biome===Biome.GRASSLAND||biome===Biome.HAY_MEADOW){
       const straw=patch>.06?[183,165,92]:[121,147,72];
       for(let k=-1;k<=1;k++){

@@ -78,6 +78,8 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     for(const m of [...entry.base,...entry.decor])removeMesh(m);
     chunks.delete(id);refreshQueue.delete(id);
   }
+  const foliage=details.clone("Deciduous leaves");
+  const reducedMotion=globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
   const people=createPeople(B,scene,world,(u,v)=>sampler.ground(u,v));
   const signatures=new Map();let districtLines=[],districtMesh=null,districtVisible=false,districtKey="";
   let contoursVisible=false,contourMesh=null,contourKey="",navigationVisible=false,navigationRoutes=[],navigationMeshes=[],navigationKey="";
@@ -85,17 +87,39 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   const allMeshes=entry=>[...entry.base,...entry.decor];
   function rebuildDecoration(entry,enabled=true) {
     const c=entry.bounds,h=c.step<=2?sampler.ground:baseHeight;
-    const {ground:roads,props}=buildDecorationLayers(terrain,c,viewWorld,h);
+    const leaves=new Batch(),rotors=[];
+    const rotor=(site,centre,axis)=>{
+      const data=new Batch();
+      rotors.push({site,centre,axis,data});
+      return data;
+    };
+    const {ground:roads,props}=buildDecorationLayers(terrain,c,viewWorld,h,{leaves,rotor});
     const next=[];
     if(roads.indices.length)next.push(mesh("ground:"+c.key,roads,ground,false));
     if(props.indices.length){
       const m=mesh("settlement:"+c.key,props,details,false);next.push(m);
       shadows?.addShadowCaster(m);
     }
+    if(leaves.indices.length){
+      const crown=mesh("foliage:"+c.key,leaves,foliage,false);
+      next.push(crown);shadows?.addShadowCaster(crown);
+    }
+    entry.rotors=[];
+    let movingTriangles=0;
+    for(const {site,centre,axis,data} of rotors){
+      // Centre the geometry on its axle so rotation never moves the building.
+      for(let i=0;i<data.positions.length;i++)data.positions[i]-=centre[i%3];
+      const wheel=mesh("rotor:"+site.id,data,details,false);
+      wheel.unfreezeWorldMatrix();wheel.position.copyFromFloats(...centre);
+      wheel.rotationQuaternion=B.Quaternion.Identity();
+      entry.rotors.push({wheel,site,axis:B.Vector3.FromArray(axis)});
+      next.push(wheel);shadows?.addShadowCaster(wheel);
+      movingTriangles+=data.indices.length/3;
+    }
     for(const m of next)m.setEnabled(enabled);
     for(const m of entry.decor)removeMesh(m);
     entry.decor=next;
-    entry.triangles=entry.baseTriangles+(roads.indices.length+props.indices.length)/3;
+    entry.triangles=entry.baseTriangles+movingTriangles+(roads.indices.length+props.indices.length+leaves.indices.length)/3;
   }
   function buildChunk(c,enabled){
     const h=c.step<=2?sampler.ground:baseHeight;
@@ -329,7 +353,15 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     if(moved&&pointer&&!drag&&placementActive)onHover(pick(pointer));
     renderOverlay();
     if(halfHeight<=100)water.setFloat("time",(now-started)/1000);
-    if(renderNeeded)scene.render();
+    if(renderNeeded){
+      if(!reducedMotion?.matches)for(const entry of chunks.values()){
+        for(const {wheel,site,axis} of entry.rotors){
+          const rate=site.type==="windmill"?1.6:-2.2;
+          B.Quaternion.RotationAxisToRef(axis,((site.activeDays??0)*rate)%(2*Math.PI),wheel.rotationQuaternion);
+        }
+      }
+      scene.render();
+    }
   }
   if(options.autoRender!==false)engine.runRenderLoop(renderFrame);
   return {
@@ -346,6 +378,18 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     onPerson(fn){onPerson=fn;},
     setEnvironment(calendar,local){
       const strength=local.strength??0,season=calendar.period.season,amount=calendar.seasonIntensity;
+      // Continuous seasonal colour, including the edges between months.
+      const phase=2*Math.PI*((calendar.month-1+calendar.monthProgress)-.5)/12;
+      const winter=Math.max(0,Math.cos(phase))**3;
+      const autumn=Math.max(0,-Math.sin(phase))**4;
+      const spring=Math.max(0,Math.sin(phase))**4;
+      const frost=local.type==="snow"?strength:0;
+      foliage.diffuseColor.set(1+.75*autumn+.13*spring+.18*winter,
+        1-.24*autumn+.13*spring-.24*winter,1-.43*autumn-.09*spring+.18*winter);
+      foliage.emissiveColor.set(.12*autumn+.11*winter,.05*winter,.07*winter);
+      sun.diffuse.set(1,.96-.085*autumn-.05*winter,.88-.18*autumn+.09*winter);
+      sky.diffuse.set(.86-.06*strength,.94-.04*strength,1);
+      earth.emissiveColor.set(.055*winter+.12*frost,.065*winter+.13*frost,.09*winter+.14*frost);
       sun.intensity=.88*(1-.55*strength)*(season==="winter"?1-.14*amount:1);
       sky.intensity=.76*(1-.16*strength);
       if(season==="winter")earth.diffuseColor.set(1-.08*amount,1-.045*amount,1);

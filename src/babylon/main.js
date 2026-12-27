@@ -169,7 +169,7 @@ async function start() {
   if(query.get("place")==="atlas")fitAtlas();else placeAt(query.get("place")||"winchester");
   if(query.get("place")&&!places.some(p=>p.id===query.get("place"))&&query.get("place")!=="atlas")placeAt("winchester");
   el("sandbox-note").hidden=!sandbox;
-  if(sandbox)return;
+  if(sandbox){renderer.setEnvironment(calendar,{strength:0});return;}
   for(const id of ["clock","founding-panel","save-panel","population-total","weather-label","district-overlay-label","contour-label","navigation-label"])el(id).hidden=false;
   syncFounding();
   gameUI=bindGameplayUI(world,session,renderer,placement,{inspect,onChange:()=>{surveyView(session.village?.name??"Loaded game","Restored Atlas settlement.");syncFounding();renderer.refreshSimulation();}});
