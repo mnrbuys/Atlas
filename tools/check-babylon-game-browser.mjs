@@ -1,0 +1,80 @@
+// Live game smoke test; the original simulation runs in a real WebGL browser.
+import {createRequire} from "node:module";
+import {mkdir} from "node:fs/promises";
+import assert from "node:assert/strict";
+const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE||"playwright");
+const out=process.env.ATLAS_SCREENSHOTS||"/tmp/atlas-live";await mkdir(out,{recursive:true});
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,args:process.env.ATLAS_SOFTWARE_WEBGL==="1"?["--no-sandbox","--use-angle=swiftshader","--enable-unsafe-swiftshader","--disable-dev-shm-usage"]:[]});
+try{
+  const page=await browser.newPage({viewport:{width:1440,height:900}}),errors=[];
+  page.on("pageerror",error=>{errors.push(error.message);console.log("PAGE ERROR",error.message);});
+  page.on("console",msg=>{if(msg.type()==="error"){errors.push(msg.text());console.log("CONSOLE ERROR",msg.text());}else if(msg.type()==="warning")console.log("WARN",msg.text().slice(0,200));});
+  if(process.env.BABYLON_TEST_LIBRARY)await page.route("https://cdn.babylonjs.com/v9.40.0/babylon.js",route=>route.fulfill({path:process.env.BABYLON_TEST_LIBRARY,contentType:"application/javascript"}));
+  const url=(process.env.ATLAS_URL||"http://localhost:8134")+"/babylon.html?speed=0";
+  const waitReady=async()=>{await page.waitForFunction(()=>document.querySelector("#loading").hidden||document.querySelector("#loading").classList.contains("error"),{},{timeout:180000});assert.ok(await page.locator("#loading").isHidden(),await page.locator("#loading").textContent());};
+  const snap=async name=>{await page.waitForTimeout(700);await page.screenshot({path:out+"/"+name+".png",timeout:120000});};
+  await page.goto(url,{waitUntil:"domcontentloaded",timeout:180000});await waitReady();
+  console.log("Loaded world",await page.locator("#world-count").textContent());
+  await page.waitForFunction(()=>!document.querySelector("#districts").disabled,{},{timeout:240000});
+  const names=await page.locator("#districts option").evaluateAll(options=>options.map(x=>x.value));
+  console.log("Districts",names.length,names.filter(x=>/Hamp|Wilt|Sussex/i.test(x)));
+  const name=names.find(x=>/Hampshire/.test(x))??names.find(x=>/Wiltshire/.test(x))??names[5];
+  await page.locator("#districts").selectOption(name);
+  await page.waitForFunction(()=>document.querySelector("#view-stat").textContent.endsWith("0.25 tile sampling"),{},{timeout:120000});
+  await page.waitForTimeout(1500);
+  async function findValid(confirm,points){
+    for(const [x,y] of points){
+      await page.mouse.click(x,y);await page.waitForTimeout(150);
+      if(await page.locator(confirm).isEnabled())return [x,y];
+    }
+    throw new Error("Could not find suitable site: "+await page.locator("#founding-status").textContent()+" / "+await page.locator("#placement-status").textContent());
+  }
+  const offsets=[0,45,-45,90,-90,135,-135,180,-180,220,-220];
+  const points=offsets.flatMap(y=>offsets.map(x=>[720+x,450+y]));
+  const site=await findValid("#founding-confirm",points);console.log("Founding",name,site);
+  await snap("founding-square");
+  await page.locator("#founding-confirm").click();
+  assert.match(await page.locator("#population-total").textContent(),/8 villagers/);
+  assert.match(await page.locator("#build-type").inputValue(),/builders-workshop/);
+  await page.waitForTimeout(1800);
+  const nearby=[[800,450],[640,450],[720,530],[720,370],[810,520],[630,380],[860,450],[580,450],[720,590],...points];
+  const workshop=await findValid("#placement-confirm",nearby);console.log("Workshop",workshop);
+  await page.locator("#placement-confirm").click();
+  assert.ok(await page.locator("#founding-panel").isHidden());
+  await snap("founded-hamlet");
+  await page.locator("#iso-view").click();await snap("hamlet-isometric");
+  await page.locator("#atlas-view").click();await page.waitForTimeout(800);
+  await page.locator("#contour-overlay").check();await snap("hamlet-contours");await page.locator("#contour-overlay").uncheck();
+  await page.locator("#district-overlay").check();await page.waitForTimeout(400);await page.locator("#district-overlay").uncheck();
+  await page.locator("#building-tool").click();
+  await page.locator("#build-category").selectOption("housing");await page.locator("#build-type").selectOption("hovel-2x2");
+  const house=await findValid("#placement-confirm",[[720,540],[810,530],[640,530],[720,370],[640,370],...nearby]);console.log("House",house);
+  await page.locator("#placement-confirm").click();
+  assert.match(await page.locator("#world-count").textContent(),/1 queued/);
+  await page.locator("#inspect-tool").click();await page.mouse.click(...house);
+  await page.locator('[data-speed="10"]').click();
+  await page.waitForFunction(()=>!document.querySelector("#world-count").textContent.includes("queued"),{},{timeout:120000});
+  await page.locator('[data-speed="0"]').click();
+  await snap("settlement-built");console.log("Built",await page.locator("#hamlet-stats").textContent());
+  await page.locator("#save-panel summary").click();
+  await page.locator("#save-game").click();
+  assert.match(await page.locator("#save-status").textContent(),/Saved locally/);
+  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem("marches-atlas.babylon.saves"))[0]);
+  assert.equal(saved.data.founding.stage,"done");assert.equal(saved.data.villages[0].residents.length,8);
+  assert.equal(saved.data.buildings.length,2);
+  assert.equal(await page.evaluate(()=>localStorage.getItem("marches-atlas.saves")),null);
+  await page.reload({waitUntil:"domcontentloaded",timeout:180000});await waitReady();
+  await page.locator("#save-panel summary").click();
+  await page.locator("#save-slots").selectOption("3D:"+saved.id);
+  await page.locator("#load-game").click();
+  assert.match(await page.locator("#save-status").textContent(),/Game restored/);
+  assert.match(await page.locator("#population-total").textContent(),/8 villagers/);
+  await snap("restored-hamlet");
+  await page.locator("#navigation-overlay").check();
+  await page.waitForFunction(()=>document.querySelector("#navigation-river").options.length>1,{},{timeout:180000});
+  console.log("Charted routes",await page.locator("#navigation-river option").count());
+  await page.locator("#navigation-limits button").first().click();
+  await snap("river-navigation");
+  assert.deepEqual(errors,[]);
+  console.log("Live game passed: historic district, founding, free workshop, real construction, population, pause, isolated save and reload.");
+}finally{await browser.close();}

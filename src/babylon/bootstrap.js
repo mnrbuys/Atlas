@@ -11,7 +11,12 @@ import { BuildingManager } from "../systems/BuildingManager.js";
 import { RoadManager } from "../systems/RoadManager.js";
 import { foundTowns } from "../systems/village-sites.js";
 
-export async function createPreviewWorld(progress) {
+import { Calendar } from "../systems/Calendar.js";
+import { Villagers } from "../systems/Villagers.js";
+import { makeFootpaths } from "../systems/Footpaths.js";
+import { captureBaseline } from "../systems/SaveGame.js";
+
+export async function createPreviewWorld(progress,{sandbox=false,calendar=new Calendar({month:3})}={}) {
   progress("Loading Atlas elevation and habitat data…");
   const [elevation,cover]=await Promise.all([loadElevation(),loadHabitat()]);
   // Never silently show a different geographic map.
@@ -22,17 +27,20 @@ export async function createPreviewWorld(progress) {
   progress("Rebuilding the road and settlement network…");await pause();
   const shoreline=makeShoreline(terrain),waterways=makeWaterways(terrain,shoreline);
   const roads=makeRoadNetwork(terrain,waterways);
-  const fields=new FieldManager(terrain,0),buildings=new BuildingManager(terrain,fields,0),roadManager=new RoadManager();
+  const fields=new FieldManager(terrain,calendar.tick),buildings=new BuildingManager(terrain,fields,calendar.tick),roadManager=new RoadManager();
   fields.setBuildingOverlap(rect=>buildings.overlaps(rect));
-  const {roadLayer,landObstacles}=configureInfrastructure(terrain,shoreline,waterways,roads,fields,buildings,roadManager);
+  const {roadLayer,landObstacles,landAt}=configureInfrastructure(terrain,shoreline,waterways,roads,fields,buildings,roadManager);
   buildings.setWaterProbe(makeWaterProbe(terrain,waterways));
+  if(!sandbox)fields.path=makeFootpaths(buildings,roadManager,roadLayer,waterways,landAt);
   // These are the same model-side updates used by ChunkManager.
   roadManager.addEventListener("roadplaced",({detail:{prepared}})=>{
     roadLayer.add(prepared);fields.setObstacles(landObstacles);
   });
   roadManager.addEventListener("roaddemolished",({detail:section})=>{
-    roadLayer.remove(section);fields.setObstacles(landObstacles);
+    roadLayer.remove(section);const index=roads.indexOf(section.road);if(index>=0)roads.splice(index,1);fields.setObstacles(landObstacles);
   });
   const towns=foundTowns(buildings,roadManager,roads);
-  return {terrain,shoreline,waterways,fields,buildings,roadManager,towns};
+  const population=sandbox?null:new Villagers(buildings,towns);
+  const baseline=captureBaseline({buildings,fields,roadManager});
+  return {terrain,shoreline,waterways,fields,buildings,roadManager,towns,calendar,population,baseline};
 }

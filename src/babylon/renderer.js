@@ -7,6 +7,8 @@ import { makeStandingSampler,buildStandingWater } from "./water-geometry.js";
 import { createAtlasMaterials } from "./materials.js";
 import { affectedChunk,boundsForPoints,MAX_PLACEMENT_STEP } from "./placement.js";
 import { placementGeometry } from "./placement-geometry.js";
+import { contourSegments,contourInterval } from "./map-overlays.js";
+import { createPeople } from "./people.js";
 import { unproject } from "../world/grid.js";
 
 export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},options={}) {
@@ -76,6 +78,10 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     for(const m of [...entry.base,...entry.decor])removeMesh(m);
     chunks.delete(id);refreshQueue.delete(id);
   }
+  const people=createPeople(B,scene,world,(u,v)=>sampler.ground(u,v));
+  const signatures=new Map();let districtLines=[],districtMesh=null,districtVisible=false,districtKey="";
+  let contoursVisible=false,contourMesh=null,contourKey="",navigationVisible=false,navigationRoutes=[],navigationMeshes=[],navigationKey="";
+  let onPerson=()=>{};
   const allMeshes=entry=>[...entry.base,...entry.decor];
   function rebuildDecoration(entry,enabled=true) {
     const c=entry.bounds,h=c.step<=2?sampler.ground:baseHeight;
@@ -113,6 +119,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   for(const manager of [world.buildings,world.fields])
     listen(manager,"footprintchange",({detail})=>invalidate(detail));
   listen(world.buildings,"appearancechange",()=>invalidate(null));
+  listen(world.buildings,"completed",({detail})=>invalidate(detail));
   listen(world.roadManager,"roadplaced",({detail:{prepared}})=>invalidate(boundsForPoints(prepared.points.map(p=>unproject(...p))),true));
   listen(world.roadManager,"roaddemolished",({detail:section})=>invalidate(boundsForPoints(section.points.map(p=>unproject(...p))),true));
   function updateChunks() {
@@ -164,6 +171,62 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
       overlayMeshes.push(m);
     }
   }
+  function rebuildDistricts(){
+    const key=districtVisible?String(activeStep)+"/"+Math.round(Math.log2(halfHeight))+"/"+districtLines.length:"";
+    if(key===districtKey)return;districtKey=key;
+    districtMesh?.dispose();districtMesh=null;
+    if(!districtVisible||!districtLines.length)return;
+    const span=halfHeight,offset=Math.max(.03,span*.0016);
+    const lines=districtLines.map(line=>line.map(([x,y])=>{
+      const [a,b]=unproject(x,y);return B.Vector3.FromArray(toScene(a,b,meshHeightAt(baseHeight,a,b,activeStep??1)+offset));
+    })).filter(line=>line.length>1);
+    if(lines.length){
+      districtMesh=B.MeshBuilder.CreateLineSystem("Historic district boundaries",{lines},scene);
+      districtMesh.color=new B.Color3(.96,.82,.47);districtMesh.isPickable=false;
+    }
+  }
+  function rebuildContours(){
+    const metres=contourInterval(halfHeight),active=[...chunks.values()].filter(entry=>entry.step===activeStep);
+    const key=contoursVisible?metres+"/"+active.map(c=>c.bounds.key).join(","):"";
+    if(key===contourKey)return;contourKey=key;contourMesh?.dispose();contourMesh=null;
+    if(!contoursVisible)return;
+    const lines=[];
+    for(const entry of active){
+      const surface=entry.base[0],positions=surface.getVerticesData(B.VertexBuffer.PositionKind),indices=surface.getIndices();
+      if(!positions||!indices)continue;
+      for(const pair of contourSegments(Array.from(positions),Array.from(indices),metres,Math.max(.016,halfHeight*.0005)))lines.push(pair.map(p=>B.Vector3.FromArray(p)));
+    }
+    if(lines.length){contourMesh=B.MeshBuilder.CreateLineSystem("Survey contours",{lines},scene);contourMesh.color=new B.Color3(.89,.79,.59);contourMesh.isPickable=false;}
+  }
+  function rebuildNavigation(){
+    const key=navigationVisible?(activeStep??1)+"/"+Math.round(Math.log2(halfHeight))+"/"+navigationRoutes.length:"";
+    if(key===navigationKey)return;navigationKey=key;
+    for(const mesh of navigationMeshes)mesh.dispose();navigationMeshes=[];
+    if(!navigationVisible)return;
+    const columns=[[],[],[],[]],offset=Math.max(.06,halfHeight*.001);
+    for(const route of navigationRoutes)for(const reach of [route.approach,...route.reaches].filter(Boolean)){
+      if(!reach.tier||reach.points.length<2)continue;
+      columns[reach.tier].push(reach.points.map(p=>{const [a,b]=unproject(p.x,p.y);return B.Vector3.FromArray(toScene(a,b,meshHeightAt(baseHeight,a,b,activeStep??1)+offset));}));
+    }
+    for(const tier of [1,2,3])if(columns[tier].length){
+      const mesh=B.MeshBuilder.CreateLineSystem("Navigability class "+tier,{lines:columns[tier]},scene);
+      mesh.color=B.Color3.FromHexString(["","#66e7f0","#1785ed","#183e99"][tier]);mesh.isPickable=false;navigationMeshes.push(mesh);
+    }
+  }
+  function refreshSimulation(){
+    const alive=new Set();
+    for(const b of world.buildings.buildings){
+      alive.add(b);const key=[b.construction?Math.floor(b.completion/20):"complete",b.stallCanopy].join("/");
+      if(signatures.has(b)&&signatures.get(b)!==key)invalidate(b);
+      signatures.set(b,key);
+    }
+    for(const f of world.fields.fields){
+      alive.add(f);const key=[f.stage,f.crop,f.pastureType,f.herd?.length].join("/");
+      if(signatures.has(f)&&signatures.get(f)!==key)invalidate(f);
+      signatures.set(f,key);
+    }
+    for(const entry of signatures.keys())if(!alive.has(entry))signatures.delete(entry);
+  }
   function setView() {
     u=clamp(u,0,MAP_WIDTH);v=clamp(v,0,MAP_HEIGHT);
     halfHeight=clamp(halfHeight,.9,Math.max(MAP_HEIGHT,MAP_WIDTH)*.8);
@@ -181,6 +244,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
       sun.shadowFrustumSize=Math.max(8,halfHeight*2.6*Math.max(1,aspect()));
     }
     updateChunks();
+    if(districtVisible)rebuildDistricts();if(contoursVisible)rebuildContours();if(navigationVisible)rebuildNavigation();
     onChange({u,v,halfHeight,flat,...stats});
     dirty=false;
   }
@@ -219,7 +283,14 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     if(drag?.id!==e.pointerId)return;
     const clicked=drag.total<5;drag=null;
     pointer=e.pointerType==="touch"?null:{clientX:e.clientX,clientY:e.clientY};
-    if(clicked){const p=pick(e);if(p)onPick(...p);}
+    if(clicked){
+      let resident=null;
+      if(!placementActive&&halfHeight<=9){
+        const rect=canvas.getBoundingClientRect(),x=(e.clientX-rect.left)*engine.getRenderWidth()/rect.width,y=(e.clientY-rect.top)*engine.getRenderHeight()/rect.height;
+        resident=scene.pick(x,y,m=>Boolean(m.metadata?.person)&&m.isEnabled(),false,camera)?.pickedMesh?.metadata?.person;
+      }
+      if(resident)onPerson(resident);else{const p=pick(e);if(p)onPick(...p);}
+    }
     if(pointer&&placementActive)onHover(pick(pointer));
   });
   listen(canvas,"pointercancel",()=>{drag=null;pointer=null;onHover(null);});
@@ -250,7 +321,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     if(dx||dy)pan(dx*dt*canvas.clientHeight*.7,dy*dt*canvas.clientHeight*.7);
     const moved=dirty,renderNeeded=dirty||queued||overlayDirty||halfHeight<=100;
     if(dirty)setView();
-    else if(queued){updateChunks();onChange({u,v,halfHeight,flat,...stats});}
+    else if(queued){const oldStep=activeStep;updateChunks();if(districtVisible&&oldStep!==activeStep)rebuildDistricts();if(contoursVisible)rebuildContours();if(navigationVisible&&oldStep!==activeStep)rebuildNavigation();onChange({u,v,halfHeight,flat,...stats});}
     if(moved&&pointer&&!drag&&placementActive)onHover(pick(pointer));
     renderOverlay();
     if(halfHeight<=100)water.setFloat("time",(now-started)/1000);
@@ -259,7 +330,24 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   if(options.autoRender!==false)engine.runRenderLoop(renderFrame);
   return {
     renderFrame,
-    jump,fit,
+    jump,fit,refreshSimulation,
+    getView:()=>({u,v,halfHeight,flat,bearing}),
+    restoreView(view){jump(view.u,view.v,view.halfHeight,Boolean(view.flat));bearing=view.bearing;},
+    setDistricts(lines){districtLines=lines;rebuildDistricts();dirty=true;},
+    showDistricts(value){districtVisible=value;rebuildDistricts();dirty=true;},
+    showContours(value){contoursVisible=value;rebuildContours();dirty=true;},
+    setNavigation(routes){navigationRoutes=routes;rebuildNavigation();dirty=true;},
+    showNavigation(value){navigationVisible=value;rebuildNavigation();dirty=true;},
+    updatePeople(tick){people.update(tick,{u,v,halfHeight});},
+    onPerson(fn){onPerson=fn;},
+    setEnvironment(calendar,local){
+      const strength=local.strength??0,season=calendar.period.season,amount=calendar.seasonIntensity;
+      sun.intensity=.88*(1-.55*strength)*(season==="winter"?1-.14*amount:1);
+      sky.intensity=.76*(1-.16*strength);
+      if(season==="winter")earth.diffuseColor.set(1-.08*amount,1-.045*amount,1);
+      else if(season==="autumn")earth.diffuseColor.set(1,1-.13*amount,1-.22*amount);
+      else earth.diffuseColor.set(1,1,1);
+    },
     zoom(factor){halfHeight*=factor;dirty=true;},
     setFlat(value){flat=value;dirty=true;},
     turn(){flat=false;bearing+=Math.PI/4;dirty=true;},

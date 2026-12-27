@@ -20,7 +20,7 @@ try{
   if(process.env.BABYLON_TEST_LIBRARY)await page.route(
     "https://cdn.babylonjs.com/v9.40.0/babylon.js",
     route=>route.fulfill({path:process.env.BABYLON_TEST_LIBRARY,contentType:"application/javascript"}));
-  await page.goto((process.env.ATLAS_URL||"http://localhost:8134")+"/babylon.html",{waitUntil:"domcontentloaded",timeout:180000});
+  await page.goto((process.env.ATLAS_URL||"http://localhost:8134")+"/babylon.html?sandbox=1",{waitUntil:"domcontentloaded",timeout:180000});
   await page.waitForFunction(()=>document.querySelector("#loading").hidden||document.querySelector("#loading").classList.contains("error"),{},{timeout:180000});
   assert.ok(await page.locator("#loading").isHidden(),await page.locator("#loading").textContent());
   assert.match(await page.locator("#world-count").textContent(),/8 towns · 164 buildings · 56 plots/);

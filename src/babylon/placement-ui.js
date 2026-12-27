@@ -1,20 +1,23 @@
 import { BUILD_CATEGORIES,BUILDINGS,placementHint } from "../systems/BuildingManager.js";
+import { WORKSHOP } from "../systems/Construction.js";
+import { GARDEN } from "../systems/Gardens.js";
 import { ROAD_SURFACES } from "../world/roads.js";
 import { randomStallAppearance } from "../world/market-stall.js";
 import { buildingCandidate,roadPoint,roadCandidate,nextFieldPoint,plotCandidate,commitPlacement,undoPlacement,MAX_PLACEMENT_STEP } from "./placement.js";
 
-export function bindPlacementPanel(world,renderer,{onChange=()=>{},onStart=()=>{},onResult=()=>{}}={}) {
+export function bindPlacementPanel(world,renderer,{onChange=()=>{},onStart=()=>{},onResult=()=>{},sandbox=true}={}) {
   const el=id=>document.getElementById(id);
   const selector=el("build-type"),category=el("build-category"),surface=el("road-surface");
   const confirm=el("placement-confirm"),reset=el("placement-reset"),status=el("placement-status");
   const history=[];
+  let available=true,grant=null,context={};
   let mode="inspect",heading=0,appearance=null,vertices=[],cursor=null,locked=null,step=Infinity,candidate=null,committable=null,lastKey="",lastHoverAt=0;
   const option=(parent,value,text)=>{const item=document.createElement("option");item.value=value;item.textContent=text;parent.append(item);};
   for(const entry of BUILD_CATEGORIES)option(category,entry.id,entry.name);
   for(const [value,entry] of Object.entries(ROAD_SURFACES))option(surface,value,entry.label);
   surface.value="2";
   const options=()=>({surface:Number(surface.value),grid:el("road-layout").value==="grid",rounded:el("road-layout").value==="rounded"});
-  const shapeMode=()=>el("plot-shape").value,pasture=()=>el("plot-type").value||null;
+  const shapeMode=()=>el("plot-shape").value,pasture=()=>context.house?GARDEN:context.editing?null:el("plot-type").value||null;
   const same=(a,b)=>Boolean(a&&b&&a[0]===b[0]&&a[1]===b[1]);
   const active=()=>mode!=="inspect";
   function message(text,state="idle"){
@@ -38,24 +41,26 @@ export function bindPlacementPanel(world,renderer,{onChange=()=>{},onStart=()=>{
   }
   function updateHistory(){
     el("placement-count").textContent=history.length?history.length+" session change"+(history.length===1?"":"s"):"No session changes";
-    el("placement-undo").disabled=!history.length;
+    el("placement-undo").disabled=!sandbox||!history.length;
     onChange();
   }
   function setMode(next){
+    if(next!=="inspect"&&(!available&&!grant||grant&&next!=="building"))return;
     mode=next;resetDraft();
     document.getElementById("scene").classList.toggle("placing",active());
     renderer.setPlacementActive(active());
     for(const button of document.querySelectorAll(".tool-tabs button"))button.setAttribute("aria-pressed",String(button.dataset.mode===mode));
     el("placement-draft").hidden=!active();
     for(const id of ["building","road","plot"])el(id+"-options").hidden=id!==mode;
-    confirm.textContent=mode==="building"?"Queue build":mode==="road"?"Lay road":"Assign plot";
+    confirm.textContent=mode==="building"?(grant?"Raise workshop":"Queue build"):mode==="road"?"Lay road":"Assign plot";
     if(active()){onStart();renderer.focusPlacement();}
     refresh(true);
   }
+  function checkedBuilding(point){const draft=buildingCandidate(world.buildings,selector.value,point,heading,appearance);if(draft&&grant)draft.reason=grant.check(draft);return draft;}
   function validDraft(){
-    if(mode==="building"&&locked)return buildingCandidate(world.buildings,selector.value,locked,heading,appearance);
+    if(mode==="building"&&locked)return checkedBuilding(locked);
     if(mode==="road"&&vertices.length>=2)return roadCandidate(world.roadManager,vertices,options());
-    if(mode==="plot"&&(shapeMode()==="rectangle"?vertices.length===2:vertices.length>=3))return plotCandidate(world.fields,vertices,shapeMode(),pasture());
+    if(mode==="plot"&&(shapeMode()==="rectangle"?vertices.length===2:vertices.length>=3))return plotCandidate(world.fields,vertices,shapeMode(),pasture(),context);
     return null;
   }
   function refresh(force=false){
@@ -69,7 +74,7 @@ export function bindPlacementPanel(world,renderer,{onChange=()=>{},onStart=()=>{
     committable=validDraft();
     if(mode==="building"){
       const focus=locked??cursor;
-      candidate=focus?buildingCandidate(world.buildings,selector.value,focus,heading,appearance):null;
+      candidate=focus?checkedBuilding(focus):null;
       if(candidate)candidate.focus=focus;
     }else if(mode==="road"){
       const p=roadPoint(cursor,vertices,options().grid);
@@ -81,7 +86,7 @@ export function bindPlacementPanel(world,renderer,{onChange=()=>{},onStart=()=>{
       let points=vertices;
       if(shapeMode()==="rectangle"&&vertices.length===2)points=vertices;
       else if(p&&!same(p,vertices.at(-1)))points=[...vertices,p];
-      candidate=plotCandidate(world.fields,points,shapeMode(),pasture());
+      candidate=plotCandidate(world.fields,points,shapeMode(),pasture(),context);
       if(candidate){candidate.anchors=vertices;candidate.focus=p??vertices.at(-1);}
     }
     renderer.setPreview(candidate);
@@ -91,7 +96,7 @@ export function bindPlacementPanel(world,renderer,{onChange=()=>{},onStart=()=>{
       // A partial route/outline is instructional, not an invalid placement.
       const partial=candidate.incomplete;
       message(candidate.reason,partial?"idle":"invalid");
-    }else if(mode==="building")message(locked?"Site selected · ready to queue construction.":"Clear site · click to select the footprint.",candidate?"valid":"idle");
+    }else if(mode==="building")message(locked?(grant?"Site selected · raise the founding workshop.":"Site selected · ready to queue construction."):"Clear site · click to select the footprint.",candidate?"valid":"idle");
     else if(mode==="road")message(vertices.length>=2?"Route selected · add another point or lay the road.":"Click the first and next road points.",candidate?"valid":"idle");
     else message(vertices.length>=2?(shapeMode()==="rectangle"?"Outline selected · assign the plot.":"Outline selected · assign the plot or add corners."):"Click the first and next corners.",candidate?"valid":"idle");
     if(!candidate)message(mode==="building"?"Move over the map, then click to select a site.":mode==="road"?"Click the first road point.":"Click the first plot corner.");
@@ -134,9 +139,11 @@ export function bindPlacementPanel(world,renderer,{onChange=()=>{},onStart=()=>{
   }
   function commit(){
     if(!active()||step>MAX_PLACEMENT_STEP)return;
-    const draft=validDraft(),result=commitPlacement(world,draft);
+    const draft=validDraft(),result=grant?grant.commit(draft):commitPlacement(world,draft);
     if(result.reason){message(result.reason,"invalid");refresh();return;}
-    history.push(result);resetDraft();updateHistory();onResult(result);
+    const wasGrant=Boolean(grant);if(sandbox&&!wasGrant)history.push(result);
+    if(wasGrant){grant=null;setAvailable(true);setMode("inspect");}else if(context.house||context.editing){context={};el("plot-type").disabled=false;setMode("inspect");}
+    resetDraft();updateHistory();onResult(result);
     // Keep the current tool available for repeated placement.
     message(result.kind==="building"?"Construction queued · 0% complete.":result.kind==="road"?"Road laid.":"Plot assigned · "+result.site.stage,"done");
   }
@@ -157,7 +164,7 @@ export function bindPlacementPanel(world,renderer,{onChange=()=>{},onStart=()=>{
     if(mode==="building"&&event.key.toLowerCase()==="q"){if(!event.repeat)turn();return true;}
     return false;
   }
-  for(const button of document.querySelectorAll(".tool-tabs button"))button.addEventListener("click",()=>setMode(button.dataset.mode));
+  for(const button of document.querySelectorAll(".tool-tabs button"))button.addEventListener("click",()=>{if(grant&&button.dataset.mode==="building"){setMode("building");return;}context={};el("plot-type").disabled=false;setMode(button.dataset.mode);});
   category.addEventListener("change",populate);selector.addEventListener("change",newBuilding);
   el("build-turn").addEventListener("click",turn);
   surface.addEventListener("change",()=>refresh(true));
@@ -178,8 +185,18 @@ export function bindPlacementPanel(world,renderer,{onChange=()=>{},onStart=()=>{
     if(event.target.id==="scene")return;
     if(event.key==="Escape"&&active()){event.preventDefault();setMode("inspect");}
   });
+  function setAvailable(value){
+    available=value;
+    for(const button of document.querySelectorAll(".tool-tabs button"))button.disabled=button.dataset.mode!=="inspect"&&(!value&&!(grant&&button.dataset.mode==="building"));
+    category.disabled=selector.disabled=Boolean(grant);
+    if(!value&&!grant)setMode("inspect");
+  }
   populate();updateHistory();el("placement-controls").disabled=false;
-  return {pick,hover,key,cancel:()=>setMode("inspect"),viewChanged(nextStep,halfHeight){
+  el("session-summary").hidden=!sandbox;
+  return {pick,hover,key,setAvailable,grantWorkshop(check,commit){
+    context={};grant={check,commit};category.value=BUILDINGS[WORKSHOP].category;populate();selector.value=WORKSHOP;newBuilding();setAvailable(false);setMode("building");
+  },plotFor(next){if(!available)return;context=next;el("plot-type").disabled=true;setMode("plot");},
+  cancel:()=>{context={};el("plot-type").disabled=false;setMode("inspect");},viewChanged(nextStep,halfHeight){
     const old=step;step=halfHeight>9?Infinity:nextStep;
     if(old!==step&&active())refresh(true);
   }};

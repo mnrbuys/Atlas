@@ -123,7 +123,8 @@ export function buildRivers(terrain,bounds,world={},height=(u,v)=>heightAt(terra
 function fieldGeometry(batch,props,field,height,detail,bounds) {
   const pasture=field.pastureType, crop=field.crop;
   const idle=field.stage==="Unplowed"||crop==="fallow";
-  const base=pasture?[126,143,87]:idle?[132,129,92]:crop==="flax"?[144,155,103]:crop==="barley"?[182,156,89]:crop==="rye"?[149,137,83]:[168,147,91];
+  const bare=["Plowing","Plowed","Sowing","Sown"].includes(field.stage),growing=field.stage==="Growing";
+  const base=pasture==="garden"?[113,130,76]:pasture?[126,143,87]:idle?[132,129,92]:bare?[135,108,76]:growing?[123,150,78]:field.stage==="Stubble"?[171,153,104]:crop==="flax"?[144,155,103]:crop==="barley"?[182,156,89]:crop==="rye"?[149,137,83]:[168,147,91];
   const face=(x,z,w,h,color,offset)=>batch.face([[x,z],[x+w,z],[x+w,z+h],[x,z+h]].map(([a,b])=>toScene(a,b,height(a,b)+offset)),color);
   const s=PLACEMENT_CELL_SIZE;
   for(const [x,z] of fieldCells(field)){
@@ -131,13 +132,25 @@ function fieldGeometry(batch,props,field,height,detail,bounds) {
     const seed=hash(Math.round(x*8),Math.round(z*8),42);
     const color=base.map(c=>Math.round(c*(.94+seed*.1)));
     face(x,z,s,s,color,.009);
-    if(!pasture&&!idle){
+    if((!pasture&&!idle)||pasture==="garden"){
       const dark=color.map(c=>Math.round(c*.76));
       for(let j=0;j<(detail?3:1);j++){
         const width=s/(detail?3:1);
         face(x+width*j+width*.30,z,width*.23,s,dark,.012);
         face(x+width*j+width*.53,z,width*.20,s,color.map(c=>Math.min(255,c+16)),.014);
       }
+    }
+  }
+  if(detail&&["cow-pasture","sheep-pasture"].includes(pasture)&&field.herd?.length){
+    const cells=fieldCells(field);
+    for(let i=0;i<Math.min(100,field.herd.length);i++){
+      const cell=cells[(i*13+field.id)%cells.length];if(!cell)continue;
+      const u=cell[0]+s*(.28+hash(i,field.id,41)*.4),v=cell[1]+s*(.28+hash(i,field.id,42)*.4);
+      if(!inside(bounds,u,v))continue;
+      const cow=pasture==="cow-pasture",y=height(u,v),color=cow?[117,86,66]:[226,217,190];
+      props.box(u,v,y+.017,cow?.052:.038,cow?.032:.025,cow?.035:.025,color);
+      props.box(u+(cow?.033:.024),v,y+.026,.017,.018,.019,cow?[101,77,57]:[78,73,61]);
+      for(const dx of [-1,1])for(const dz of [-1,1])props.box(u+dx*.016,v+dz*.011,y,.007,.007,.025,[87,73,59]);
     }
   }
   // Simple wooden paddock fencing, following the real plot outline.
@@ -190,11 +203,24 @@ export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>hei
       const {a,b,color}=segment;if(!inside(bounds,(a[0]+b[0])/2,(a[1]+b[1])/2))continue;
       const len=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(1,Math.ceil(len/.14));
       const points=Array.from({length:n+1},(_,i)=>[mix(a[0],b[0],i/n),mix(a[1],b[1],i/n)]);
-      joinedRibbon(ground,height,points,PLACEMENT_CELL_SIZE*.63,color.map(x=>Math.round(x*.78)),.011);
-      joinedRibbon(ground,height,points,PLACEMENT_CELL_SIZE*.48,color,.016);
-      if(detail && segment.bridge){
-        const [u,v]=[(a[0]+b[0])/2,(a[1]+b[1])/2];
-        props.box(u,v,height(u,v)+.025,PLACEMENT_CELL_SIZE*1.45,Math.min(len,.3),.035,[119,89,58],Math.atan2(b[1]-a[1],b[0]-a[0])-Math.PI/2);
+      if(!segment.bridge){
+        joinedRibbon(ground,height,points,PLACEMENT_CELL_SIZE*.63,color.map(x=>Math.round(x*.78)),.011);
+        joinedRibbon(ground,height,points,PLACEMENT_CELL_SIZE*.48,color,.016);
+      }
+      if(segment.bridge){
+        const [u,v]=[(a[0]+b[0])/2,(a[1]+b[1])/2],deck=Math.max(...points.map(p=>height(...p)))+.026;
+        const angle=Math.atan2(b[1]-a[1],b[0]-a[0]),width=PLACEMENT_CELL_SIZE*1.45;
+        props.box(u,v,deck,len,width,.024,[132,99,65],angle);
+        if(detail){
+          for(const side of [-1,1]){
+            const x=u-Math.sin(angle)*width*.47*side,z=v+Math.cos(angle)*width*.47*side;
+            props.box(x,z,deck+.052,len,.012,.012,[101,77,49],angle);
+            for(let i=0;i<=n;i+=Math.max(1,Math.ceil(n/5))){
+              const t=i/n,px=mix(a[0],b[0],t)-Math.sin(angle)*width*.47*side,pz=mix(a[1],b[1],t)+Math.cos(angle)*width*.47*side;
+              props.box(px,pz,deck,.014,.014,.067,[101,77,49]);
+            }
+          }
+        }
       }
     }
   }

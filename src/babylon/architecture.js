@@ -115,15 +115,56 @@ export function buildArchitecture(batch,site,height,step) {
   const samples=[[-w/2,-d/2],[w/2,-d/2],[w/2,d/2],[-w/2,d/2],[0,0]].map(([x,z])=>height(...frame.world(x,z)));
   const low=Math.min(...samples),y=Math.max(...samples)+.008;
   const h=Math.min(w,d)*(church?.72:barn?.50:.55);
-  if(def.category==="harbour"||def.appearance==="pond"||def.appearance==="pasture"){
-    batch.box(u,v,low,w,d,.022,def.appearance==="pond"?[71,115,117]:[148,127,85],angle);return;
+  if(def.category==="harbour"){
+    const deck=Math.max(y,.035);
+    for(const x of [-w*.39,w*.39])for(const z of [-d*.38,d*.38]){
+      const [a,b]=frame.world(x,z);batch.box(a,b,height(a,b)-.04,.025,.025,Math.max(.06,deck-height(a,b)+.06),WOOD,angle);
+    }
+    for(let i=0;i<Math.max(2,Math.ceil(d/.032));i++){
+      const n=Math.max(2,Math.ceil(d/.032)),[a,b]=frame.world(0,d*(i+.5)/n-d/2);
+      batch.box(a,b,deck,w,d/n*.96,.025,tint([149,112,71],.9+hash(seed,i,2)*.2),angle);
+    }
+    return;
+  }
+  if(def.appearance==="pond"||def.appearance==="pasture"){
+    batch.box(u,v,low,w,d,.022,def.appearance==="pond"?[71,115,117]:[148,127,85],angle);
+    if(def.appearance==="pond"){
+      const rim=.025;
+      for(const x of [-w*.47,w*.47]){const [a,b]=frame.world(x,0);batch.box(a,b,y,rim,d,.025,[122,106,72],angle);}
+      for(const z of [-d*.47,d*.47]){const [a,b]=frame.world(0,z);batch.box(a,b,y,w,rim,.025,[122,106,72],angle);}
+      if(site.type==="saltern"){batch.box(u,v,y,w*.015,d,.028,[181,171,139],angle);}
+    }
+    return;
+  }
+  if(def.appearance==="quarry"){
+    batch.box(u,v,low,w,d,y-low+.015,[126,116,100],angle);
+    for(let i=0;i<5;i++){
+      const [a,b]=frame.world(-w*.3+w*.15*i,d*.25);
+      batch.box(a,b,y,w*.14,d*.3,.038+hash(seed,i,4)*.065,[153,145,126],angle);
+    }
+    if(site.type==="deep-mine"){
+      for(const x of [-w*.23,w*.23])for(const z of [-d*.19,d*.19]){const [a,b]=frame.world(x,z);batch.box(a,b,y,.026,.026,h*1.5,WOOD,angle);}
+      batch.box(u,v,y+h*1.4,w*.65,d*.45,.026,WOOD,angle);
+      batch.roof(u,v,y+h*1.43,w*.68,d*.51,h*.43,roofCol,angle);
+    }else{
+      for(let i=0;i<4;i++){const [a,b]=frame.world(w*(hash(seed,i,5)-.5),d*(hash(seed,i,6)-.5));batch.box(a,b,y,.045,.045,.035,[105,101,94],angle);}
+    }
+    return;
+  }
+  if(def.appearance==="kiln"){
+    batch.box(u,v,low,w,d,y-low+.014,[138,109,82],angle);
+    const r=w*.28;
+    batch.cone(u,v,y,r,h*.8,[146,105,77],12);
+    batch.box(u,v,y+h*.62,r*.70,r*.7,h*.52,[127,98,75],angle);
+    const [a,b]=frame.world(0,d*.27);batch.box(a,b,y,w*.27,d*.24,.038,DARK,angle);
+    return;
   }
   if(site.type==="market-stall"){
     batch.box(u,v,y,w,d,.025,[124,92,56],angle);
     for(const x of [-w*.42,w*.42])for(const z of [-d*.42,d*.42]){
       const [a,b]=frame.world(x,z);batch.box(a,b,y,.018,.018,h*1.5,WOOD,angle);
     }
-    const canopy=hash(seed,4,3)<.5?[163,123,74]:[130,82,63];
+    const canopy=({madder:[158,79,67],woad:[76,116,152],moss:[107,137,79],ochre:[184,140,73]})[site.stallCanopy]??[158,79,67];
     roof(batch,frame,w*1.1,d*1.08,y+h*1.5,h*.35,canopy,canopy,detail,seed);
     return;
   }
@@ -138,6 +179,25 @@ export function buildArchitecture(batch,site,height,step) {
     batch.box(a,b,y+h*.25,tw,td,th,stone?[160,155,138]:[172,150,113],angle);
     for(let side=0;side<4;side++)wallQuad(batch,tower,tw,td,y+h*.25,side,.35,.65,th*.70,th*.87,DARK,.002);
     roof(batch,tower,tw*1.11,td*1.12,y+h*.25+th,tw*.62,[99,87,69],wall,detail,seed);
+  }
+  if(site.type==="windmill"){
+    const radius=w*.63,hub=y+h*1.48,z=-d*.59;
+    for(let i=0;i<4;i++){
+      const a=Math.PI/4+i*Math.PI/2,dx=Math.cos(a),dy=Math.sin(a),nx=-dy*.035,ny=dx*.035;
+      const p=(x,t)=>frame.point(x,z,hub+t);
+      batch.face([p(nx,ny),p(dx*radius+nx,dy*radius+ny),p(dx*radius-nx,dy*radius-ny),p(-nx,-ny)],[190,175,136]);
+    }
+    const [a,b]=frame.world(0,z);batch.box(a,b,hub-.018,.04,.04,.036,WOOD,angle);
+  }
+  if(site.type==="water-mill"){
+    const radius=Math.min(w,d)*.31,x=w*.57,hub=y+radius+.015;
+    const p=(a,r,offset=0)=>frame.point(x+offset,Math.cos(a)*r,hub+Math.sin(a)*r);
+    for(let i=0;i<12;i++){
+      const a=i*Math.PI/6,b=(i+1)*Math.PI/6;
+      for(const side of [-.012,.012])batch.face([p(a,radius,side),p(b,radius,side),p(b,radius*.76,side),p(a,radius*.76,side)],WOOD);
+      batch.face([p(a,radius,-.012),p(a,radius,.012),p(b,radius,.012),p(b,radius,-.012)],[124,91,57]);
+      batch.face([p(a,radius*.83),p(a+.09,radius*.83),p(a+.09,.012),p(a,.012)],WOOD);
+    }
   }
   if(site.type==="bakery"||site.type==="blacksmith"){
     const [a,b]=frame.world(w*.31,d*.22);

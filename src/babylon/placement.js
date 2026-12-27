@@ -1,6 +1,7 @@
 // Renderer-independent adapters to the original placement managers.
 // Candidates are disposable UI data; only commitPlacement changes the model.
 import { BUILDINGS, buildingFootprint, buildingCells } from "../systems/BuildingManager.js";
+import { GARDEN } from "../systems/Gardens.js";
 import { PASTURE_TYPES } from "../systems/FieldManager.js";
 import { fieldCells, fieldPoly, shapeFromPoly, constrain, joinPath } from "../systems/field-shape.js";
 import { PLACEMENT_CELL_SIZE as CELL, snapPlacementCell, snapPlacementCenter, snapGridRun, unproject } from "../world/grid.js";
@@ -51,7 +52,7 @@ export function nextFieldPoint(point,vertices,mode) {
   if(vertices.length>=3&&same(p,vertices[0]))return p;
   return constrain(vertices.at(-1),p);
 }
-export function plotCandidate(manager,vertices,mode="rectangle",pastureType=null) {
+export function plotCandidate(manager,vertices,mode="rectangle",pastureType=null,context={}) {
   if(!vertices.length)return null;
   let poly;
   if(mode==="rectangle"&&vertices.length>=2){
@@ -65,9 +66,9 @@ export function plotCandidate(manager,vertices,mode="rectangle",pastureType=null
   }
   if(!poly)return {kind:"plot",reason:mode==="rectangle"?"Choose the opposite corner.":"Mark at least three corners.",points:vertices,ready:false,incomplete:true};
   const shape=shapeFromPoly(poly);
-  const reason=manager.validate(shape,pastureType);
+  const reason=manager.validate(shape,pastureType,context.editing??null,undefined,context.house??null);
   const manageable=shape.u1-shape.u0<=10&&shape.v1-shape.v0<=10;
-  return {kind:"plot",reason,shape,pastureType,points:fieldPoly(shape),closed:true,ready:!reason,
+  return {kind:"plot",reason,shape,pastureType,...context,points:fieldPoly(shape),closed:true,ready:!reason,
     cells:manageable?fieldCells(shape):[]};
 }
 export function commitPlacement(world,candidate) {
@@ -81,10 +82,10 @@ export function commitPlacement(world,candidate) {
   }
   if(candidate.kind==="plot"){
     const {shape,pastureType}=candidate;
-    if(!shape||(pastureType!==null&&!Object.hasOwn(PASTURE_TYPES,pastureType)))return {reason:"Choose a valid plot and type."};
-    const reason=world.fields.validate(shape,pastureType);
+    if(!shape||(pastureType!==null&&pastureType!==GARDEN&&!Object.hasOwn(PASTURE_TYPES,pastureType)))return {reason:"Choose a valid plot and type."};
+    const reason=world.fields.validate(shape,pastureType,candidate.editing??null,undefined,candidate.house??null);
     if(reason)return {reason};
-    const site=world.fields.create(shape,pastureType);
+    const site=candidate.editing?(world.fields.amend(candidate.editing,shape)?candidate.editing:null):world.fields.create(shape,pastureType,undefined,candidate.house??null);
     return site?{kind:"plot",site,reason:""}:{reason:"The plot is no longer available."};
   }
   if(candidate.kind==="road"&&candidate.source?.length>=2){

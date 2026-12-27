@@ -53,3 +53,24 @@ p{margin:0;line-height:1.5}
 #scene.placing{cursor:crosshair}
 button:disabled{cursor:not-allowed}
 @media(max-width:700px){.construction-panel{top:59px;right:7px;width:min(235px,calc(100vw - 14px));padding:10px;max-height:47dvh}.tool-tabs button{font-size:11px;padding:7px 2px}.construction-panel legend{font-size:18px}.session-summary{font-size:10px}}
+
+#clock{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;text-align:center;font-size:12px}
+.time-buttons{display:flex;gap:3px}.time-buttons button{padding:6px 9px}
+#weather-effects{position:fixed;inset:0;pointer-events:none;z-index:1;overflow:hidden}
+#weather-effects canvas{width:100%;height:100%}
+.bar,.panel,.status,.construction-panel,#loading{z-index:2}
+.panel{max-height:calc(100dvh - 168px);overflow:auto}
+#founding-panel{border-bottom:1px solid #706c4f;padding-bottom:12px;margin-bottom:12px}
+#founding-status,#inspect-live,#hamlet-log,#save-status{white-space:pre-line;font-size:12px;color:#e1d8be}
+#founding-status{margin-top:9px}
+#inspect-live{margin-top:9px}
+#inspect-actions label,#village-panel label,#save-panel label{margin-top:8px}
+#inspect-actions input:not([type=checkbox]){width:100%;margin-top:7px;background:#202a21;color:#f3e9d0;border:1px solid #788064;border-radius:3px;padding:7px}
+.check{display:flex;align-items:center;gap:6px;margin-top:9px;cursor:pointer}
+.check input{accent-color:#c6ab6d}
+details summary{cursor:pointer;color:#e3d3ab;font-weight:600}
+#hamlet-log{margin-top:8px}
+#save-panel select{font-size:12px}
+.file-label{display:block}.file-label input{max-width:100%;font-size:11px}
+#save-status{margin-top:8px}
+@media(max-width:700px){#clock{font-size:10px;gap:2px}.time-buttons button{font-size:10px;padding:3px 5px}.panel{max-height:45dvh}.brand small{font-size:8px}.brand strong{font-size:18px}}

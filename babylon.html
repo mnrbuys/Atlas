@@ -4,15 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>Marches Atlas — Babylon.js preview</title>
+<title>Marches Atlas — Babylon.js</title>
 <link rel="stylesheet" href="styles/babylon.css">
 <script defer src="https://cdn.babylonjs.com/v9.40.0/babylon.js"></script>
 <script type="module" src="src/babylon/main.js"></script>
 </head>
 <body>
+<div id="weather-effects" aria-hidden="true"></div>
 <canvas id="scene" tabindex="0" aria-label="3D map of Great Britain. Drag to pan; scroll to zoom."></canvas>
 <header class="bar">
-  <div class="brand"><span class="mark" aria-hidden="true">✥</span><div><strong>Marches Atlas</strong><small>1066 · 3D placement preview</small></div></div>
+  <div class="brand"><span class="mark" aria-hidden="true">✥</span><div><strong>Marches Atlas</strong><small>1066 · Babylon.js</small></div></div>
+  <div id="clock" hidden><strong id="game-date"></strong><div class="time-buttons"><button data-speed="0" aria-label="Pause">Ⅱ</button><button data-speed="1">1×</button><button data-speed="3">3×</button><button data-speed="10">10×</button></div></div>
   <a class="return" href="index.html">Return to playable 2D game</a>
 </header>
 <main class="panel">
@@ -22,16 +24,43 @@
     <select id="places" aria-label="Visit a place"></select>
     <div class="button-row"><button id="atlas-view" aria-pressed="false">Top-down</button><button id="iso-view" aria-pressed="true">Isometric</button></div>
     <div class="button-row"><button id="fit">Fit Britain</button><button id="rotate">Rotate 45°</button></div>
+    <label id="contour-label" class="check" hidden><input type="checkbox" id="contour-overlay"> Elevation contours <small id="contour-interval"></small></label>
+    <label id="navigation-label" class="check" hidden><input type="checkbox" id="navigation-overlay"> River navigation</label>
+    <div id="navigation-options" hidden><select id="navigation-river" aria-label="Navigable river"><option>Surveying routes…</option></select><p id="navigation-summary" class="spec"></p><div id="navigation-limits" class="button-row"></div></div>
+    <label id="district-overlay-label" class="check" hidden><input type="checkbox" id="district-overlay" disabled> Historic district boundaries</label>
     <div class="button-row"><button id="zoom-in" aria-label="Zoom in">＋</button><button id="zoom-out" aria-label="Zoom out">−</button></div>
   </fieldset>
   <section class="inspection">
     <h2 id="inspect-title">Winchester</h2>
     <p id="inspect-body">Select a site on the terrain to inspect it.</p>
+    <p id="inspect-live"></p><div id="inspect-actions"></div>
     <small id="world-count"></small>
   </section>
-  <p class="note">Placement preview · changes last for this session only. The simulation clock is paused.</p>
+  <p id="weather-label" class="note" hidden></p>
+  <p id="sandbox-note" class="note" hidden>Placement sandbox · changes last for this session only. The simulation clock is paused.</p>
+  <section id="village-panel" hidden class="inspection">
+    <h2 id="hamlet-name">Hamlet</h2><p id="hamlet-stats"></p>
+    <label for="people">Population</label><select id="people"></select>
+    <button id="find-hamlet" class="wide">Return to hamlet</button>
+    <details><summary>Settlement log</summary><p id="hamlet-log"></p></details>
+  </section>
+  <section id="save-panel" hidden class="inspection">
+    <details><summary>Saved games</summary><p class="spec">Browser-local 3D slots; original 2D slots are read-only.</p>
+    <div class="button-row"><button id="save-game" disabled>Save</button><button id="export-game" disabled>Export JSON</button></div>
+    <label for="save-slots">Saved games</label><select id="save-slots"></select>
+    <div class="button-row"><button id="load-game" disabled>Load</button><button id="delete-game" disabled>Delete 3D</button></div>
+    <label class="file-label">Import JSON<input id="import-game" type="file" accept=".json,application/json"></label>
+    <p id="save-status" role="status"></p></details>
+  </section>
 </main>
 <aside class="construction-panel" aria-label="Placement tools">
+  <section id="founding-panel" hidden>
+    <h2 id="founding-title">Choose a historic district</h2>
+    <label for="districts">District</label><select id="districts" disabled><option value="">Loading historic districts…</option></select>
+    <p id="founding-status" role="status">Preparing Atlas's original district map…</p>
+    <div class="button-row"><button id="founding-back" hidden>Change district</button><button id="founding-confirm" class="primary" hidden disabled>Found hamlet</button></div>
+    <button id="founding-workshop" class="wide primary" hidden>Place free workshop</button>
+  </section>
   <fieldset id="placement-controls" disabled>
     <legend>Develop the land</legend>
     <div class="tool-tabs" role="group" aria-label="Map tool">
@@ -71,7 +100,7 @@
   </fieldset>
 </aside>
 <div id="loading" role="status">Loading 3D engine…</div>
-<footer class="status"><span id="position">Great Britain</span><span id="scale"></span><span id="view-stat"></span><span class="help">Drag · scroll · WASD · R to fit</span></footer>
-<noscript>Enable JavaScript to use the 3D preview.</noscript>
+<footer class="status"><span id="position">Great Britain</span><span id="scale"></span><span id="view-stat"></span><span id="population-total" hidden></span><span class="help">Drag · scroll · WASD · R to fit</span></footer>
+<noscript>Enable JavaScript to use the 3D game.</noscript>
 </body>
 </html>

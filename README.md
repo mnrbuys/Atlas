@@ -1,6 +1,6 @@
 # Marches Atlas
 
-> **Babylon.js migration preview:** Open [babylon.html](babylon.html) on the same static HTTP server as the original game to explore the original 3D world, queue buildings, lay roads and assign plots using the existing placement systems. The preview is session-only with the simulation clock paused; the playable PixiJS game and saves remain unchanged. See [migration notes](docs/babylon-migration.md).
+> **Babylon.js migration preview:** Open [babylon.html](babylon.html) on the same static HTTP server as the original game to play the 3D migration: found a hamlet, develop it using the original live simulation, and save or restore progress. For the former placement-only sandbox use `babylon.html?sandbox=1`. The original PixiJS game and its save slots remain unchanged. See [migration notes](docs/babylon-migration.md).
 
 An interactive Great Britain map built with native JavaScript modules and PixiJS. The island occupies a bounded 4,000 × 6,400 tile world with a north-up overview that tilts into the isometric view as you zoom.
 
