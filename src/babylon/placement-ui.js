@@ -24,14 +24,39 @@ export function bindPlacementPanel(world,renderer,{onChange=()=>{},onStart=()=>{
     if(status.textContent!==text)status.textContent=text;
     if(status.dataset.state!==state)status.dataset.state=state;
   }
+  const search=el("build-search"),matches=el("matches");
+  function clearSearch(){search.value="";matches.replaceChildren();matches.hidden=true;}
+  search.addEventListener("input",()=>{
+    const q=search.value.trim().toLowerCase();
+    matches.replaceChildren();matches.hidden=!q||!!grant;
+    if(matches.hidden)return;
+    for(const b of Object.values(BUILDINGS)){
+      if(b.appearance==="pasture"||![b.name,...Object.keys(b.recipe?.outputs??{})].some(name=>name.toLowerCase().includes(q)))continue;
+      const item=document.createElement("button");
+      item.type="button";item.textContent=b.name;
+      item.addEventListener("click",()=>{
+        if(grant)return;
+        category.value=b.category;populate();selector.value=b.id;newBuilding();selector.focus();
+      });
+      matches.append(item);
+    }
+    if(!matches.childElementCount)matches.textContent="No buildings found.";
+  });
   function updateSpec(){
     const entry=BUILDINGS[selector.value];if(!entry)return;
+    const goods=items=>Object.entries(items).map(([name,n])=>n+" "+name).join(" + ");
+    const recipe=entry.recipe;
+    el("building-facts").textContent=[
+      entry.beds?entry.beds+" beds":entry.seats?entry.seats+" school places":entry.workerCapacity?"Workers · "+entry.workerCapacity:entry.role,
+      recipe?[goods(recipe.inputs),goods(recipe.outputs)].filter(Boolean).join(" → "):null,
+      ["Storage","Logistics"].includes(entry.role)?"Capacity · "+entry.capacity:null
+    ].filter(Boolean).join("\n");
     el("build-spec").textContent=entry.width+" × "+entry.height+" cells · "+placementHint(entry.id);
     el("build-heading").textContent=heading*45+"°";
   }
   function resetDraft(){vertices=[];cursor=null;locked=null;candidate=null;committable=null;lastKey="";renderer.setPreview(null);reset.disabled=true;confirm.disabled=true;}
   function newBuilding(){
-    heading=0;appearance=selector.value==="market-stall"?randomStallAppearance():null;
+    clearSearch();heading=0;appearance=selector.value==="market-stall"?randomStallAppearance():null;
     resetDraft();updateSpec();refresh(true);
   }
   function populate(){
@@ -185,13 +210,14 @@ export function bindPlacementPanel(world,renderer,{onChange=()=>{},onStart=()=>{
   });
   document.getElementById("scene").addEventListener("contextmenu",e=>{if(active()){e.preventDefault();removePoint();}});
   document.addEventListener("keydown",event=>{
-    if(event.target.id==="scene")return;
+    if(event.target.id==="scene"||el("ledger").open)return;
+    if(event.key==="Escape"&&search.value){event.preventDefault();clearSearch();return;}
     if(event.key==="Escape"&&active()){event.preventDefault();setMode("inspect");}
   });
   function setAvailable(value){
     available=value;
     for(const button of document.querySelectorAll(".tool-tabs button"))button.disabled=button.dataset.mode!=="inspect"&&(!value&&!(grant&&button.dataset.mode==="building"));
-    category.disabled=selector.disabled=Boolean(grant);
+    el("catalog").hidden=category.disabled=selector.disabled=Boolean(grant);
     if(!value&&!grant)setMode("inspect");
   }
   populate();updateHistory();el("placement-controls").disabled=false;

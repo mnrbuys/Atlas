@@ -1,3 +1,4 @@
+import {bindLedger} from "./ledger.js";
 import { BUILDINGS,productionStatus,constructionPhase } from "../systems/BuildingManager.js";
 import { CROPS,PASTURE_TYPES,fieldGrowthPercent } from "../systems/FieldManager.js";
 import { constructionStages,waitingReason } from "../systems/Construction.js";
@@ -24,10 +25,11 @@ function toggle(label,checked,change){
 const inventory=buffer=>Object.entries(buffer??{}).map(([item,count])=>item+" "+Math.round(count*10)/10).join(" · ")||"Empty";
 const center=site=>[(site.u0+site.u1)/2,(site.v0+site.v1)/2];
 
-export function bindGameplayUI(world,session,renderer,placement,{inspect,onChange=()=>{}}){
+export function bindGameplayUI(world,session,renderer,placement,{inspect,showPanel,onChange=()=>{}}){
   const {calendar,population,buildings,fields,roadManager}=world;
   const actions=el("inspect-actions"),details=el("inspect-live"),villagePanel=el("village-panel");
   let selected=null,kind=null,person=null,peopleKey="",controlKey="",slot=null;
+  const updateLedger=bindLedger({session,calendar,renderer,inspect,selectPerson,placement});
   function select(nextKind,site){
     kind=nextKind;selected=site;person=null;controlKey="";
     actions.replaceChildren();details.textContent="";update();
@@ -44,10 +46,9 @@ export function bindGameplayUI(world,session,renderer,placement,{inspect,onChang
     for(const b of document.querySelectorAll("[data-speed]")){b.disabled=!session.running;b.setAttribute("aria-pressed",String(Number(b.dataset.speed)===calendar.speed));}
     const village=session.village??population.villages[0],total=population.villages.reduce((n,v)=>n+v.residents.length,0);
     el("population-total").textContent=total+" villagers · "+population.villages.length+" hamlet(s)";
-    villagePanel.hidden=!session.running;
+    villagePanel.hidden=!session.running;updateLedger(village);
     if(village){
       el("hamlet-name").textContent=village.name;
-      el("hamlet-stats").textContent=village.residents.length+" residents · "+village.sites.reduce((n,b)=>n+(BUILDINGS[b.type].beds??0),0)+" beds · "+Math.floor(village.portions)+" food portions · "+Math.floor(village.heatReserve??0)+" heat reserve";
       el("hamlet-log").textContent=village.history.slice(0,6).join("\n");
       const key=village.residents.map(p=>p.id+":"+occupation(p)+":"+p.age).join("|");
       if(peopleKey!==key){
@@ -123,7 +124,7 @@ export function bindGameplayUI(world,session,renderer,placement,{inspect,onChang
   }
   for(const b of document.querySelectorAll("[data-speed]"))b.addEventListener("click",()=>{calendar.setSpeed(Number(b.dataset.speed));update();});
   el("people").addEventListener("change",()=>{const v=session.village??population.villages[0];const p=v?.residents.find(p=>String(p.id)===el("people").value);if(p)selectPerson(p);});
-  function selectPerson(p){select("person",p);person=p;el("inspect-title").textContent=fullName(p);el("inspect-body").textContent="Villager";update();}
+  function selectPerson(p){showPanel("map");select("person",p);person=p;el("inspect-title").textContent=fullName(p);el("inspect-body").textContent="Villager";update();el("inspect-title").scrollIntoView({block:"nearest"});}
   el("find-hamlet").addEventListener("click",()=>{const v=session.village??population.villages[0];if(v)renderer.jump(v.u,v.v,4.5,false);});
   const storage=()=>babylonStorage();
   function entry(id=slot??("game-"+Date.now()),name=session.village?.name??"Hamlet"){

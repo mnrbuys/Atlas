@@ -78,3 +78,58 @@ details summary{cursor:pointer;color:#e3d3ab;font-weight:600}
 #navigation-limits button{font-size:11px;line-height:1.25;padding:7px 4px;white-space:normal}
 #village-panel h2{font-size:20px}
 #navigation-limits button:not(:disabled){border-bottom:3px solid var(--class-colour,#888)}
+
+/* Settlement controls */
+:root{--gold:#e6c588;--line:#546051;--panel:linear-gradient(155deg,#202f2bf7,#14211ff7);--ink:#faf1da}
+.bar,.panel,.construction-panel,.status,dialog{background:var(--panel);border:1px solid #98876299;border-radius:9px;color:var(--ink);box-shadow:0 7px 25px #101b1640;scrollbar-color:#687565 #1a2824;scrollbar-width:thin}
+.bar{padding:10px 18px;gap:16px}
+.brand{margin-right:auto}.brand strong{letter-spacing:-.03em}.mark,legend,h2,#game-date{color:var(--gold)}
+#clock{margin-right:auto}
+.panel,.construction-panel{top:92px;max-height:calc(100dvh - 158px);padding:15px}
+.construction-panel{width:min(306px,calc(100vw - 24px))}
+button,.return,select,input[type=search]{border-radius:5px;font-size:13px;min-height:34px;padding:7px 10px}
+button,.return{background:#30423b;border-color:#58695d}
+button:hover,.return:hover{background:#455e50}
+button[aria-pressed=true],.primary:not(:disabled),#open-ledger{background:#e2c088;color:#19251e;border-color:#f4d6a0;font-weight:650}
+#open-ledger:hover,.primary:not(:disabled):hover{background:#f4d6a0}
+select,input[type=search]{background:#111f1c;color:#faf1da;border:1px solid var(--line);width:100%}
+input[type=search]:focus-visible,summary:focus-visible{outline:2px solid var(--gold)}
+input::placeholder{color:#b5bfb3}
+.tool-tabs button{min-height:39px}
+#hamlet-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:#516052;border:1px solid #516052;border-radius:6px;overflow:hidden;margin:9px 0}
+#hamlet-stats div{background:#21332e;padding:8px 2px;text-align:center}
+#hamlet-stats strong{font-size:18px;font-variant-numeric:tabular-nums;font-weight:600}
+#hamlet-stats small{display:block;font-size:11px;color:#c4cfc0}
+#housing-warning{color:#f3c389;font-size:12px}
+#building-facts{white-space:pre-line;color:#e9d4aa;font-size:12px;margin:9px 0}
+#matches{max-height:138px;overflow:auto;margin-top:5px;font-size:12px}
+#matches button{width:100%;justify-content:flex-start;margin-bottom:3px}
+#village-panel details{margin-top:12px}
+dialog{width:min(580px,94vw);max-height:90dvh;padding:20px;background:#1a2a25}
+dialog::backdrop{background:#08130fc2}
+.ledger-head,#records>div{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ledger-head h2{font-size:27px}
+dialog small{display:block;color:#bdcabc;line-height:1.5}
+#ledger-tabs{margin:18px 0 10px}
+#records{height:min(42dvh,390px);overflow:auto;margin-top:10px;scrollbar-width:thin}
+#records>div{padding:11px 3px;border-bottom:1px solid #46594c}
+#records strong{font-weight:600}
+#drawers{display:none}
+@media(max-width:900px){
+  .bar{inset:6px 6px auto;padding:7px;gap:5px;display:grid;grid-template-columns:1fr auto auto}
+  #clock{grid-row:2;grid-column:1/-1;margin:0;gap:6px;font-size:11px}
+  .time-buttons button{min-height:27px;padding:3px 6px}
+  .brand small,.mark,.status .help,#scale,#view-stat{display:none}
+  .brand strong{font-size:18px}
+  #open-ledger,.return,#drawers button{font-size:11px;padding:6px}
+  #drawers{display:flex;position:fixed;inset:100px 7px auto;gap:5px;z-index:3}
+  #drawers button{flex:1}
+  body:not([data-panel="map"]) .panel,body:not([data-panel="build"]) .construction-panel{display:none}
+  .panel,.construction-panel{top:140px;bottom:auto;left:7px;right:auto;width:min(308px,calc(100vw - 14px));max-height:calc(100dvh - 194px);padding:12px}
+  .construction-panel{right:7px;left:auto}
+  .status{bottom:6px;left:7px;right:7px;padding:6px;font-size:10px}
+  dialog{padding:12px}#ledger-tabs button{font-size:12px;padding:6px}
+}
+@media(max-width:700px) and (min-height:560px){
+  .panel,.construction-panel{top:auto;bottom:48px;max-height:42dvh;width:calc(100vw - 14px)}
+}

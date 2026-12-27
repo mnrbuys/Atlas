@@ -23,6 +23,13 @@ const el=id=>document.getElementById(id);
 const status=el("loading"),canvas=el("scene"),select=el("places");
 const query=new URLSearchParams(location.search);
 const names=Object.fromEntries(Object.entries(Biome).map(([name,id])=>[id,name.toLowerCase().replaceAll("_"," ")]));
+const drawers=document.querySelectorAll("#drawers button");
+function showPanel(panel){
+  document.body.dataset.panel=panel;
+  for(const b of drawers)b.setAttribute("aria-pressed",String(panel===b.dataset.panel));
+}
+for(const b of drawers)b.onclick=()=>showPanel(document.body.dataset.panel===b.dataset.panel?"":b.dataset.panel);
+showPanel("build");
 async function start() {
   if(!globalThis.BABYLON)throw new Error("The pinned Babylon.js library could not load. Check your network or CDN access.");
   const B=globalThis.BABYLON;
@@ -91,6 +98,7 @@ async function start() {
     el("world-count").textContent=towns.length+" towns · "+buildings.buildings.length+" buildings · "+fields.fields.length+" plots"+(buildings.projects.size?" · "+buildings.projects.size+" queued":"");
   };
   const inspect=(u,v)=>{
+    showPanel("map");
     const id=sampleAt(terrain,u,v),site=buildings.buildingAt(u,v),field=fields.fieldAt(u,v);
     const [lon,lat]=tileToGeo(u,v);
     const section=site||field?null:world.roadManager.pick(...project(u,v),4);
@@ -101,7 +109,7 @@ async function start() {
   };
   placement=bindPlacementPanel(world,renderer,{
     sandbox,onChange:updateCount,
-    onStart:()=>{if(select.value==="atlas")placeAt("winchester");},
+    onStart:()=>{showPanel("build");if(select.value==="atlas")placeAt("winchester");},
     onResult:result=>{
       if(!sandbox)syncFounding();
       if(result.kind==="undo"){
@@ -160,7 +168,8 @@ async function start() {
         el("districts").value=region.name;foundingDraft=null;renderer.setPreview(null);renderer.jump(u,v,4.5,true);surveyView(region.name,"Survey open ground for the founding square.");syncFounding();return;
       }
     }
-    if(!foundHover([u,v],true)&&!placement.pick([u,v]))inspect(u,v);
+    if(foundHover([u,v],true)||placement.pick([u,v]))showPanel("build");
+    else inspect(u,v);
   });
   renderer.onHover(point=>{if(!foundHover(point))placement.hover(point);});
   renderer.onPerson(p=>gameUI?.selectPerson(p));
@@ -172,7 +181,7 @@ async function start() {
   if(sandbox){renderer.setEnvironment(calendar,{strength:0});return;}
   for(const id of ["clock","founding-panel","save-panel","population-total","weather-label","district-overlay-label","contour-label","navigation-label"])el(id).hidden=false;
   syncFounding();
-  gameUI=bindGameplayUI(world,session,renderer,placement,{inspect,onChange:()=>{surveyView(session.village?.name??"Loaded game","Restored Atlas settlement.");syncFounding();renderer.refreshSimulation();}});
+  gameUI=bindGameplayUI(world,session,renderer,placement,{inspect,showPanel,onChange:()=>{surveyView(session.village?.name??"Loaded game","Restored Atlas settlement.");syncFounding();renderer.refreshSimulation();}});
   el("districts").addEventListener("change",()=>{
     const name=el("districts").value;if(!session.selectDistrict(name))return;
     foundingDraft=null;renderer.setPreview(null);renderer.jump(...unproject(...session.district.point),4.5,true);surveyView(session.district.name,"Survey open ground for the founding square.");syncFounding();
@@ -228,7 +237,7 @@ async function start() {
   function frame(now){
     const elapsed=Math.min((now-last)/1000,1);last=now;
     // Like the original, hidden tabs and the pre-founding screen do not advance.
-    session.advance(elapsed,!document.hidden&&!placement.editing);weather.update(calendar.tick,calendar.month);
+    session.advance(elapsed,!document.hidden&&!placement.editing&&!el("ledger").open);weather.update(calendar.tick,calendar.month);
     const view=renderer.getView(),local=weather.sample(view.u,view.v);
     renderer.setEnvironment(calendar,local);renderer.updatePeople(calendar.tick);
     effects.draw(local,now,elapsed,calendar.speed>0&&!document.hidden&&!matchMedia("(prefers-reduced-motion: reduce)").matches);
