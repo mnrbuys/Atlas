@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Marches Atlas — Babylon.js</title>
+<link rel="stylesheet" href="styles/babylon.css">
+<script defer src="https://cdn.babylonjs.com/v9.40.0/babylon.js"></script>
+<script type="module" src="src/babylon/main.js"></script>
+</head>
+<body>
+<div id="weather-effects" aria-hidden="true"></div>
+<canvas id="scene" tabindex="0" aria-label="3D map of Great Britain. Drag to pan; scroll to zoom."></canvas>
+<header class="bar">
+  <div class="brand"><span class="mark" aria-hidden="true">✥</span><div><strong>Marches Atlas</strong><small>Great Britain</small></div></div>
+  <div id="clock" hidden><strong id="game-date"></strong><div class="time-buttons"><button data-speed="0" aria-label="Pause">Ⅱ</button><button data-speed="1">1×</button><button data-speed="3">3×</button><button data-speed="10">10×</button></div></div>
+  <button id="open-ledger" hidden>Settlement ledger</button>
+  <a class="return" href="index.html">Classic 2D</a>
+</header>
+<nav id="drawers" aria-label="Panels"><button data-panel="map">Map &amp; inspection</button><button data-panel="build">Settlement &amp; build</button></nav>
+<main class="panel">
+  <fieldset id="controls" disabled>
+    <legend>Navigate Atlas</legend>
+    <label for="places">Visit a place</label>
+    <select id="places" aria-label="Visit a place"></select>
+    <div class="button-row"><button id="atlas-view" aria-pressed="false">Top-down</button><button id="iso-view" aria-pressed="true">Isometric</button></div>
+    <div class="button-row"><button id="fit">Fit Britain</button><button id="rotate">Rotate 45°</button></div>
+    <label id="contour-label" class="check" hidden><input type="checkbox" id="contour-overlay"> Elevation contours <small id="contour-interval"></small></label>
+    <label id="navigation-label" class="check" hidden><input type="checkbox" id="navigation-overlay"> River navigation</label>
+    <div id="navigation-options" hidden><select id="navigation-river" aria-label="Navigable river"><option>Surveying routes…</option></select><p id="navigation-summary" class="spec"></p><div id="navigation-limits" class="button-row"></div></div>
+    <label id="district-overlay-label" class="check" hidden><input type="checkbox" id="district-overlay" disabled> Historic district boundaries</label>
+    <div class="button-row"><button id="zoom-in" aria-label="Zoom in">＋</button><button id="zoom-out" aria-label="Zoom out">−</button></div>
+  </fieldset>
+  <section class="inspection">
+    <h2 id="inspect-title">Winchester</h2>
+    <p id="inspect-body">Select a site on the terrain to inspect it.</p>
+    <progress id="build-progress" hidden max="100" aria-label="Construction progress"></progress>
+    <p id="inspect-live"></p><div id="inspect-actions"></div>
+    <small id="world-count"></small>
+  </section>
+  <p id="weather-label" class="note" hidden></p>
+  <p id="sandbox-note" class="note" hidden>Placement sandbox · changes last for this session only. The simulation clock is paused.</p>
+
+</main>
+<aside class="construction-panel" aria-label="Placement tools">
+  <section id="founding-panel" hidden>
+    <h2 id="founding-title">Choose a historic district</h2>
+    <label for="districts">District</label><select id="districts" disabled><option value="">Loading historic districts…</option></select>
+    <p id="founding-status" role="status">Preparing Atlas's original district map…</p>
+    <div class="button-row"><button id="founding-back" hidden>Change district</button><button id="founding-confirm" class="primary" hidden disabled>Found hamlet</button></div>
+    <button id="founding-workshop" class="wide primary" hidden>Place free workshop</button>
+  </section>
+  <fieldset id="placement-controls" disabled>
+    <legend>Develop the land</legend>
+    <div class="tool-tabs" role="group" aria-label="Map tool">
+      <button id="inspect-tool" data-mode="inspect" aria-pressed="true">Inspect</button>
+      <button id="building-tool" data-mode="building" aria-pressed="false">Build</button>
+      <button id="road-tool" data-mode="road" aria-pressed="false">Road</button>
+      <button id="plot-tool" data-mode="plot" aria-pressed="false">Plot</button>
+    </div>
+    <section id="placement-draft" hidden>
+      <div id="building-options" hidden>
+        <div id="catalog"><input type="search" id="build-search" aria-label="Search buildings or products" placeholder="Find a building or product…" autocomplete="off">
+        <div id="matches" hidden></div></div>
+        <label for="build-category">Category</label>
+        <select id="build-category"></select>
+        <label for="build-type">Building</label>
+        <select id="build-type"></select>
+        <p id="building-facts"></p>
+        <div class="button-row"><button id="build-turn">Rotate building</button><span id="build-heading" class="readout">0°</span></div>
+        <p id="build-spec" class="spec"></p>
+      </div>
+      <div id="road-options" hidden>
+        <label for="road-surface">Road surface</label>
+        <select id="road-surface"></select>
+        <label for="road-layout">Alignment</label>
+        <select id="road-layout"><option value="grid">Construction grid · 45°</option><option value="straight">Free · straight corners</option><option value="rounded">Free · rounded corners</option></select>
+      </div>
+      <div id="plot-options" hidden>
+        <p id="plot-context" class="spec" hidden></p>
+        <label for="plot-type">Land use</label>
+        <select id="plot-type"><option value="">Field</option><option value="pasture">Unassigned pasture</option><option value="cow-pasture">Cattle pasture</option><option value="sheep-pasture">Sheep pasture</option></select>
+        <label for="plot-shape">Outline</label>
+        <select id="plot-shape"><option value="rectangle">Rectangle · two corners</option><option value="polygon">Polygon · multiple corners</option></select>
+      </div>
+      <div id="draft-measure" hidden></div>
+      <div id="draft-actions" class="button-row" hidden>
+        <button id="point-back" title="Backspace">Undo point</button>
+        <button id="point-forward" title="Shift + Backspace">Redo</button>
+        <button id="point-lock">Finish</button>
+      </div>
+      <p id="placement-status" role="status" aria-live="polite" data-state="idle">Choose a tool.</p>
+      <div class="button-row"><button id="placement-confirm" class="primary" disabled>Confirm</button><button id="placement-cancel">Cancel</button></div>
+      <button id="placement-reset" class="wide" disabled>Clear draft</button>
+    </section>
+    <div id="session-summary" class="session-summary">
+      <span id="placement-count">No session changes</span><button id="placement-undo" disabled>Undo last</button>
+    </div>
+  </fieldset>
+  <section id="village-panel" hidden class="inspection">
+    <h2 id="hamlet-name">Hamlet</h2><div id="hamlet-stats"></div><p id="housing-warning" hidden></p>
+    <label for="people">Population</label><select id="people"></select>
+    <button id="find-hamlet" class="wide">Return to hamlet</button>
+    <details><summary>Settlement log</summary><p id="hamlet-log"></p></details>
+  </section>
+  <section id="save-panel" hidden class="inspection">
+    <details><summary>Saved games</summary><p class="spec">Browser-local 3D slots; original 2D slots are read-only.</p>
+    <div class="button-row"><button id="save-game" disabled>Save</button><button id="export-game" disabled>Export JSON</button></div>
+    <label for="save-slots">Saved games</label><select id="save-slots"></select>
+    <div class="button-row"><button id="load-game" disabled>Load</button><button id="delete-game" disabled>Delete 3D</button></div>
+    <label class="file-label">Import JSON<input id="import-game" type="file" accept=".json,application/json"></label>
+    <p id="save-status" role="status"></p></details>
+  </section>
+</aside>
+<dialog id="ledger" aria-labelledby="ledger-title">
+  <div class="ledger-head"><div><h2 id="ledger-title">Settlement ledger</h2><small id="ledger-date"></small></div><button id="close-ledger">Close</button></div>
+  <div id="ledger-tabs" class="button-row"><button data-page="stocks">Resources</button><button data-page="production">Production</button><button data-page="storage">Storage</button><button data-page="trade">Trade</button><button data-page="sites">Buildings</button><button data-page="people">Residents</button></div>
+  <input type="search" id="filter-ledger" aria-label="Filter ledger" placeholder="Filter records…">
+  <div id="records"></div>
+</dialog>
+<div id="loading" role="status">Loading 3D engine…</div>
+<footer class="status"><span id="position">Great Britain</span><span id="scale"></span><span id="view-stat"></span><span id="population-total" hidden></span><span class="help">Drag · scroll · WASD · R to fit</span></footer>
+<noscript>Enable JavaScript to use the 3D game.</noscript>
+</body>
+</html>
