@@ -15,9 +15,9 @@ import { PLACEMENT_CELL_SIZE as CELL } from "../src/world/grid.js";
 import { createGameSession,babylonStorage,validateSave } from "../src/babylon/game-session.js";
 import { buildingCandidate,plotCandidate,commitPlacement } from "../src/babylon/placement.js";
 
-function setup(){
+function setup(biome=Biome.GRASSLAND){
   allBuildings.length=allFields.length=0;
-  const terrain={index:()=>0,land:[true],estuary:[],lake:[],channel:[],biomeAt:()=>Biome.GRASSLAND};
+  const terrain={index:()=>0,land:[true],estuary:[],lake:[],channel:[],biomeAt:()=>biome};
   const calendar=new Calendar({month:3,speed:10});
   const fields=new FieldManager(terrain,calendar.tick),buildings=new BuildingManager(terrain,fields,calendar.tick),roadManager=new RoadManager();
   fields.setBuildingOverlap(rect=>buildings.overlaps(rect));
@@ -176,4 +176,73 @@ test("the connected calendar drives a real farm worker through seasonal field pr
   for(let i=0;i<160;i++)session.advance(.3);
   assert.ok(field.stage==="Stubble"||field.delivered>0||field.produce>0,field.stage);
   assert.ok((granary.inventory.output.Barley??0)>0||field.produce>0||field.delivered>0);
+});
+
+// A working settlement with normal starting supplies. Keep the same map
+// during reload so woodland placement checks still apply to the logging camp.
+function runYear({reload=false,fuel=true}={}){
+  let w=setup(Biome.OAK_WOODLAND);
+  const workshop=found(w);
+  const start=w.world.calendar.tick;
+  function build(type,u,v){
+    const draft=buildingCandidate(w.world.buildings,type,[u,v]);
+    assert.equal(draft.reason,"",type);
+    const site=commitPlacement(w.world,draft).site;
+    assert.ok(site?.construction,type);
+    for(let day=0;day<50&&site.construction;day++)w.session.advance(.3);
+    assert.equal(site.completion,100,type);
+    return site;
+  }
+  const lodge=build("hunters-lodge",11,11);
+  assert.ok(lodge.workerCount);
+  // Families share one roof. Two four-bed homes and a smaller one fit the founding households.
+  for(let i=0;i<2;i++)build("hovel-3x3",12+i,11);
+  build("hovel-2x2",14,11);
+  if(fuel){
+    for(const [type,u] of [["logging-camp",12],["firewood-yard",13]]){
+      const site=build(type,u,12),v=w.session.village;
+      if(!site.workerCount)assert.ok(v.assign(v.workers(workshop)[0],site));
+    }
+  }
+  const snapshot=()=>JSON.parse(JSON.stringify(w.session.save({x:0,y:0,zoom:1})));
+  const seasons=new Set();
+  for(let day=w.world.calendar.tick;day<start+360;day++){
+    const {calendar}=w.world;
+    assert.equal(calendar.tick,day);
+    seasons.add(calendar.period.season);
+    if(reload&&calendar.month===12&&calendar.day===1){
+      const data=snapshot();
+      w=setup(Biome.OAK_WOODLAND);
+      assert.deepEqual(w.session.restore(data),[]);
+      assert.equal(w.world.calendar.tick,day);
+      assert.equal(w.world.calendar.speed,10);
+    }
+    w.session.advance(.3);
+  }
+  assert.equal(seasons.size,4);
+  const {calendar}=w.world;
+  assert.deepEqual([calendar.year,calendar.month,calendar.day],[1067,3,1]);
+  return snapshot();
+}
+
+test("a year of hunting, housing and fuel production survives a December JSON reload",()=>{
+  const uninterrupted=runYear();
+  const restored=runYear({reload:true});
+  assert.equal(restored.villages[0].residents.length,8);
+  assert.ok(!restored.villages[0].history.some(line=>line.includes("cold exposure")));
+  // The v1 loader fills missing counters on historical family records.
+  for(const game of [restored,uninterrupted]){
+    for(const record of game.villages[0].records){
+      record.coldDays??=0;
+      record.lastPractice??=0;
+    }
+  }
+  assert.deepEqual(restored,uninterrupted);
+});
+
+test("without fuel, winter exposure still affects a housed and fed hamlet after reload",()=>{
+  const game=runYear({reload:true,fuel:false});
+  const v=game.villages[0];
+  assert.ok(v.residents.length<8);
+  assert.ok(v.history.some(line=>line.includes("cold exposure")));
 });
