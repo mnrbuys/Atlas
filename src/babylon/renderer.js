@@ -1,3 +1,4 @@
+import { mapGesture, pinchView } from "./map-gesture.js";
 import { MAP_WIDTH, MAP_HEIGHT } from "../config.js";
 import { clamp } from "../math.js";
 import { makeTerrainGeometry, visibleTerrainChunks, heightAt, meshHeightAt, toScene, fromScene, DEEP_SEA_RGB } from "./terrain-data.js";
@@ -43,7 +44,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   const viewWorld={...world,...roadData};
   const chunks=new Map(), handlers=new AbortController();
   let u=MAP_WIDTH/2,v=MAP_HEIGHT/2,halfHeight=MAP_HEIGHT*.53,bearing=-Math.PI/2;
-  let flat=true,dirty=true,queued=true,drag=null,disposed=false,keys=new Set();
+  let flat=true,dirty=true,queued=true,disposed=false,keys=new Set();
   let last=performance.now();
   let stats={chunks:0,triangles:0,step:0};
   let activeStep=null, refreshQueue=new Set(), onHover=()=>{}, onPick=()=>{}, onKey=()=>false;
@@ -257,7 +258,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   }
   function setView() {
     u=clamp(u,0,MAP_WIDTH);v=clamp(v,0,MAP_HEIGHT);
-    halfHeight=clamp(halfHeight,.9,Math.max(MAP_HEIGHT,MAP_WIDTH)*.8);
+    halfHeight=limitSpan(halfHeight);
     camera.setTarget(B.Vector3.FromArray(toScene(u,v,heightAt(terrain,u,v))));
     camera.alpha=flat?-Math.PI/2:bearing;
     camera.beta=flat?.015:.93;
@@ -276,8 +277,9 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     onChange({u,v,halfHeight,flat,...stats});
     dirty=false;
   }
-  function pan(dx,dy) {
-    const scale=2*halfHeight/Math.max(1,canvas.clientHeight),alpha=flat?-Math.PI/2:bearing;
+  function limitSpan(span){return clamp(span,.9,Math.max(MAP_HEIGHT,MAP_WIDTH)*.8);}
+  function pan(dx,dy,span=halfHeight) {
+    const scale=2*span/Math.max(1,canvas.clientHeight),alpha=flat?-Math.PI/2:bearing;
     // Right is (-sin alpha, cos alpha) in world X/Z. Screen-up
     // faces the camera target; correct the shortened ground-plane axis.
     const k=flat?1:Math.cos(.93);
@@ -294,22 +296,25 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     const hit=scene.pick(x,y,m=>m.name.startsWith("land:")&&m.isEnabled(),false,camera);
     return hit?.hit?fromScene(hit.pickedPoint.x,hit.pickedPoint.z):null;
   }
+  const gesture=mapGesture();
+  function pinch(before,after){
+    halfHeight=pinchView(before,after,canvas.getBoundingClientRect(),halfHeight,limitSpan,pan);
+  }
   listen(canvas,"pointerdown",e=>{
-    if(e.button!==0||!e.isPrimary)return;canvas.focus();canvas.setPointerCapture(e.pointerId);
-    drag={id:e.pointerId,x:e.clientX,y:e.clientY,total:0};
+    if(!gesture.start(e))return;
+    canvas.focus();
+    canvas.setPointerCapture(e.pointerId);
+    if(e.pointerType==="touch")pointer=null;
   });
   listen(canvas,"pointermove",e=>{
-    if(!e.isPrimary)return;
+    if(gesture.active){gesture.move(e,pan,pinch);return;}
+    if(!e.isPrimary||e.pointerType==="touch")return;
     pointer={clientX:e.clientX,clientY:e.clientY};
-    if(!drag){if(placementActive)onHover(pick(pointer));return;}
-    if(drag.id!==e.pointerId)return;
-    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
-    drag.total+=Math.abs(dx)+Math.abs(dy);
-    drag.x=e.clientX;drag.y=e.clientY;pan(dx,dy);
+    if(placementActive)onHover(pick(pointer));
   });
   listen(canvas,"pointerup",e=>{
-    if(drag?.id!==e.pointerId)return;
-    const clicked=drag.total<5;drag=null;
+    const clicked=gesture.end(e);
+    if(clicked===null)return;
     pointer=e.pointerType==="touch"?null:{clientX:e.clientX,clientY:e.clientY};
     if(clicked){
       let resident=null;
@@ -321,7 +326,11 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     }
     if(pointer&&placementActive)onHover(pick(pointer));
   });
-  listen(canvas,"pointercancel",()=>{drag=null;pointer=null;onHover(null);});
+  function cancelPointer(e){
+    if(gesture.cancel(e)){pointer=null;onHover(null);}
+  }
+  listen(canvas,"pointercancel",cancelPointer);
+  listen(canvas,"lostpointercapture",cancelPointer);
   listen(canvas,"pointerleave",()=>{pointer=null;onHover(null);});
   listen(canvas,"wheel",e=>{
     e.preventDefault();halfHeight*=Math.exp(clamp(e.deltaY,-500,500)*.0015);dirty=true;
@@ -350,7 +359,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     const moved=dirty,renderNeeded=dirty||queued||overlayDirty||halfHeight<=100;
     if(dirty)setView();
     else if(queued){const oldStep=activeStep;updateChunks();if(districtVisible&&oldStep!==activeStep)rebuildDistricts();if(contoursVisible)rebuildContours();if(navigationVisible&&oldStep!==activeStep)rebuildNavigation();onChange({u,v,halfHeight,flat,...stats});}
-    if(moved&&pointer&&!drag&&placementActive)onHover(pick(pointer));
+    if(moved&&pointer&&!gesture.active&&placementActive)onHover(pick(pointer));
     renderOverlay();
     if(halfHeight<=100)water.setFloat("time",(now-started)/1000);
     if(renderNeeded){
