@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Marches Atlas — Babylon.js preview</title>
+<link rel="stylesheet" href="styles/babylon.css">
+<script defer src="https://cdn.babylonjs.com/v9.40.0/babylon.js"></script>
+<script type="module" src="src/babylon/main.js"></script>
+</head>
+<body>
+<canvas id="scene" tabindex="0" aria-label="3D map of Great Britain. Drag to pan; scroll to zoom."></canvas>
+<header class="bar">
+  <div class="brand"><span class="mark" aria-hidden="true">✥</span><div><strong>Marches Atlas</strong><small>1066 · 3D preview</small></div></div>
+  <a class="return" href="index.html">Return to playable 2D game</a>
+</header>
+<main class="panel">
+  <fieldset id="controls" disabled>
+    <legend>Navigate Atlas</legend>
+    <label for="places">Visit a place</label>
+    <select id="places" aria-label="Visit a place"></select>
+    <div class="button-row"><button id="atlas-view" aria-pressed="false">Top-down</button><button id="iso-view" aria-pressed="true">Isometric</button></div>
+    <div class="button-row"><button id="fit">Fit Britain</button><button id="rotate">Rotate 45°</button></div>
+    <div class="button-row"><button id="zoom-in" aria-label="Zoom in">＋</button><button id="zoom-out" aria-label="Zoom out">−</button></div>
+  </fieldset>
+  <section class="inspection">
+    <h2 id="inspect-title">Winchester</h2>
+    <p id="inspect-body">Select a site on the terrain to inspect it.</p>
+    <small id="world-count"></small>
+  </section>
+  <p class="note">Read-only renderer preview. Construction, economy and population remain available in the 2D game.</p>
+</main>
+<div id="loading" role="status">Loading 3D engine…</div>
+<footer class="status"><span id="position">Great Britain</span><span id="scale"></span><span id="view-stat"></span><span class="help">Drag · scroll · WASD · R to fit</span></footer>
+<noscript>Enable JavaScript to use the 3D preview.</noscript>
+</body>
+</html>

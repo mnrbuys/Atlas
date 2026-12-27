@@ -92,3 +92,5 @@ body.pre-founding .field-toolbar { display: none; }
   padding: 10px 14px;
 }
 #game-toast[hidden] { display: none; }
+
+.title-preview { color: inherit; font-weight: 600; padding: 9px; text-decoration: underline; text-underline-offset: 3px; }
