@@ -42,6 +42,7 @@ try{
   await page.locator("#placement-confirm").click();
   assert.ok(await page.locator("#founding-panel").isHidden());
   await snap("founded-hamlet");
+  assert.ok(await page.locator("#inspect-actions button").filter({hasText:/^Inspect /}).count()>0);
   await page.locator("#open-ledger").click();
   assert.match(await page.locator("#records").textContent(),/720 total/);
   await page.locator('[data-page="people"]').click();
@@ -69,9 +70,12 @@ try{
   await page.locator("#placement-confirm").click();
   assert.match(await page.locator("#world-count").textContent(),/1 queued/);
   await page.locator("#inspect-tool").click();await page.mouse.click(...house);
+  assert.ok(await page.locator("#build-progress").isVisible());
   await page.locator('[data-speed="10"]').click();
   await page.waitForFunction(()=>!document.querySelector("#world-count").textContent.includes("queued"),{},{timeout:120000});
   await page.locator('[data-speed="0"]').click();
+  assert.ok(await page.locator("#build-progress").isHidden());
+  await page.getByRole("button",{name:"Centre on building"}).click();
   await snap("settlement-built");console.log("Built",await page.locator("#hamlet-stats").textContent());
   await page.locator("#save-panel summary").click();
   await page.locator("#save-game").click();

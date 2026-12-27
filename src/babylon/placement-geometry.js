@@ -1,3 +1,4 @@
+import { entranceSegment } from "../systems/BuildingManager.js";
 import { PLACEMENT_CELL_SIZE as CELL,unproject } from "../world/grid.js";
 import { placementGrid } from "../render/placement-grid.js";
 import { Batch,joinedRibbon } from "./geometry.js";
@@ -22,17 +23,27 @@ function line(batch,height,points,width,color,offset=.04) {
 export function placementGeometry(candidate,height,step) {
   const fill=new Batch(), edges=new Batch(), ghost=new Batch();
   if(!candidate)return {fill,edges,ghost};
-  const color=candidate.reason?INVALID:VALID;
+  const color=candidate.kind==="selection"?ANCHOR:candidate.incomplete?GUIDE:candidate.reason?INVALID:VALID;
   for(const [u,v,size=CELL] of candidate.cells??[])cell(fill,height,u,v,size,color);
   const points=candidate.points??[],closed=candidate.kind==="building"||candidate.closed;
   if(points.length>=2)line(edges,height,closed?[...points,points[0]]:points,candidate.kind==="road"?.022:.012,color);
   if(candidate.kind==="road"&&!candidate.cells?.length&&points.length>=2)line(fill,height,points,CELL*.45,color,.03);
+  if(candidate.guide)line(edges,height,candidate.guide,.009,GUIDE,.049);
   for(const [u,v] of candidate.anchors??[])cell(edges,height,u-.023,v-.023,.046,ANCHOR,.051);
   if(candidate.focus){
     // A modest construction grid helps align the exact 1/8-tile snap
     // without asking the managers to revalidate hundreds of unrelated cells.
     const guide=placementGrid(candidate.focus,()=>false);
     for(const pair of guide.lines)line(edges,height,pair.map(p=>unproject(...p)),.0027,GUIDE,.023);
+  }
+  if(candidate.site&&candidate.kind!=="plot"){
+    const door=entranceSegment(candidate.site);
+    if(door){
+      const {mid:[u,v],out:[x,z]}=door;
+      const at=(forward,side)=>[u+x*forward-z*side,v+z*forward+x*side];
+      line(edges,height,[at(.20,0),at(.025,0)],.013,ANCHOR,.063);
+      line(edges,height,[at(.105,-.064),at(.025,0),at(.105,.064)],.015,ANCHOR,.064);
+    }
   }
   if(candidate.kind==="building"&&candidate.site&&candidate.shape){
     buildArchitecture(ghost,candidate.site,height,step);

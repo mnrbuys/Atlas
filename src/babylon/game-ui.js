@@ -31,6 +31,8 @@ export function bindGameplayUI(world,session,renderer,placement,{inspect,showPan
   let selected=null,kind=null,person=null,peopleKey="",controlKey="",slot=null;
   const updateLedger=bindLedger({session,calendar,renderer,inspect,selectPerson,placement});
   function select(nextKind,site){
+    el("build-progress").hidden=true;
+    if(!nextKind||nextKind==="person")if(!placement.active)renderer.setPreview(null);
     kind=nextKind;selected=site;person=null;controlKey="";
     actions.replaceChildren();details.textContent="";update();
   }
@@ -75,14 +77,29 @@ export function bindGameplayUI(world,session,renderer,placement,{inspect,showPan
     if(kind==="building"){
       const b=selected;if(!buildings.buildings.includes(b)){select(null,null);return;}
       const def=BUILDINGS[b.type],v=population.forSite(b);
+      const progress=el("build-progress");
+      progress.hidden=!b.construction;
+      if(b.construction)progress.value=b.completion;
+      const staff=v&&!b.construction&&def.workerCapacity?v.workers(b):[];
+      const idle=v&&!b.construction&&def.workerCapacity&&b.workerCount<def.workerCapacity?
+        v.residents.filter(p=>!isChild(p)&&!p.work&&!p.buildTask):[];
       details.textContent=b.construction?Math.floor(b.completion)+"% · "+constructionStages(b.type)[constructionPhase(b)-1]+"\n"+([...b.construction.crew].map(t=>fullName(t.worker)+" · "+(t.action??"Travelling")).join("\n")||waitingReason(population,b)):
         [b.npcTown?"Historic settlement":def.beds?(v?.occupants(b).length??0)+"/"+def.beds+" residents":def.seats?(v?.pupils(b).length??0)+"/"+def.seats+" pupils":def.workerCapacity?(b.workerCount??0)+"/"+def.workerCapacity+" workers":"Infrastructure",
         def.recipe||def.role==="Harbour"?productionStatus(b,buildings.productionSources(b)):b.type==="builders-workshop"?(b.workerCount?"Builders available · "+v?.workers(b).filter(p=>p.buildTask).length+" dispatched":"Assign an adult to build"):null,
         def.recipe?"Input: "+inventory(b.inventory?.input):null,def.recipe||Object.keys(b.inventory?.output??{}).length?"Output: "+inventory(b.inventory?.output):null,
         v?.workers(b)?.length?v.workers(b).map(fullName).join(", "):null].filter(Boolean).join("\n");
-      refreshControls("building/"+b.id+"/"+!!b.construction+"/"+b.productionPaused+"/"+b.stallCanopy+"/"+!!b.garden,()=>{
+      refreshControls("building/"+b.id+"/"+!!b.construction+"/"+b.productionPaused+"/"+b.stallCanopy+"/"+!!b.garden+"/"+staff.map(p=>p.id).join(",")+"/"+idle.map(p=>p.id).join(","),()=>{
         if(!session.running)return;
+        actions.append(button("Centre on building",()=>{
+          placement.cancel();renderer.jump(...center(b),2.3,false);inspect(...center(b));
+        }));
         if(!b.npcTown&&!b.construction){
+          if(idle.length)actions.append(choose("Assign an idle adult",[["","Choose a worker"],...idle.map(p=>[String(p.id),fullName(p)])],"",id=>{
+            const worker=idle.find(p=>String(p.id)===id);
+            if(worker&&!worker.work&&!worker.buildTask&&v.sites.includes(b))v.assign(worker,b);
+            controlKey="";update();
+          }));
+          for(const worker of staff)actions.append(button("Inspect "+fullName(worker),()=>selectPerson(worker)));
           if(def.recipe)actions.append(button(b.productionPaused?"Resume production":"Pause production",()=>{buildings.setProductionPaused(b,!b.productionPaused);controlKey="";update();}));
           if(b.type==="market-stall")actions.append(choose("Canopy",Object.entries(STALL_CANOPIES),b.stallCanopy,id=>{buildings.setStallCanopy(b,id);controlKey="";update();}));
           if(isHouse(b))actions.append(button(b.garden?"Inspect garden":"Draw garden",()=>{if(b.garden)inspect(...center(b.garden));else placement.plotFor({house:b});}));

@@ -133,3 +133,8 @@ dialog small{display:block;color:#bdcabc;line-height:1.5}
 @media(max-width:700px) and (min-height:560px){
   .panel,.construction-panel{top:auto;bottom:48px;max-height:42dvh;width:calc(100vw - 14px)}
 }
+#draft-measure{margin-top:10px;padding:8px 0;border-block:1px solid var(--line);font-size:12px;font-variant-numeric:tabular-nums;color:var(--gold)}
+#draft-actions button{padding:6px 3px;font-size:12px}
+#draft-actions button:first-child{flex:1.25}
+#build-progress{width:100%;height:10px;accent-color:var(--gold);margin-top:10px}
+#inspect-actions select{margin-top:5px}

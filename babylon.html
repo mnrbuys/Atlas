@@ -35,6 +35,7 @@
   <section class="inspection">
     <h2 id="inspect-title">Winchester</h2>
     <p id="inspect-body">Select a site on the terrain to inspect it.</p>
+    <progress id="build-progress" hidden max="100" aria-label="Construction progress"></progress>
     <p id="inspect-live"></p><div id="inspect-actions"></div>
     <small id="world-count"></small>
   </section>
@@ -82,6 +83,12 @@
         <select id="plot-type"><option value="">Field</option><option value="pasture">Unassigned pasture</option><option value="cow-pasture">Cattle pasture</option><option value="sheep-pasture">Sheep pasture</option></select>
         <label for="plot-shape">Outline</label>
         <select id="plot-shape"><option value="rectangle">Rectangle · two corners</option><option value="polygon">Polygon · multiple corners</option></select>
+      </div>
+      <div id="draft-measure" hidden></div>
+      <div id="draft-actions" class="button-row" hidden>
+        <button id="point-back" title="Backspace">Undo point</button>
+        <button id="point-forward" title="Shift + Backspace">Redo</button>
+        <button id="point-lock">Finish</button>
       </div>
       <p id="placement-status" role="status" aria-live="polite" data-state="idle">Choose a tool.</p>
       <div class="button-row"><button id="placement-confirm" class="primary" disabled>Confirm</button><button id="placement-cancel">Cancel</button></div>

@@ -134,3 +134,27 @@ test("preview geometry stays on the sampled terrain and chunk invalidation stays
   assert.ok(affectedChunk({u0:8,v0:8,u1:16,v1:16},box));
   assert.ok(!affectedChunk({u0:30,v0:30,u1:38,v1:38},box));
 });
+
+test("measurements use the planned road path and occupied plot cells",async()=>{
+  const {measureDraft}=await import("../src/babylon/placement-ui.js");
+  const world=setup();
+  const road={kind:"road",points:[[0,0],[3,4],[3,5]],source:[[0,0],[3,5]],plan:{prepared:{bridges:[{}]}}};
+  assert.equal(measureDraft(road),"6.00 tiles · 2 points · 1 bridge");
+  world.buildings.create("small-farmhouse",10,10);
+  const plot=plotCandidate(world.fields,[[10,11],[11,11.5]],"rectangle");
+  assert.equal(measureDraft(plot),"32 cells · 0.50 sq tiles");
+  assert.equal(world.fields.fields.length,0);
+});
+
+test("selected sites show the entrance and footprint without a second building",()=>{
+  const {buildings}=setup();
+  for(let heading=0;heading<8;heading++){
+    const draft=buildingCandidate(buildings,"hovel-2x3",[9,10],heading);
+    const outline={kind:"selection",points:draft.points,closed:true};
+    const base=placementGeometry(outline,()=>0,.25);
+    const selected=placementGeometry({...outline,site:draft.site},()=>0,.25);
+    assert.ok(selected.edges.indices.length>base.edges.indices.length);
+    assert.ok(selected.edges.positions.every(Number.isFinite));
+    assert.equal(selected.ghost.indices.length,0);
+  }
+});

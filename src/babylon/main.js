@@ -1,3 +1,4 @@
+import { fieldPoly } from "../systems/field-shape.js";
 import { places } from "../world/geography.js";
 import { tileToGeo } from "../world/britain.js";
 import { unproject,project } from "../world/grid.js";
@@ -104,6 +105,7 @@ async function start() {
     const section=site||field?null:world.roadManager.pick(...project(u,v),4);
     el("inspect-title").textContent=site?BUILDINGS[site.type]?.name??site.type:field?field.name??"Field":section?(ROAD_SURFACES[section.road.surface]?.label??"Road")+" road":names[terrain.biome[id]]??"Terrain";
     const details=site?(sandbox&&site.construction?"Construction queued · "+Math.floor(site.completion)+"% complete. ":site.npcTown?"Original settlement building. ":"Building. "):field?(sandbox?field.stage+" · ":"")+(field.pastureType?"Pasture. ":"Field. "):section?"Road section. ":"";
+    if(!placement.active)renderer.setPreview(site||field?{kind:"selection",closed:true,site,points:fieldPoly(site??field)}:null);
     gameUI?.select(site?"building":field?"field":section?"road":null,site??field??section);
     el("inspect-body").textContent=details+(districts?[REALMS[realmAtPosition(...project(u,v))]?.name,districts.find(...project(u,v))?.name].filter(Boolean).join(" · ")+" · ":"")+Math.round(elevationAt(terrain,u,v))+" m elevation · tile "+u.toFixed(2)+", "+v.toFixed(2)+" · "+lat.toFixed(4)+"°, "+lon.toFixed(4)+"°";
   };
@@ -123,6 +125,7 @@ async function start() {
     }
   });
   function surveyView(title,details){
+    if(!placement.active)renderer.setPreview(null);
     select.value="survey";gameUI?.select(null,null);
     el("inspect-title").textContent=title;el("inspect-body").textContent=details;
   }
