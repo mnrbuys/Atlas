@@ -276,3 +276,27 @@ test("400 residents in one settlement keep family, housing and work links across
   next.session.advance(.3);
   assert.equal(loaded.portions,400*29);
 });
+
+test("bartered grain survives JSON reload and is hauled to a working mill",async()=>{
+  const {order,productionRows}=await import("../src/babylon/economy.js");
+  const w=setup(),workshop=found(w),v=w.session.village;
+  const hall=w.world.buildings.create("trade-house",12,10);
+  const store=w.world.buildings.create("small-storehouse",13,10);
+  const mill=w.world.buildings.create("windmill",12,11);
+  for(const b of [hall,store,mill])if(!b.workerCount)assert.ok(v.assign(v.workers(workshop)[0],b));
+  store.inventory.output.Logs=4;
+  assert.match(productionRows(v).find(row=>row.b===mill).missing.join(),/Wheat Grain/);
+  assert.equal(order(v,{source:store,destination:hall,item:"Logs",offer:0},true),"");
+  assert.equal(store.inventory.output.Logs,0);
+  assert.equal(hall.inventory.output["Wheat Grain"],2);
+  assert.deepEqual(productionRows(v).find(row=>row.b===mill).missing,[]);
+  const data=JSON.parse(JSON.stringify(w.session.save({x:0,y:0,zoom:1})));
+  const next=setup();assert.deepEqual(next.session.restore(data),[]);
+  const restored=next.session.village;
+  assert.match(restored.history[0],/Traded/);
+  for(let i=0;i<20;i++)next.session.advance(.3);
+  const sum=item=>restored.sites.reduce((n,b)=>n+(b.inventory.output[item]??0),0);
+  assert.equal(sum("Flour"),2);
+  assert.equal(sum("Logs"),0);
+  assert.equal(sum("Wheat Grain"),0);
+});

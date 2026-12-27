@@ -138,3 +138,12 @@ dialog small{display:block;color:#bdcabc;line-height:1.5}
 #draft-actions button:first-child{flex:1.25}
 #build-progress{width:100%;height:10px;accent-color:var(--gold);margin-top:10px}
 #inspect-actions select{margin-top:5px}
+#ledger-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.stock-order{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding:12px;border:1px solid #546859;background:#21372e;border-radius:7px}
+.stock-order p,.stock-order button,.stock-order label:first-of-type{grid-column:1/-1}
+.stock-order p,.receipt{font-size:12px;color:#ecd3a1}
+.stock-order p:empty{display:none}
+.stock-order select{margin-top:4px}
+.stock-order label{min-width:0;margin:0}
+.receipt{padding:6px 0 10px;color:#b8e3ac}
+@media(max-width:560px){.stock-order{grid-template-columns:1fr}#ledger-tabs button{font-size:11px;padding:4px}}

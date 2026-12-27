@@ -1,3 +1,4 @@
+import {productionRows,orderForm,used,label,space} from "./economy.js";
 import {BUILDINGS} from "../systems/BuildingManager.js";
 import {fullName,isChild,occupation} from "../systems/Villagers.js";
 
@@ -39,7 +40,7 @@ export function bindLedger({session,calendar,renderer,inspect,selectPerson,place
   let current,page="stocks",last="",located=null;
   function show(next,item=null){
     located=item;
-    page=next;filter.value="";
+    page=next;filter.value="";filter.hidden=page==="trade"||page==="storage";
     for(const b of dialog.querySelectorAll("[data-page]"))b.setAttribute("aria-pressed",String(b.dataset.page===page));
     render();
   }
@@ -66,7 +67,26 @@ export function bindLedger({session,calendar,renderer,inspect,selectPerson,place
       }
       records.append(line);
     };
-    if(page==="stocks"){
+    if(page==="production"){
+      const lines=productionRows(v);
+      for(const {b,chain,status,missing,blocked} of lines){
+        const reason=missing.length?"Short by "+missing.join(" and "):"";
+        row(label(b),[chain,status,reason].filter(Boolean).join(" · "),()=>locate(b));
+      }
+      if(!lines.length)records.append(node("div","Build a workshop or gathering site to start production."));
+    }else if(page==="storage"||page==="trade"){
+      const trade=page==="trade";
+      records.append(orderForm(v,trade,message=>{
+        render();
+        const result=node("p",message);result.className="receipt";result.setAttribute("role","status");records.prepend(result);
+      }));
+      for(const b of v.sites){
+        const d=BUILDINGS[b.type];
+        if(b.npcTown||b.construction||!(trade?b.type==="trade-house":["Storage","Logistics"].includes(d.role)))continue;
+        const stock=Object.entries(b.inventory.output).filter(([,n])=>n>0).map(([name,n])=>n+" "+name);
+        row(label(b),[used(b)+"/"+d.capacity+" used",space(v,b)+" free",b.workerCount+(b.workerCount===1?" worker":" workers"),...stock].join(" · "),()=>locate(b));
+      }
+    }else if(page==="stocks"){
       row("Food portions",Math.floor(v.food)+" total · "+Math.floor(v.portions)+" ready to serve · "+Math.floor(v.food-v.portions)+" in buildings");
       row("Heat reserve",Math.floor(v.heatReserve)+" heat units · "+v.unheatedHearths+" unheated hearths");
       for(const item of stockRows(v)){
@@ -94,7 +114,7 @@ export function bindLedger({session,calendar,renderer,inspect,selectPerson,place
         });
       }
     }
-    if(!records.querySelector("div"))records.append(node("p",q?"No matching records.":"No records yet."));
+    if(!records.childElementCount)records.append(node("p",q?"No matching records.":"No records yet."));
     records.scrollTop=0;
   }
   el("open-ledger").onclick=()=>{
