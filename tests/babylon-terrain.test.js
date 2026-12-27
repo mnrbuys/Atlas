@@ -2,8 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { MAP_WIDTH,MAP_HEIGHT,TERRAIN_WIDTH,TERRAIN_HEIGHT,TERRAIN_TILE_SPAN,Biome } from "../src/config.js";
 import { geoToTile } from "../src/world/britain.js";
-import { toScene,fromScene,elevationAt,heightAt,visibleTerrainChunks,makeTerrainGeometry,RELIEF_PER_METRE,MAX_CHUNKS } from "../src/babylon/terrain-data.js";
-import { Batch,snapshotRoads } from "../src/babylon/geometry.js";
+import { toScene,fromScene,elevationAt,heightAt,visibleTerrainChunks,makeTerrainGeometry,meshHeightAt,makeDetailPixels,RELIEF_PER_METRE,MAX_CHUNKS } from "../src/babylon/terrain-data.js";
+import { Batch,snapshotRoads,joinedRibbon } from "../src/babylon/geometry.js";
+import { clipWetTriangle,makeLakeLevels,buildStandingWater } from "../src/babylon/water-geometry.js";
+import { buildArchitecture } from "../src/babylon/architecture.js";
 import { project } from "../src/world/grid.js";
 
 const terrain={land:new Uint8Array(TERRAIN_WIDTH*TERRAIN_HEIGHT).fill(1),elevation:new Float32Array(TERRAIN_WIDTH*TERRAIN_HEIGHT).fill(50),estuary:new Uint8Array(TERRAIN_WIDTH*TERRAIN_HEIGHT),biome:new Uint8Array(TERRAIN_WIDTH*TERRAIN_HEIGHT).fill(Biome.GRASSLAND)};
@@ -62,7 +64,7 @@ test("road snapshot retains original path coordinates and avoids duplicate long 
   assert.ok(!data.nearRoad(11,11));
 });
 
-test("placeholder geometry batches have valid positions, colours and triangles",()=>{
+test("procedural geometry batches have valid positions, colours and triangles",()=>{
   const b=new Batch();
   b.box(10,20,1,.5,.6,.2,[150,120,80]);
   b.roof(10,20,1.2,.55,.65,.2,[110,80,55]);
@@ -70,4 +72,71 @@ test("placeholder geometry batches have valid positions, colours and triangles",
   assert.ok(b.positions.every(Number.isFinite));
   assert.equal(b.colors.length,b.positions.length/3*4);
   assert.ok(b.indices.every(i=>i>=0&&i<b.positions.length/3));
+});
+
+test("the draped overlays sample the rendered triangle, not a bilinear surface",()=>{
+  const h=(u,v)=>u*v;
+  assert.equal(meshHeightAt(h,.25,.25,1),0);
+  assert.equal(meshHeightAt(h,.75,.75,1),.5);
+  assert.equal(meshHeightAt(h,1,1,1),1);
+});
+
+test("flat terrain and ground overlays both have upward Babylon winding",()=>{
+  const crossY=(data,i=0)=>{
+    const [a,b,c]=data.indices.slice(i,i+3).map(n=>data.positions.slice(n*3,n*3+3));
+    return (b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2]);
+  };
+  const mesh=makeTerrainGeometry(terrain,{u0:0,v0:0,u1:1,v1:1,step:1},()=>0);
+  assert.ok(crossY(mesh)<0);
+  assert.deepEqual(mesh.normals.slice(0,3).map(n=>n||0),[0,1,0]);
+  const batch=new Batch();
+  batch.face([[0,0,0],[1,0,0],[1,0,-1],[0,0,-1]],[100,100,100]);
+  assert.ok(crossY(batch)<0);
+});
+
+test("joined river ribbons reuse both corners through a bend",()=>{
+  const batch=joinedRibbon(new Batch(),()=>0,[[10,10],[11,10],[11,11]],.10,[60,110,120]);
+  const p=i=>batch.positions.slice(i*3,i*3+3);
+  assert.deepEqual(p(1),p(4));
+  assert.deepEqual(p(2),p(7));
+  assert.equal(batch.indices.length,12);
+  assert.ok(batch.positions.every(Number.isFinite));
+});
+
+test("clipped shoreline triangles preserve the wet side level at shared boundaries",()=>{
+  const a={u:0,v:0,edge:-1,y:2,sea:false},b={u:1,v:0,edge:1,y:6,sea:false},c={u:0,v:1,edge:1,y:8,sea:false};
+  const polygon=clipWetTriangle([a,b,c]);
+  assert.equal(polygon.length,3);
+  assert.ok(polygon.every(p=>p.y===2));
+  assert.ok(polygon.some(p=>p.u===.5&&p.v===0));
+  assert.ok(polygon.some(p=>p.u===0&&p.v===.5));
+  assert.equal(clipWetTriangle([b,c,{...b,u:2}]).length,0);
+  const batch=buildStandingWater({u0:0,v0:0,u1:1,v1:1,step:1},{wetAt:(u,v)=>({edge:u-.5,y:3,sea:false})},new Batch());
+  assert.ok(batch.indices.length>0);
+  assert.ok(batch.positions.filter((_,i)=>i%3===1).every(y=>y===3.006));
+});
+
+test("connected freshwater cells use one surveyed visual level; source elevation stays unchanged",()=>{
+  const lake=new Uint8Array(TERRAIN_WIDTH*2), elevation=new Float32Array(lake.length);
+  lake[1]=lake[2]=lake[TERRAIN_WIDTH+2]=lake[7]=1;
+  elevation[1]=10;elevation[2]=20;elevation[TERRAIN_WIDTH+2]=30;elevation[7]=90;
+  const before=elevation.slice(),levels=makeLakeLevels({lake,elevation});
+  assert.equal(levels.get(1),20*RELIEF_PER_METRE);
+  assert.equal(levels.get(TERRAIN_WIDTH+2),levels.get(1));
+  assert.equal(levels.get(7),90*RELIEF_PER_METRE);
+  assert.deepEqual(elevation,before);
+});
+
+test("terrain detail textures and architecture are deterministic, with no writes to model data",()=>{
+  const pixels=makeDetailPixels(16);
+  assert.equal(pixels.length,16*16*4);
+  assert.deepEqual(pixels,makeDetailPixels(16));
+  assert.ok(pixels.some((x,i)=>i%4===0&&x!==128));
+  const site=Object.freeze({id:77,type:"timber-church",u0:11,v0:12,u1:11.5,v1:12.75,rotation:0});
+  const a=new Batch(),b=new Batch();
+  buildArchitecture(a,site,()=>1,.25);buildArchitecture(b,site,()=>1,.25);
+  assert.ok(a.indices.length>200);
+  assert.deepEqual(a.positions,b.positions);
+  assert.deepEqual(a.colors,b.colors);
+  assert.ok(a.positions.every(Number.isFinite));
 });

@@ -5,7 +5,7 @@ import { BUILDINGS } from "../systems/BuildingManager.js";
 import { createPreviewWorld } from "./bootstrap.js";
 import { createBabylonRenderer } from "./renderer.js";
 import { elevationAt,sampleAt } from "./terrain-data.js";
-import { Biome } from "../config.js";
+import { Biome,MAP_HEIGHT } from "../config.js";
 
 const el=id=>document.getElementById(id);
 const status=el("loading"),canvas=el("scene"),select=el("places");
@@ -26,12 +26,20 @@ async function start() {
     el("scale").textContent=(halfHeight*2).toFixed(1)+" tiles across view height";
     el("atlas-view").setAttribute("aria-pressed",String(flat));
     el("iso-view").setAttribute("aria-pressed",String(!flat));
+    if(flat&&halfHeight>=MAP_HEIGHT*.55&&select.value!=="atlas") {
+      select.value="atlas";
+      el("inspect-title").textContent="Great Britain";
+      el("inspect-body").textContent="Original Atlas geography. Choose a settlement or zoom in to inspect the terrain.";
+    }
   });
+  const overview=document.createElement("option");
+  overview.value="atlas";overview.textContent="Great Britain — atlas overview";select.append(overview);
   for(const place of places) {
     const option=document.createElement("option");
     option.value=place.id;option.textContent=place.name+" — "+place.kind;select.append(option);
   }
   const placeAt=id=>{
+    if(id==="atlas"){fitAtlas();return;}
     const place=places.find(p=>p.id===id);
     if(!place)return;
     const town=towns.find(t=>t.name===place.name);
@@ -41,8 +49,13 @@ async function start() {
     el("inspect-title").textContent=place.name;
     el("inspect-body").textContent=town?town.sites.length+" buildings in the original generated settlement. Select the terrain to inspect a site.":place.kind+" · Original Atlas terrain.";
   };
+  const fitAtlas=()=>{
+    renderer.fit();select.value="atlas";
+    el("inspect-title").textContent="Great Britain";
+    el("inspect-body").textContent="Original Atlas geography. Choose a settlement or zoom in to inspect the terrain.";
+  };
   select.addEventListener("change",()=>placeAt(select.value));
-  el("fit").addEventListener("click",()=>renderer.fit());
+  el("fit").addEventListener("click",fitAtlas);
   el("atlas-view").addEventListener("click",()=>renderer.setFlat(true));
   el("iso-view").addEventListener("click",()=>renderer.setFlat(false));
   el("rotate").addEventListener("click",()=>renderer.turn());
@@ -56,7 +69,7 @@ async function start() {
   });
   el("world-count").textContent=towns.length+" towns · "+buildings.buildings.length+" buildings · "+fields.fields.length+" plots";
   el("controls").disabled=false;status.hidden=true;
-  if(query.get("place")==="atlas")renderer.fit();else placeAt(query.get("place")||"winchester");
+  if(query.get("place")==="atlas")fitAtlas();else placeAt(query.get("place")||"winchester");
   // Invalid URL place defaults to Winchester.
   if(query.get("place")&&!places.some(p=>p.id===query.get("place"))&&query.get("place")!=="atlas")placeAt("winchester");
 }

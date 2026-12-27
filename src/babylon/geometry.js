@@ -1,10 +1,10 @@
-import { MAP_WIDTH, MAP_HEIGHT, TERRAIN_WIDTH, TERRAIN_TILE_SPAN, TILE_HEIGHT, WOODLAND_BIOMES } from "../config.js";
-import { hash, mix } from "../math.js";
+import { MAP_WIDTH, MAP_HEIGHT, TERRAIN_WIDTH, TERRAIN_TILE_SPAN, TILE_HEIGHT, WOODLAND_BIOMES, Biome } from "../config.js";
+import { clamp, hash, mix, perlin } from "../math.js";
 import { riverHalfWidth } from "../world/channel-width.js";
-import { unproject, PLACEMENT_CELL_SIZE } from "../world/grid.js";
-import { fieldCells } from "../systems/field-shape.js";
-import { BUILDINGS } from "../systems/BuildingManager.js";
-import { toScene, heightAt, sampleAt } from "./terrain-data.js";
+import { project, unproject, PLACEMENT_CELL_SIZE } from "../world/grid.js";
+import { fieldCells, fieldPoly } from "../systems/field-shape.js";
+import { buildArchitecture } from "./architecture.js";
+import { toScene, heightAt, sampleAt, meshHeightAt } from "./terrain-data.js";
 
 const rgba = color => [...color.map(c=>c/255),1];
 const inside = (bounds,u,v)=>u>=bounds.u0 && u<bounds.u1 && v>=bounds.v0 && v<bounds.v1;
@@ -14,8 +14,8 @@ export class Batch {
   positions=[]; indices=[]; colors=[];
   face(points,color) {
     const n=this.positions.length/3;
-    for(const p of points) { this.positions.push(...p); this.colors.push(...rgba(color)); }
-    for(let i=1;i<points.length-1;i++) this.indices.push(n,n+i,n+i+1);
+    for(const [i,p] of points.entries()) { this.positions.push(...p); this.colors.push(...rgba(Array.isArray(color[0])?color[i]:color)); }
+    for(let i=1;i<points.length-1;i++) this.indices.push(n,n+i+1,n+i);
   }
   box(u,v,y,w,d,h,col,angle=0) {
     const at=(x,z,dy)=>toScene(u+x*Math.cos(angle)-z*Math.sin(angle),v+x*Math.sin(angle)+z*Math.cos(angle),y+dy);
@@ -34,92 +34,193 @@ export class Batch {
     const top=toScene(u,v,y+h);
     for(let i=0;i<segments;i++) {
       const a=i*2*Math.PI/segments,b=(i+1)*2*Math.PI/segments;
-      this.face([toScene(u+Math.cos(a)*r,v+Math.sin(a)*r,y),top,toScene(u+Math.cos(b)*r,v+Math.sin(b)*r,y)],col);
+      this.face([toScene(u+Math.cos(a)*r,v+Math.sin(a)*r,y),toScene(u+Math.cos(b)*r,v+Math.sin(b)*r,y),top],col);
+    }
+  }
+  append(other) {
+    const n=this.positions.length/3;
+    for(const p of other.positions)this.positions.push(p);
+    for(const c of other.colors)this.colors.push(c);
+    for(const index of other.indices)this.indices.push(index+n);
+    return this;
+  }
+  canopy(u,v,y,rx,rz,ry,col,seed=0,segments=7,rings=3) {
+    const at=(i,j)=>{
+      const phi=Math.PI*j/rings,a=Math.PI*2*(i%segments)/segments;
+      const r=Math.sin(phi)*(1+(hash(i%segments,j,seed)-.5)*.18);
+      return toScene(u+Math.cos(a)*rx*r,v+Math.sin(a)*rz*r,y+Math.cos(phi)*ry);
+    };
+    for(let j=0;j<rings;j++)for(let i=0;i<segments;i++){
+      const c=col.map(x=>Math.round(x*(.89+hash(i,j,seed+3)*.19)));
+      if(j===0)this.face([at(i,j),at(i+1,j+1),at(i,j+1)],c);
+      else if(j===rings-1)this.face([at(i,j),at(i+1,j),at(i,j+1)],c);
+      else this.face([at(i,j),at(i+1,j),at(i+1,j+1),at(i,j+1)],c);
     }
   }
 }
 
-// Ribbons follow the original channel curves and road centre lines. They
-// drape over the DEM; hydraulic beds and bridge deck profiles are later work.
-function ribbon(batch, terrain, points, halfWidth, color, offset) {
-  for(let i=1;i<points.length;i++) {
-    const a=points[i-1],b=points[i],du=b[0]-a[0],dv=b[1]-a[1],dist=Math.hypot(du,dv);
-    if(dist<1e-8) continue;
-    const steps=Math.max(1,Math.ceil(dist/.28));
-    const nx=-dv/dist*halfWidth,ny=du/dist*halfWidth;
-    const at=(t,sign)=> {
-      const u=mix(a[0],b[0],t)+nx*sign,v=mix(a[1],b[1],t)+ny*sign;
-      return toScene(u,v,heightAt(terrain,u,v)+offset);
-    };
-    for(let j=0;j<steps;j++) batch.face([at(j/steps,-1),at((j+1)/steps,-1),at((j+1)/steps,1),at(j/steps,1)],color);
+// Joined, miter-limited strip. Shared vertices at each bend prevent the
+// triangular holes that were visible in the first preview.
+export function joinedRibbon(batch,height,points,width,color,offset=.012) {
+  if(points.length<2)return batch;
+  const ends=[];
+  for(let i=0;i<points.length;i++){
+    const a=points[Math.max(0,i-1)],p=points[i],b=points[Math.min(points.length-1,i+1)];
+    const normal=(a,b)=>{const du=b[0]-a[0],dv=b[1]-a[1],d=Math.hypot(du,dv)||1;return [-dv/d,du/d];};
+    const n0=normal(i===0?p:a,i===0?b:p),n1=normal(i===points.length-1?a:p,i===points.length-1?p:b);
+    const sx=n0[0]+n1[0],sy=n0[1]+n1[1],length=Math.hypot(sx,sy)||1;
+    const nx=sx/length,ny=sy/length;
+    const half=typeof width==="function"?width(i):width;
+    const miter=Math.min(2.2,1/Math.max(.45,nx*n1[0]+ny*n1[1]));
+    ends.push([-1,1].map(sign=>{
+      const u=p[0]+nx*half*miter*sign,v=p[1]+ny*half*miter*sign;
+      return toScene(u,v,height(u,v)+offset);
+    }));
   }
+  for(let i=1;i<ends.length;i++)batch.face([ends[i-1][0],ends[i][0],ends[i][1],ends[i-1][1]],color);
+  return batch;
 }
 function curvePoints(curve) {
-  return Array.from({length:9},(_,i)=>{
-    const t=i/8,r=1-t;
+  return Array.from({length:13},(_,i)=>{
+    const t=i/12,r=1-t;
     return [0,1].map(k=>r**3*curve[0][k]+3*r*r*t*curve[1][k]+3*r*t*t*curve[2][k]+t**3*curve[3][k]);
   });
 }
 
-export function buildRivers(terrain,bounds) {
+export function buildRivers(terrain,bounds,world={},height=(u,v)=>heightAt(terrain,u,v),banks=null) {
   const batch=new Batch();
-  if(bounds.step>2) return batch;
+  if(bounds.step>2)return batch;
+  const surface=(u,v)=>meshHeightAt(height,u,v,bounds.step);
   const a=Math.ceil(bounds.u0/TERRAIN_TILE_SPAN-.5), b=Math.ceil(bounds.v0/TERRAIN_TILE_SPAN-.5);
   const c=Math.min(TERRAIN_WIDTH,Math.ceil(bounds.u1/TERRAIN_TILE_SPAN-.5));
   const d=Math.min(MAP_HEIGHT/TERRAIN_TILE_SPAN,Math.ceil(bounds.v1/TERRAIN_TILE_SPAN-.5));
-  for(let v=Math.max(0,b);v<d;v++) for(let u=Math.max(0,a);u<c;u++) {
-    const i=v*TERRAIN_WIDTH+u;
-    if(!terrain.channel[i] || terrain.downstream[i]<0 || (terrain.lake[i]&&terrain.lake[terrain.downstream[i]])) continue;
-    const curve=terrain.channelCurve(i);
-    const half=Math.max(.027,riverHalfWidth(terrain.flow[i])*TERRAIN_TILE_SPAN/TILE_HEIGHT);
-    ribbon(batch,terrain,curvePoints(curve),half,[72,125,129],.008);
+  for(let v=Math.max(0,b);v<d;v++)for(let u=Math.max(0,a);u<c;u++) {
+    const i=v*TERRAIN_WIDTH+u,next=terrain.downstream[i];
+    if(!terrain.channel[i]||next<0||(terrain.lake[i]&&terrain.lake[next]))continue;
+    const line=world.waterways?.centerline(i);
+    let points,width;
+    if(line?.length>1){
+      points=line.map(p=>unproject(p.x,p.y));
+      // Convert the actual projected normal displacement to the 3D grid.
+      const widths=line.map((p,j)=>{const a=points[j],b=unproject(p.x+p.nx*p.width,p.y+p.ny*p.width);return Math.max(.019,Math.hypot(a[0]-b[0],a[1]-b[1]));});
+      width=j=>widths[j];
+    }else{
+      points=curvePoints(terrain.channelCurve(i));
+      const w=Math.max(.027,riverHalfWidth(terrain.flow[i])*TERRAIN_TILE_SPAN/TILE_HEIGHT);
+      const end=Math.max(.027,riverHalfWidth(terrain.channel[next]?terrain.flow[next]:terrain.flow[i])*TERRAIN_TILE_SPAN/TILE_HEIGHT);
+      width=j=>mix(w,end,j/(points.length-1));
+    }
+    if(banks)joinedRibbon(banks,surface,points,j=>width(j)+Math.max(.018,width(j)*.14),[122,118,84],.009);
+    joinedRibbon(batch,surface,points,width,[58,112,115],.024);
+    // A small disc hides mismatched normals between adjacent original reaches.
+    const [eu,ev]=points.at(-1),r=width(points.length-1)*.94;
+    const ring=Array.from({length:10},(_,j)=>{const t=j*Math.PI*2/10,x=eu+Math.cos(t)*r,y=ev+Math.sin(t)*r;return toScene(x,y,surface(x,y)+.024);});
+    batch.face(ring,[58,112,115]);
   }
   return batch;
 }
 
-export function buildDetails(terrain,bounds,world) {
-  const batch=new Batch();
-  if(bounds.step>.5) return batch;
-  const {buildings,fields,roadManager}=world;
-  for(const site of buildings.buildings) {
-    const [u,v]=center(site);
-    if(!inside(bounds,u,v)) continue;
-    const def=BUILDINGS[site.type], stone=site.type.includes("stone"), y=heightAt(terrain,u,v);
-    const w=site.diagonal?site.modelU:site.u1-site.u0,d=site.diagonal?site.modelV:site.v1-site.v0;
-    const angle=site.diagonal?-Math.PI/4:0, h=Math.min(w,d)*.48;
-    batch.box(u,v,y,w*.85,d*.85,h,stone?[153,154,144]:[201,181,144],angle);
-    batch.roof(u,v,y+h,w*.94,d*.94,h*.68,stone?[100,98,88]:[111,82,55],angle);
-    if(def?.architecture==="church") batch.box(u,v,y+h*.95,w*.32,d*.27,h*.92,[155,147,129],angle);
-  }
-  for(const field of fields.fields) {
-    const [u,v]=center(field);
-    if(!inside(bounds,u,v)) continue;
-    for(const [x,z] of fieldCells(field)) {
-      const s=PLACEMENT_CELL_SIZE;
-      batch.face([[x,z],[x+s,z],[x+s,z+s],[x,z+s]].map(([a,b])=>toScene(a,b,heightAt(terrain,a,b)+.005)),
-        field.pastureType?[132,151,92]:[156,132,79]);
+function fieldGeometry(batch,props,field,height,detail) {
+  const pasture=field.pastureType, crop=field.crop;
+  const base=pasture?[126,143,87]:crop==="flax"?[144,155,103]:crop==="barley"?[182,156,89]:crop==="rye"?[149,137,83]:[168,147,91];
+  const face=(x,z,w,h,color,offset)=>batch.face([[x,z],[x+w,z],[x+w,z+h],[x,z+h]].map(([a,b])=>toScene(a,b,height(a,b)+offset)),color);
+  const s=PLACEMENT_CELL_SIZE;
+  for(const [x,z] of fieldCells(field)){
+    const seed=hash(Math.round(x*8),Math.round(z*8),42);
+    const color=base.map(c=>Math.round(c*(.94+seed*.1)));
+    face(x,z,s,s,color,.009);
+    if(!pasture){
+      const dark=color.map(c=>Math.round(c*.76));
+      for(let j=0;j<(detail?3:1);j++){
+        const width=s/(detail?3:1);
+        face(x+width*j+width*.30,z,width*.23,s,dark,.012);
+        face(x+width*j+width*.53,z,width*.20,s,color.map(c=>Math.min(255,c+16)),.014);
+      }
     }
   }
-  // Assign each segment to the chunk containing its midpoint.
-  for(const segment of world.roadSegments) {
-    const {a,b,color}=segment;
-    if(!inside(bounds,(a[0]+b[0])/2,(a[1]+b[1])/2)) continue;
-    ribbon(batch,terrain,[a,b],PLACEMENT_CELL_SIZE*.5,color,.009);
+  // Simple wooden paddock fencing, following the real plot outline.
+  if(pasture&&detail) {
+    const poly=fieldPoly(field);
+    for(let i=0;i<poly.length;i++){
+      const a=poly[i],b=poly[(i+1)%poly.length],len=Math.hypot(b[0]-a[0],b[1]-a[1]),count=Math.max(1,Math.ceil(len/.23));
+      for(let j=0;j<count;j++){
+        const t=j/count,u=mix(a[0],b[0],t),v=mix(a[1],b[1],t);
+        const nu=mix(a[0],b[0],(j+1)/count),nv=mix(a[1],b[1],(j+1)/count);
+        props.box(u,v,height(u,v),.015,.015,.065,[111,84,54]);
+        for(const h of [.025,.050])props.face([toScene(u,v,height(u,v)+h),toScene(nu,nv,height(nu,nv)+h),toScene(nu,nv,height(nu,nv)+h+.01),toScene(u,v,height(u,v)+h+.01)],[120,91,59]);
+      }
+    }
   }
-  // Deterministic woodland: 3D silhouettes, generated only in detailed chunks.
-  const stride=.45;
-  for(let j=Math.ceil(bounds.v0/stride);j*stride<bounds.v1;j++) for(let i=Math.ceil(bounds.u0/stride);i*stride<bounds.u1;i++) {
-    const u=(i+hash(i,j,1)*.8)*stride,v=(j+hash(i,j,2)*.8)*stride;
-    if(!inside(bounds,u,v) || u<0 || v<0 || u>=MAP_WIDTH || v>=MAP_HEIGHT) continue;
-    const id=sampleAt(terrain,u,v);
-    if(!WOODLAND_BIOMES.has(terrain.biome[id]) || terrain.channel[id] || hash(i,j,3)<.32) continue;
-    if(buildings.buildingAt(u,v)||fields.fieldAt(u,v)||world.nearRoad(u,v)) continue;
-    const y=heightAt(terrain,u,v), h=.08+hash(i,j,4)*.09;
-    batch.box(u,v,y,.022,.022,h*.65,[102,76,49]);
-    batch.cone(u,v,y+h*.3,h*.5,h,[70,106,57]);
-    batch.cone(u,v,y+h*.65,h*.36,h*.7,[91,124,65]);
+}
+
+function tree(batch,u,v,y,biome,i,j,detail) {
+  const r=hash(i,j,15),h=.12+r*.14,seed=Math.floor(hash(i,j,21)*100000);
+  const pine=biome===Biome.PINEWOOD||biome===Biome.UPLAND_BIRCH&&r<.30;
+  const base=pine?[63,101,70]:biome===Biome.BEECH_WOODLAND?[105,133,66]:biome===Biome.WET_WOODLAND?[70,119,73]:[78,119,63];
+  batch.box(u,v,y,.022,.021,h*.68,[105,77,48]);
+  if(pine){
+    batch.cone(u,v,y+h*.26,h*.35,h*.72,base,detail?8:5);
+    batch.cone(u,v,y+h*.58,h*.25,h*.56,base.map(x=>x+9),detail?8:5);
+  }else {
+    batch.canopy(u,v,y+h*.8,h*.43,h*.39,h*.43,base,seed,detail?8:5,detail?4:2);
+    if(detail){
+      batch.canopy(u+h*.22,v-h*.14,y+h*.77,h*.30,h*.29,h*.31,base.map(x=>x+8),seed+1,6,3);
+      batch.canopy(u-h*.21,v+h*.16,y+h*.70,h*.28,h*.31,h*.30,base.map(x=>x-7),seed+2,6,3);
+    }
   }
-  return batch;
+}
+
+export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>heightAt(terrain,u,v)) {
+  const ground=new Batch(),props=new Batch();
+  if(bounds.step>2)return {ground,props};
+  const height=(u,v)=>meshHeightAt(baseHeight,u,v,bounds.step);
+  const {buildings,fields}=world,detail=bounds.step<=.25;
+
+  if(bounds.step<=1){
+    for(const site of buildings.buildings) {
+      const [u,v]=center(site);if(inside(bounds,u,v))buildArchitecture(props,site,height,bounds.step);
+    }
+    for(const field of fields.fields) {
+      const [u,v]=center(field);if(inside(bounds,u,v))fieldGeometry(ground,props,field,height,detail);
+    }
+    for(const segment of world.roadSegments) {
+      const {a,b,color}=segment;if(!inside(bounds,(a[0]+b[0])/2,(a[1]+b[1])/2))continue;
+      const len=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(1,Math.ceil(len/.14));
+      const points=Array.from({length:n+1},(_,i)=>[mix(a[0],b[0],i/n),mix(a[1],b[1],i/n)]);
+      joinedRibbon(ground,height,points,PLACEMENT_CELL_SIZE*.63,color.map(x=>Math.round(x*.78)),.011);
+      joinedRibbon(ground,height,points,PLACEMENT_CELL_SIZE*.48,color,.016);
+      if(detail && segment.bridge){
+        const [u,v]=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+        props.box(u,v,height(u,v)+.025,PLACEMENT_CELL_SIZE*1.45,Math.min(len,.3),.035,[119,89,58],Math.atan2(b[1]-a[1],b[0]-a[0])-Math.PI/2);
+      }
+    }
+  }
+  // Dense broadleaf and conifer silhouettes in the original habitats. Use
+  // progressively sparser batches as the camera zooms out, plus occasional
+  // scrub in open grassland. Never plant visuals over existing game sites.
+  const stride=detail?.27:bounds.step<=.5?.44:bounds.step<=1?.80:1.3;
+  for(let j=Math.ceil(bounds.v0/stride)-1;j*stride<bounds.v1;j++)for(let i=Math.ceil(bounds.u0/stride)-1;i*stride<bounds.u1;i++){
+    const u=(i+.12+hash(i,j,1)*.75)*stride,v=(j+.12+hash(i,j,2)*.75)*stride;
+    if(!inside(bounds,u,v)||u<0||v<0||u>=MAP_WIDTH||v>=MAP_HEIGHT)continue;
+    const id=sampleAt(terrain,u,v),biome=terrain.biome[id],wood=WOODLAND_BIOMES.has(biome);
+    if(!terrain.land[id]||terrain.lake[id]||terrain.estuary[id])continue;
+    const patch=perlin(u*.48,v*.48,37);
+    if(wood ? hash(i,j,3)<.19+patch*.22 : !detail||hash(i,j,5)<.991||biome===Biome.MOUNTAIN||biome===Biome.CRAG)continue;
+    if(buildings.buildingAt(u,v)||fields.fieldAt(u,v)||world.nearRoad(u,v))continue;
+    if((terrain.streamDistance?.[id]??100)<35 || (terrain.coast?.[id]??100)<35 || (terrain.lakeDistance?.[id]??100)<35){
+      if(world.waterways){const [x,y]=project(u,v);if(world.waterways.waterDistance(x,y)<7)continue;}
+      else if(terrain.channel[id])continue;
+    }
+    const y=height(u,v);
+    if(wood)tree(props,u,v,y,biome,i,j,detail);
+    else props.canopy(u,v,y+.022,.04,.038,.037,[94,121,67],i+j,6,3);
+  }
+  return {ground,props};
+}
+
+export function buildDetails(terrain,bounds,world) {
+  const {ground,props}=buildDecorationLayers(terrain,bounds,world);
+  return ground.append(props);
 }
 
 export function snapshotRoads(roadManager) {
@@ -134,7 +235,8 @@ export function snapshotRoads(roadManager) {
     for(let j=0;j<steps;j++) {
       const point=t=>[mix(a[0],b[0],t),mix(a[1],b[1],t)];
       const p=point(j/steps),q=point((j+1)/steps);
-      const segment={a:p,b:q,color};
+      const bridge=section.bridges?.some(c=>{const x=unproject(...c.start),y=unproject(...c.end);const du=y[0]-x[0],dv=y[1]-x[1],len=du*du+dv*dv;const t=len?(((p[0]+q[0])/2-x[0])*du+((p[1]+q[1])/2-x[1])*dv)/len:0;return t>=0&&t<=1&&Math.hypot((p[0]+q[0])/2-x[0]-t*du,(p[1]+q[1])/2-x[1]-t*dv)<.12;});
+      const segment={a:p,b:q,color,bridge:Boolean(bridge)};
       roadSegments.push(segment);
       const key=(Math.floor((p[0]+q[0])/2))+","+(Math.floor((p[1]+q[1])/2));
       if(!buckets.has(key)) buckets.set(key,[]);

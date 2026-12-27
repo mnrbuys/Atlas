@@ -4,7 +4,9 @@ import {readFile} from "node:fs/promises";
 import assert from "node:assert/strict";
 import {createPreviewWorld} from "../src/babylon/bootstrap.js";
 import {visibleTerrainChunks,makeTerrainGeometry} from "../src/babylon/terrain-data.js";
-import {buildDetails,buildRivers,snapshotRoads} from "../src/babylon/geometry.js";
+import {Batch,buildDecorationLayers,buildRivers,snapshotRoads} from "../src/babylon/geometry.js";
+
+import {makeStandingSampler,buildStandingWater} from "../src/babylon/water-geometry.js";
 
 const fetch=globalThis.fetch;
 globalThis.fetch=async (url,...args)=>String(url).startsWith("file:")?new Response(await readFile(url)):fetch(url,...args);
@@ -18,16 +20,21 @@ try {
   assert.ok(winchester);
   const roads=snapshotRoads(world.roadManager);
   const chunks=visibleTerrainChunks(winchester.u,winchester.v,8,4.5);
-  const triangles=[0,0,0];
+  const sampler=makeStandingSampler(world.terrain,world.shoreline);
+  const triangles=[0,0,0,0,0];
+  const view={...world,...roads};
   for(const chunk of chunks){
-    const meshes=[makeTerrainGeometry(world.terrain,chunk),buildRivers(world.terrain,chunk),buildDetails(world.terrain,chunk,{...world,...roads})];
+    const banks=new Batch(),rivers=buildRivers(world.terrain,chunk,view,sampler.ground,banks);
+    const layers=buildDecorationLayers(world.terrain,chunk,view,sampler.ground);
+    const standing=buildStandingWater(chunk,sampler,new Batch());
+    const meshes=[makeTerrainGeometry(world.terrain,chunk,sampler.ground),rivers,banks.append(layers.ground),layers.props,standing];
     for(const [i,data] of meshes.entries()){
       assert.ok(data.positions.every(Number.isFinite));
       assert.ok(data.indices.every(n=>n>=0&&n<data.positions.length/3));
       triangles[i]+=data.indices.length/3;
     }
   }
-  assert.ok(triangles.every(n=>n>0));
+  assert.ok(triangles.slice(0,4).every(n=>n>0));
   console.log({towns:world.towns.length,buildings:world.buildings.buildings.length,plots:world.fields.fields.length,
     roadSections:world.roadManager.sections.size,chunks:chunks.length,triangles});
 } finally {

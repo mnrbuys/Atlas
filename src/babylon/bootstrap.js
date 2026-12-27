@@ -31,5 +31,5 @@ export async function createPreviewWorld(progress) {
     roadLayer.add(prepared);fields.setObstacles(landObstacles);
   });
   const towns=foundTowns(buildings,roadManager,roads);
-  return {terrain,fields,buildings,roadManager,towns};
+  return {terrain,shoreline,waterways,fields,buildings,roadManager,towns};
 }
