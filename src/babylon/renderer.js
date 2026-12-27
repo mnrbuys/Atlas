@@ -1,10 +1,13 @@
 import { MAP_WIDTH, MAP_HEIGHT } from "../config.js";
 import { clamp } from "../math.js";
-import { makeTerrainGeometry, visibleTerrainChunks, heightAt, toScene, fromScene, DEEP_SEA_RGB } from "./terrain-data.js";
+import { makeTerrainGeometry, visibleTerrainChunks, heightAt, meshHeightAt, toScene, fromScene, DEEP_SEA_RGB } from "./terrain-data.js";
 import { Batch, buildRivers, buildDecorationLayers, snapshotRoads } from "./geometry.js";
 
 import { makeStandingSampler,buildStandingWater } from "./water-geometry.js";
 import { createAtlasMaterials } from "./materials.js";
+import { affectedChunk,boundsForPoints,MAX_PLACEMENT_STEP } from "./placement.js";
+import { placementGeometry } from "./placement-geometry.js";
+import { unproject } from "../world/grid.js";
 
 export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},options={}) {
   const engine=options.engine??new B.Engine(canvas,true,{preserveDrawingBuffer:false,stencil:true,adaptToDeviceRatio:false});
@@ -41,7 +44,20 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   let flat=true,dirty=true,queued=true,drag=null,disposed=false,keys=new Set();
   let last=performance.now();
   let stats={chunks:0,triangles:0,step:0};
-  let activeStep=null;
+  let activeStep=null, refreshQueue=new Set(), onHover=()=>{}, onPick=()=>{}, onKey=()=>false;
+  let pointer=null, preview=null, overlayMeshes=[], overlayDirty=false,placementActive=false;
+  const overlayMaterial=(name,opacity)=>{
+    const m=new B.ShaderMaterial(name,scene,{
+      vertexSource:`precision highp float; attribute vec3 position; attribute vec4 color;
+        uniform mat4 worldViewProjection; varying vec4 vColor;
+        void main(){vColor=color;gl_Position=worldViewProjection*vec4(position,1.);}`,
+      fragmentSource:`precision highp float; varying vec4 vColor; uniform float opacity;
+        void main(){gl_FragColor=vec4(vColor.rgb,opacity);}`
+    },{attributes:["position","color"],uniforms:["worldViewProjection","opacity"],needAlphaBlending:true});
+    m.setFloat("opacity",opacity);m.backFaceCulling=false;m.disableDepthWrite=true;
+    return m;
+  };
+  const fillMaterial=overlayMaterial("Placement footprint",.30),edgeMaterial=overlayMaterial("Placement boundary",.82),ghostMaterial=overlayMaterial("Building blueprint",.43);
   const listen=(target,type,callback,options={})=>target.addEventListener(type,callback,{...options,signal:handlers.signal});
   const aspect=()=>Math.max(.25,engine.getRenderWidth()/Math.max(1,engine.getRenderHeight()));
   function mesh(name,data,material,pickable) {
@@ -55,48 +71,98 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     m.material=material;m.isPickable=pickable;m.receiveShadows=material===earth||material===ground||material===details;m.freezeWorldMatrix();
     return m;
   }
+  function removeMesh(m){shadows?.removeShadowCaster(m);m.dispose();}
   function disposeChunk(id,entry) {
-    for(const m of entry.meshes){shadows?.removeShadowCaster(m);m.dispose();}
-    chunks.delete(id);
+    for(const m of [...entry.base,...entry.decor])removeMesh(m);
+    chunks.delete(id);refreshQueue.delete(id);
   }
+  const allMeshes=entry=>[...entry.base,...entry.decor];
+  function rebuildDecoration(entry,enabled=true) {
+    const c=entry.bounds,h=c.step<=2?sampler.ground:baseHeight;
+    const {ground:roads,props}=buildDecorationLayers(terrain,c,viewWorld,h);
+    const next=[];
+    if(roads.indices.length)next.push(mesh("ground:"+c.key,roads,ground,false));
+    if(props.indices.length){
+      const m=mesh("settlement:"+c.key,props,details,false);next.push(m);
+      shadows?.addShadowCaster(m);
+    }
+    for(const m of next)m.setEnabled(enabled);
+    for(const m of entry.decor)removeMesh(m);
+    entry.decor=next;
+    entry.triangles=entry.baseTriangles+(roads.indices.length+props.indices.length)/3;
+  }
+  function buildChunk(c,enabled){
+    const h=c.step<=2?sampler.ground:baseHeight;
+    const geo=makeTerrainGeometry(terrain,c,h),banks=new Batch();
+    const rivers=buildRivers(terrain,c,viewWorld,h,banks);
+    const standing=buildStandingWater(c,sampler,new Batch());
+    const base=[mesh("land:"+c.key,geo,earth,true)];
+    if(banks.indices.length)base.push(mesh("banks:"+c.key,banks,ground,false));
+    if(rivers.indices.length)base.push(mesh("rivers:"+c.key,rivers,water,false));
+    if(standing.indices.length)base.push(mesh("standing:"+c.key,standing,water,false));
+    const entry={bounds:c,step:c.step,base,decor:[],baseTriangles:(geo.indices.length+banks.indices.length+rivers.indices.length+standing.indices.length)/3};
+    for(const m of base)m.setEnabled(enabled);
+    rebuildDecoration(entry,enabled);
+    return entry;
+  }
+  function invalidate(bounds,roadsChanged=false) {
+    if(roadsChanged)Object.assign(viewWorld,snapshotRoads(world.roadManager));
+    for(const [id,entry] of chunks)if(affectedChunk(entry.bounds,bounds))refreshQueue.add(id);
+    queued=true;
+  }
+  for(const manager of [world.buildings,world.fields])
+    listen(manager,"footprintchange",({detail})=>invalidate(detail));
+  listen(world.buildings,"appearancechange",()=>invalidate(null));
+  listen(world.roadManager,"roadplaced",({detail:{prepared}})=>invalidate(boundsForPoints(prepared.points.map(p=>unproject(...p))),true));
+  listen(world.roadManager,"roaddemolished",({detail:section})=>invalidate(boundsForPoints(section.points.map(p=>unproject(...p))),true));
   function updateChunks() {
     const want=visibleTerrainChunks(u,v,halfHeight*aspect(),halfHeight);
     const targetStep=want[0]?.step??1,ids=new Set(want.map(c=>c.key));
     const switching=activeStep!==null&&activeStep!==targetStep;
     for(const [id,entry] of chunks)
       if(!ids.has(id)&&!(switching&&entry.step===activeStep))disposeChunk(id,entry);
-    const missing=want.filter(c=>!chunks.has(c.key))
-      .sort((a,b)=>Math.hypot((a.u0+a.u1)/2-u,(a.v0+a.v1)/2-v)-Math.hypot((b.u0+b.u1)/2-u,(b.v0+b.v1)/2-v));
-    for(const c of missing.slice(0,4)) {
-      const h=c.step<=2?sampler.ground:baseHeight;
-      const geo=makeTerrainGeometry(terrain,c,h), banks=new Batch();
-      const rivers=buildRivers(terrain,c,viewWorld,h,banks);
-      const standing=buildStandingWater(c,sampler,new Batch());
-      const {ground:roads,props}=buildDecorationLayers(terrain,c,viewWorld,h);
-      banks.append(roads);
-      const meshes=[mesh("land:"+c.key,geo,earth,true)];
-      if(banks.indices.length)meshes.push(mesh("ground:"+c.key,banks,ground,false));
-      if(rivers.indices.length)meshes.push(mesh("rivers:"+c.key,rivers,water,false));
-      if(standing.indices.length)meshes.push(mesh("standing:"+c.key,standing,water,false));
-      if(props.indices.length){
-        const m=mesh("settlement:"+c.key,props,details,false);meshes.push(m);
-        shadows?.addShadowCaster(m);
-      }
-      if(switching)for(const m of meshes)m.setEnabled(false);
-      chunks.set(c.key,{step:c.step,meshes,triangles:(geo.indices.length+banks.indices.length+rivers.indices.length+standing.indices.length+props.indices.length)/3});
+    const distance=c=>Math.hypot((c.u0+c.u1)/2-u,(c.v0+c.v1)/2-v);
+    const missing=want.filter(c=>!chunks.has(c.key)).sort((a,b)=>distance(a)-distance(b));
+    // Keep terrain and waterways intact for model-side changes. Rebuild only
+    // the affected decoration batches, swap each atomically, and use the
+    // same four-chunk budget shared with the camera's streaming work.
+    const refresh=[...refreshQueue].filter(id=>chunks.has(id)).sort((a,b)=>distance(chunks.get(a).bounds)-distance(chunks.get(b).bounds));
+    let budget=4;
+    for(const id of refresh.slice(0,budget)){
+      const entry=chunks.get(id);
+      rebuildDecoration(entry,entry.step===activeStep||!switching);
+      refreshQueue.delete(id);budget--;
     }
-    queued=missing.length>4;
-    // Stage a new LOD out of sight until all its desired chunks have loaded,
-    // then swap as one unit, avoiding the large black/sea-coloured holes.
-    if(!queued){
+    for(const c of missing.slice(0,budget))chunks.set(c.key,buildChunk(c,!switching));
+    const missingPending=missing.length>budget;
+    queued=missingPending||refreshQueue.size>0;
+    if(!missingPending){
       for(const [id,entry] of chunks) {
         if(!ids.has(id))disposeChunk(id,entry);
-        else for(const m of entry.meshes)m.setEnabled(true);
+        else for(const m of allMeshes(entry))m.setEnabled(true);
       }
+      if(activeStep!==targetStep)overlayDirty=true;
       activeStep=targetStep;
     }else if(!switching)activeStep=targetStep;
     const active=[...chunks.values()].filter(entry=>entry.step===activeStep);
     stats={chunks:active.length,triangles:active.reduce((n,x)=>n+x.triangles,0),step:activeStep??targetStep};
+  }
+  function renderOverlay(){
+    if(!overlayDirty)return;
+    overlayDirty=false;
+    for(const m of overlayMeshes)removeMesh(m);
+    overlayMeshes=[];
+    if(!preview||activeStep===null||activeStep>MAX_PLACEMENT_STEP)return;
+    const h=(u,v)=>meshHeightAt(sampler.ground,u,v,activeStep);
+    const geometry=placementGeometry(preview,h,activeStep);
+    for(const [name,data,mat] of [["footprint",geometry.fill,fillMaterial],["edges",geometry.edges,edgeMaterial],["ghost",geometry.ghost,ghostMaterial]]){
+      if(!data.indices.length)continue;
+      const m=mesh("preview:"+name,data,mat,false);
+      m.renderingGroupId=1;
+      // Keep the depth buffer to occlude the draped footprint behind hills.
+      scene.setRenderingAutoClearDepthStencil(1,false);
+      overlayMeshes.push(m);
+    }
   }
   function setView() {
     u=clamp(u,0,MAP_WIDTH);v=clamp(v,0,MAP_HEIGHT);
@@ -133,30 +199,36 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   function fit() { jump(MAP_WIDTH/2,MAP_HEIGHT/2,Math.max(MAP_HEIGHT/2,MAP_WIDTH/(2*aspect()))*1.20,true); }
   function pick(event) {
     const rect=canvas.getBoundingClientRect(),x=(event.clientX-rect.left)*engine.getRenderWidth()/rect.width,y=(event.clientY-rect.top)*engine.getRenderHeight()/rect.height;
-    const hit=scene.pick(x,y,m=>m.name.startsWith("land:"),false,camera);
+    const hit=scene.pick(x,y,m=>m.name.startsWith("land:")&&m.isEnabled(),false,camera);
     return hit?.hit?fromScene(hit.pickedPoint.x,hit.pickedPoint.z):null;
   }
-  let onPick=()=>{};
   listen(canvas,"pointerdown",e=>{
-    if(e.button!==0)return;canvas.focus();canvas.setPointerCapture(e.pointerId);
+    if(e.button!==0||!e.isPrimary)return;canvas.focus();canvas.setPointerCapture(e.pointerId);
     drag={id:e.pointerId,x:e.clientX,y:e.clientY,total:0};
   });
   listen(canvas,"pointermove",e=>{
-    if(drag?.id!==e.pointerId)return;
+    if(!e.isPrimary)return;
+    pointer={clientX:e.clientX,clientY:e.clientY};
+    if(!drag){if(placementActive)onHover(pick(pointer));return;}
+    if(drag.id!==e.pointerId)return;
     const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
     drag.total+=Math.abs(dx)+Math.abs(dy);
     drag.x=e.clientX;drag.y=e.clientY;pan(dx,dy);
   });
   listen(canvas,"pointerup",e=>{
     if(drag?.id!==e.pointerId)return;
-    if(drag.total<5){const p=pick(e);if(p)onPick(...p);}
-    drag=null;
+    const clicked=drag.total<5;drag=null;
+    pointer=e.pointerType==="touch"?null:{clientX:e.clientX,clientY:e.clientY};
+    if(clicked){const p=pick(e);if(p)onPick(...p);}
+    if(pointer&&placementActive)onHover(pick(pointer));
   });
-  listen(canvas,"pointercancel",()=>{drag=null;});
+  listen(canvas,"pointercancel",()=>{drag=null;pointer=null;onHover(null);});
+  listen(canvas,"pointerleave",()=>{pointer=null;onHover(null);});
   listen(canvas,"wheel",e=>{
     e.preventDefault();halfHeight*=Math.exp(clamp(e.deltaY,-500,500)*.0015);dirty=true;
   },{passive:false});
   listen(canvas,"keydown",e=>{
+    if(onKey(e)){e.preventDefault();return;}
     const key=e.key.toLowerCase();
     if(["w","a","s","d","arrowup","arrowdown","arrowleft","arrowright","r","+","-","q","e"].includes(key)){
       e.preventDefault();keys.add(key);
@@ -176,9 +248,11 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     const dx=(keys.has("a")||keys.has("arrowleft")?1:0)-(keys.has("d")||keys.has("arrowright")?1:0);
     const dy=(keys.has("w")||keys.has("arrowup")?1:0)-(keys.has("s")||keys.has("arrowdown")?1:0);
     if(dx||dy)pan(dx*dt*canvas.clientHeight*.7,dy*dt*canvas.clientHeight*.7);
-    const renderNeeded=dirty||queued||halfHeight<=100;
+    const moved=dirty,renderNeeded=dirty||queued||overlayDirty||halfHeight<=100;
     if(dirty)setView();
     else if(queued){updateChunks();onChange({u,v,halfHeight,flat,...stats});}
+    if(moved&&pointer&&!drag&&placementActive)onHover(pick(pointer));
+    renderOverlay();
     if(halfHeight<=100)water.setFloat("time",(now-started)/1000);
     if(renderNeeded)scene.render();
   }
@@ -190,6 +264,11 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     setFlat(value){flat=value;dirty=true;},
     turn(){flat=false;bearing+=Math.PI/4;dirty=true;},
     onPick(fn){onPick=fn;},
+    onHover(fn){onHover=fn;},
+    onKey(fn){onKey=fn;},
+    setPreview(data){preview=data;overlayDirty=true;},
+    setPlacementActive(value){placementActive=value;},
+    focusPlacement(){if(halfHeight>6){halfHeight=4.5;dirty=true;}},
     dispose(){disposed=true;handlers.abort();engine.stopRenderLoop();scene.dispose();engine.dispose();},
   };
 }

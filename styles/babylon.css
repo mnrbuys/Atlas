@@ -32,3 +32,24 @@ p{margin:0;line-height:1.5}
 #loading[hidden]{display:none}
 #loading.error{background:#563b31}
 @media(max-width:700px){.bar{top:7px;left:7px;right:7px;padding:8px}.brand strong{font-size:20px}.mark{font-size:25px}.return{font-size:11px;padding:6px}.panel{top:auto;bottom:59px;left:7px;width:min(235px,calc(100vw - 14px));padding:10px;max-height:49dvh;overflow:auto}.status{bottom:7px;left:7px;right:7px;font-size:10px;padding:7px}.help{display:none}.note{font-size:10px}}
+
+.construction-panel{position:fixed;top:98px;right:16px;width:min(294px,calc(100vw - 32px));max-height:calc(100dvh - 168px);overflow:auto;background:#21271cf5;border:1px solid #706c4f;box-shadow:0 8px 24px #1f241b44;padding:14px;border-radius:5px}
+[hidden]{display:none!important}
+.tool-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.tool-tabs button{padding:8px 4px;font-size:12px}
+#placement-draft{border-top:1px solid #706c4f;margin-top:12px;padding-top:12px}
+#placement-draft label:not(:first-child){margin-top:10px}
+.readout{display:flex;align-items:center;justify-content:center;padding:0 12px;min-width:58px;background:#242e24;border:1px solid #666d54;border-radius:3px;color:#e6dabb;font-variant-numeric:tabular-nums}
+.spec{font-size:12px;color:#c5bfa8;margin-top:9px}
+#placement-status{margin-top:12px;border-left:3px solid #aaa17e;background:#313a2b;padding:10px;font-size:12px;min-height:54px}
+#placement-status[data-state=valid]{border-color:#a6cc83;color:#dfedcd;background:#354331}
+#placement-status[data-state=invalid]{border-color:#db897a;color:#ffd2c4;background:#49352d}
+#placement-status[data-state=done]{border-color:#c6ab6d;color:#f2e5be}
+.primary:not(:disabled){background:#a48b55;border-color:#dec18a;color:#1f271c;font-weight:650}
+.primary:not(:disabled):hover{background:#dec18a}
+.wide{width:100%;margin-top:6px;font-size:12px}
+.session-summary{display:flex;align-items:center;justify-content:space-between;gap:7px;border-top:1px solid #706c4f;margin-top:12px;padding-top:11px;font-size:11px;color:#c5bfa8}
+.session-summary button{padding:6px 9px;font-size:11px;flex-shrink:0}
+#scene.placing{cursor:crosshair}
+button:disabled{cursor:not-allowed}
+@media(max-width:700px){.construction-panel{top:59px;right:7px;width:min(235px,calc(100vw - 14px));padding:10px;max-height:47dvh}.tool-tabs button{font-size:11px;padding:7px 2px}.construction-panel legend{font-size:18px}.session-summary{font-size:10px}}

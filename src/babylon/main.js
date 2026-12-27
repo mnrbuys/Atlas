@@ -1,10 +1,12 @@
 import { places } from "../world/geography.js";
 import { tileToGeo } from "../world/britain.js";
-import { unproject } from "../world/grid.js";
+import { unproject,project } from "../world/grid.js";
 import { BUILDINGS } from "../systems/BuildingManager.js";
 import { createPreviewWorld } from "./bootstrap.js";
 import { createBabylonRenderer } from "./renderer.js";
 import { elevationAt,sampleAt } from "./terrain-data.js";
+import { bindPlacementPanel } from "./placement-ui.js";
+import { ROAD_SURFACES } from "../world/roads.js";
 import { Biome,MAP_HEIGHT } from "../config.js";
 
 const el=id=>document.getElementById(id);
@@ -19,6 +21,7 @@ async function start() {
   const {terrain,towns,buildings,fields}=world;
   status.textContent="Preparing 3D meshes…";
   await new Promise(resolve=>setTimeout(resolve,30));
+  let placement=null;
   const renderer=createBabylonRenderer(B,canvas,terrain,world,({u,v,halfHeight,flat,chunks,triangles,step})=>{
     const [lon,lat]=tileToGeo(u,v);
     el("position").textContent=lat.toFixed(3)+"° N · "+Math.abs(lon).toFixed(3)+"° "+(lon<0?"W":"E");
@@ -26,6 +29,7 @@ async function start() {
     el("scale").textContent=(halfHeight*2).toFixed(1)+" tiles across view height";
     el("atlas-view").setAttribute("aria-pressed",String(flat));
     el("iso-view").setAttribute("aria-pressed",String(!flat));
+    placement?.viewChanged(step,halfHeight);
     if(flat&&halfHeight>=MAP_HEIGHT*.55&&select.value!=="atlas") {
       select.value="atlas";
       el("inspect-title").textContent="Great Britain";
@@ -54,20 +58,41 @@ async function start() {
     el("inspect-title").textContent="Great Britain";
     el("inspect-body").textContent="Original Atlas geography. Choose a settlement or zoom in to inspect the terrain.";
   };
-  select.addEventListener("change",()=>placeAt(select.value));
-  el("fit").addEventListener("click",fitAtlas);
+  select.addEventListener("change",()=>{placement?.cancel();placeAt(select.value);});
+  el("fit").addEventListener("click",()=>{placement?.cancel();fitAtlas();});
   el("atlas-view").addEventListener("click",()=>renderer.setFlat(true));
   el("iso-view").addEventListener("click",()=>renderer.setFlat(false));
   el("rotate").addEventListener("click",()=>renderer.turn());
   el("zoom-in").addEventListener("click",()=>renderer.zoom(.72));
   el("zoom-out").addEventListener("click",()=>renderer.zoom(1.4));
-  renderer.onPick((u,v)=>{
+  const updateCount=()=>{
+    el("world-count").textContent=towns.length+" towns · "+buildings.buildings.length+" buildings · "+fields.fields.length+" plots"+(buildings.projects.size?" · "+buildings.projects.size+" queued":"");
+  };
+  const inspect=(u,v)=>{
     const id=sampleAt(terrain,u,v),site=buildings.buildingAt(u,v),field=fields.fieldAt(u,v);
     const [lon,lat]=tileToGeo(u,v);
-    el("inspect-title").textContent=site?BUILDINGS[site.type]?.name??site.type:field?field.name??"Field":names[terrain.biome[id]]??"Terrain";
-    el("inspect-body").textContent=(site?"Original building footprint. ":field?"Original designated plot. ":"")+Math.round(elevationAt(terrain,u,v))+" m elevation · tile "+u.toFixed(2)+", "+v.toFixed(2)+" · "+lat.toFixed(4)+"°, "+lon.toFixed(4)+"°";
+    const section=site||field?null:world.roadManager.pick(...project(u,v),4);
+    el("inspect-title").textContent=site?BUILDINGS[site.type]?.name??site.type:field?field.name??"Field":section?(ROAD_SURFACES[section.road.surface]?.label??"Road")+" road":names[terrain.biome[id]]??"Terrain";
+    const details=site?site.construction?"Construction queued · "+Math.floor(site.completion)+"% complete. ":site.npcTown?"Original settlement building. ":"Building. ":field?field.stage+" · "+(field.pastureType?"Pasture. ":"Field. "):section?"Road section. ":"";
+    el("inspect-body").textContent=details+Math.round(elevationAt(terrain,u,v))+" m elevation · tile "+u.toFixed(2)+", "+v.toFixed(2)+" · "+lat.toFixed(4)+"°, "+lon.toFixed(4)+"°";
+  };
+  placement=bindPlacementPanel(world,renderer,{
+    onChange:updateCount,
+    onStart:()=>{if(select.value==="atlas")placeAt("winchester");},
+    onResult:result=>{
+      if(result.kind==="undo"){
+        el("inspect-title").textContent="Placement removed";
+        el("inspect-body").textContent="The last session change was undone.";
+      }else if(result.kind==="road"){
+        el("inspect-title").textContent=(ROAD_SURFACES[result.site.surface]?.label??"Road")+" road";
+        el("inspect-body").textContent="Road laid · "+result.site.sectionList.length+" section(s) · "+result.site.bridges+" bridge(s).";
+      }else inspect((result.site.u0+result.site.u1)/2,(result.site.v0+result.site.v1)/2);
+    }
   });
-  el("world-count").textContent=towns.length+" towns · "+buildings.buildings.length+" buildings · "+fields.fields.length+" plots";
+  renderer.onPick((u,v)=>{if(!placement.pick([u,v]))inspect(u,v);});
+  renderer.onHover(point=>placement.hover(point));
+  renderer.onKey(event=>placement.key(event));
+  updateCount();
   el("controls").disabled=false;status.hidden=true;
   if(query.get("place")==="atlas")fitAtlas();else placeAt(query.get("place")||"winchester");
   // Invalid URL place defaults to Winchester.

@@ -30,6 +30,9 @@ export async function createPreviewWorld(progress) {
   roadManager.addEventListener("roadplaced",({detail:{prepared}})=>{
     roadLayer.add(prepared);fields.setObstacles(landObstacles);
   });
+  roadManager.addEventListener("roaddemolished",({detail:section})=>{
+    roadLayer.remove(section);fields.setObstacles(landObstacles);
+  });
   const towns=foundTowns(buildings,roadManager,roads);
   return {terrain,shoreline,waterways,fields,buildings,roadManager,towns};
 }

@@ -1,5 +1,7 @@
-import { BUILDINGS, entranceEdge } from "../systems/BuildingManager.js";
+import { BUILDINGS, entranceEdge, buildingCells, constructionPhase } from "../systems/BuildingManager.js";
 import { hash } from "../math.js";
+import { fieldPoly } from "../systems/field-shape.js";
+import { PLACEMENT_CELL_SIZE as CELL } from "../world/grid.js";
 import { toScene } from "./terrain-data.js";
 
 const tint=(color,amount)=>color.map(c=>Math.max(0,Math.min(255,Math.round(c*amount))));
@@ -73,8 +75,32 @@ function roof(batch,frame,w,d,y,h,col,gable,detail,seed) {
   batch.face([at(-ridge,-d/2,1.005),at(ridge,-d/2,1.005),at(ridge,d/2,1.005),at(-ridge,d/2,1.005)],tint(col,.72));
 }
 
+// Reserved land is not a finished building. Use the same construction
+// phase already exposed by the model; do not advance it from the renderer.
+function constructionSite(batch,site,height) {
+  const phase=constructionPhase(site), color=phase===1?[152,121,83]:[144,136,117];
+  for(const [u,v] of buildingCells(site)) {
+    batch.face([[u,v],[u+CELL,v],[u+CELL,v+CELL],[u,v+CELL]].map(([x,z])=>toScene(x,z,height(x,z)+.017)),color);
+  }
+  const poly=fieldPoly(site);
+  for(let i=0;i<poly.length;i++){
+    const a=poly[i],b=poly[(i+1)%poly.length],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    const n=Math.max(1,Math.ceil(len/.19));
+    for(let j=0;j<n;j++){
+      const u=a[0]+(b[0]-a[0])*j/n,v=a[1]+(b[1]-a[1])*j/n;
+      const y=height(u,v),h=phase===1?.075:phase===2?.18:.25;
+      batch.box(u,v,y+.014,.018,.018,h,[97,72,42]);
+      const x=a[0]+(b[0]-a[0])*(j+1)/n,z=a[1]+(b[1]-a[1])*(j+1)/n;
+      batch.face([toScene(u,v,y+h*.55),toScene(x,z,height(x,z)+h*.55),
+        toScene(x,z,height(x,z)+h*.55+.009),toScene(u,v,y+h*.55+.009)],[129,97,56]);
+    }
+  }
+  const [u,v]=[(site.u0+site.u1)/2,(site.v0+site.v1)/2];
+  batch.box(u,v,height(u,v)+.02,.09,.12,.035,[173,153,114]);
+}
 export function buildArchitecture(batch,site,height,step) {
   const def=BUILDINGS[site.type];if(!def)return;
+  if(site.construction){constructionSite(batch,site,height);return;}
   const u=(site.u0+site.u1)/2,v=(site.v0+site.v1)/2;
   let w=(site.diagonal?site.modelU:site.u1-site.u0)*.82;
   let d=(site.diagonal?site.modelV:site.v1-site.v0)*.82;

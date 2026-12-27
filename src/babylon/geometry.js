@@ -120,16 +120,18 @@ export function buildRivers(terrain,bounds,world={},height=(u,v)=>heightAt(terra
   return batch;
 }
 
-function fieldGeometry(batch,props,field,height,detail) {
+function fieldGeometry(batch,props,field,height,detail,bounds) {
   const pasture=field.pastureType, crop=field.crop;
-  const base=pasture?[126,143,87]:crop==="flax"?[144,155,103]:crop==="barley"?[182,156,89]:crop==="rye"?[149,137,83]:[168,147,91];
+  const idle=field.stage==="Unplowed"||crop==="fallow";
+  const base=pasture?[126,143,87]:idle?[132,129,92]:crop==="flax"?[144,155,103]:crop==="barley"?[182,156,89]:crop==="rye"?[149,137,83]:[168,147,91];
   const face=(x,z,w,h,color,offset)=>batch.face([[x,z],[x+w,z],[x+w,z+h],[x,z+h]].map(([a,b])=>toScene(a,b,height(a,b)+offset)),color);
   const s=PLACEMENT_CELL_SIZE;
   for(const [x,z] of fieldCells(field)){
+    if(!inside(bounds,x+s/2,z+s/2))continue;
     const seed=hash(Math.round(x*8),Math.round(z*8),42);
     const color=base.map(c=>Math.round(c*(.94+seed*.1)));
     face(x,z,s,s,color,.009);
-    if(!pasture){
+    if(!pasture&&!idle){
       const dark=color.map(c=>Math.round(c*.76));
       for(let j=0;j<(detail?3:1);j++){
         const width=s/(detail?3:1);
@@ -146,6 +148,7 @@ function fieldGeometry(batch,props,field,height,detail) {
       for(let j=0;j<count;j++){
         const t=j/count,u=mix(a[0],b[0],t),v=mix(a[1],b[1],t);
         const nu=mix(a[0],b[0],(j+1)/count),nv=mix(a[1],b[1],(j+1)/count);
+        if(!inside(bounds,(u+nu)/2,(v+nv)/2))continue;
         props.box(u,v,height(u,v),.015,.015,.065,[111,84,54]);
         for(const h of [.025,.050])props.face([toScene(u,v,height(u,v)+h),toScene(nu,nv,height(nu,nv)+h),toScene(nu,nv,height(nu,nv)+h+.01),toScene(u,v,height(u,v)+h+.01)],[120,91,59]);
       }
@@ -181,7 +184,7 @@ export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>hei
       const [u,v]=center(site);if(inside(bounds,u,v))buildArchitecture(props,site,height,bounds.step);
     }
     for(const field of fields.fields) {
-      const [u,v]=center(field);if(inside(bounds,u,v))fieldGeometry(ground,props,field,height,detail);
+      if(field.u1>=bounds.u0&&field.u0<=bounds.u1&&field.v1>=bounds.v0&&field.v0<=bounds.v1)fieldGeometry(ground,props,field,height,detail,bounds);
     }
     for(const segment of world.roadSegments) {
       const {a,b,color}=segment;if(!inside(bounds,(a[0]+b[0])/2,(a[1]+b[1])/2))continue;
