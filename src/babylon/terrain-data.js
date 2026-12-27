@@ -69,7 +69,9 @@ export function makeTerrainGeometry(terrain, bounds, height = (u,v)=>heightAt(te
     const id=sampleAt(terrain,u,v);
     const land=terrain.land[id]&&!terrain.lake?.[id]&&!terrain.estuary?.[id];
     const tone=land?clamp(.93+perlin(u*.70,v*.70,189)*.16+perlin(u*2.9,v*2.9,193)*.07,.79,1):1;
-    colors.push(tone,tone,tone,1);
+    // Broad, world-anchored changes from damp hollows to sun-dried grass.
+    const dry=land?perlin(u*.26,v*.26,131)*.19+perlin(u*1.4,v*1.4,47)*.065:0;
+    colors.push(clamp(tone+dry,0,1),clamp(tone+dry*.24,0,1),clamp(tone-dry*.65,0,1),1);
     if (i<nx && j<nz) {
       const a=j*(nx+1)+i, b=a+nx+1;
       indices.push(a,b,a+1,b,b+1,a+1);

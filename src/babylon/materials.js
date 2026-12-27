@@ -27,9 +27,9 @@ void main(void){
   float a=1.-smoothstep(.35,2.5,fwidth(phase));
   float b=1.-smoothstep(.35,2.5,fwidth(fine));
   float w=sin(phase)*a*.65+sin(fine)*b*.35;
-  float glint=pow(max(0.,w),6.)*.11*detail;
+  float glint=pow(max(0.,w),7.)*.19*detail;
   float shimmer=sin(p.x*2.-p.y*3.+time*.25)*.018;
-  vec3 color=vColor.rgb*(1.01+detail*w*.055+shimmer)+vec3(.29,.37,.36)*glint;
+  vec3 color=vColor.rgb*(1.01+detail*w*.055+shimmer)+vec3(.62,.79,.80)*glint;
   gl_FragColor=vec4(color,1.);
 }`;
 
@@ -46,7 +46,7 @@ export function createAtlasMaterials(B,scene,terrain) {
   detail.uScale=MAP_WIDTH/1.1;detail.vScale=MAP_HEIGHT/1.1;
   if(earth.detailMap){
     earth.detailMap.texture=detail;earth.detailMap.isEnabled=true;
-    earth.detailMap.diffuseBlendLevel=.43;earth.detailMap.bumpLevel=0;
+    earth.detailMap.diffuseBlendLevel=.54;earth.detailMap.bumpLevel=0;
   }
   const props=new B.StandardMaterial("Architectural and vegetation geometry",scene);
   props.diffuseColor=new B.Color3(1,1,1);

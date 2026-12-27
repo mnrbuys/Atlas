@@ -52,16 +52,16 @@ export class Batch {
     };
     for(let j=0;j<rings;j++)for(let i=0;i<segments;i++){
       const c=col.map(x=>Math.round(x*(.89+hash(i,j,seed+3)*.19)));
-      if(j===0)this.face([at(i,j),at(i+1,j+1),at(i,j+1)],c);
-      else if(j===rings-1)this.face([at(i,j),at(i+1,j),at(i,j+1)],c);
-      else this.face([at(i,j),at(i+1,j),at(i+1,j+1),at(i,j+1)],c);
+      if(j===0)this.face([at(i,j),at(i+1,j+1),at(i,j+1)].reverse(),c);
+      else if(j===rings-1)this.face([at(i,j),at(i+1,j),at(i,j+1)].reverse(),c);
+      else this.face([at(i,j),at(i+1,j),at(i+1,j+1),at(i,j+1)].reverse(),c);
     }
   }
 }
 
 // Joined, miter-limited strip. Shared vertices at each bend prevent the
 // triangular holes that were visible in the first preview.
-export function joinedRibbon(batch,height,points,width,color,offset=.012) {
+export function joinedRibbon(batch,height,points,width,color,offset=.012,shallows=null) {
   if(points.length<2)return batch;
   const ends=[];
   for(let i=0;i<points.length;i++){
@@ -77,7 +77,15 @@ export function joinedRibbon(batch,height,points,width,color,offset=.012) {
       return toScene(u,v,height(u,v)+offset);
     }));
   }
-  for(let i=1;i<ends.length;i++)batch.face([ends[i-1][0],ends[i][0],ends[i][1],ends[i-1][1]],color);
+  for(let i=1;i<ends.length;i++){
+    const [a,b]=ends[i-1],[c,d]=ends[i];
+    if(!shallows){batch.face([a,c,d,b],color);continue;}
+    // Interpolate across the same cross section so banks cannot drift off the survey.
+    const mid=(x,y)=>x.map((n,k)=>mix(n,y[k],.5));
+    const m=mid(a,b),n=mid(c,d);
+    batch.face([a,c,n,m],[shallows,shallows,color,color]);
+    batch.face([m,n,d,b],[color,color,shallows,shallows]);
+  }
   return batch;
 }
 function curvePoints(curve) {
@@ -110,12 +118,24 @@ export function buildRivers(terrain,bounds,world={},height=(u,v)=>heightAt(terra
       const end=Math.max(.027,riverHalfWidth(terrain.channel[next]?terrain.flow[next]:terrain.flow[i])*TERRAIN_TILE_SPAN/TILE_HEIGHT);
       width=j=>mix(w,end,j/(points.length-1));
     }
-    if(banks)joinedRibbon(banks,surface,points,j=>width(j)+Math.max(.018,width(j)*.14),[122,118,84],.009);
-    joinedRibbon(batch,surface,points,width,[58,112,115],.024);
+    if(banks)joinedRibbon(banks,surface,points,j=>width(j)+Math.max(.018,width(j)*.14),[157,145,101],.009);
+    const channel=[44,98,111],edge=[78,135,128];
+    joinedRibbon(batch,surface,points,width,channel,.024,edge);
     // A small disc hides mismatched normals between adjacent original reaches.
     const [eu,ev]=points.at(-1),r=width(points.length-1)*.94;
-    const ring=Array.from({length:10},(_,j)=>{const t=j*Math.PI*2/10,x=eu+Math.cos(t)*r,y=ev+Math.sin(t)*r;return toScene(x,y,surface(x,y)+.024);});
-    batch.face(ring,[58,112,115]);
+    const ring=Array.from({length:10},(_,j)=>{const t=j*Math.PI*2/10,x=eu+Math.cos(t)*r,y=ev+Math.sin(t)*r;return toScene(x,y,surface(x,y)+.021);});
+    // Keep the join below the river. Shade by lateral distance, so the
+    // deep centre continues across the join instead of forming a bright arc.
+    const centre=toScene(eu,ev,surface(eu,ev)+.021);
+    const [pu,pv]=points.at(-2),heading=Math.atan2(ev-pv,eu-pu);
+    const shades=ring.map((_,k)=>{
+      const across=Math.abs(Math.sin(k*2*Math.PI/ring.length-heading));
+      return channel.map((value,index)=>mix(value,edge[index],across));
+    });
+    for(let k=0;k<ring.length;k++){
+      const nextK=(k+1)%ring.length;
+      batch.face([centre,ring[k],ring[nextK]],[channel,shades[k],shades[nextK]]);
+    }
   }
   return batch;
 }
@@ -170,15 +190,17 @@ function fieldGeometry(batch,props,field,height,detail,bounds) {
 }
 
 function tree(batch,u,v,y,biome,i,j,detail) {
-  const r=hash(i,j,15),h=.12+r*.14,seed=Math.floor(hash(i,j,21)*100000);
+  const r=hash(i,j,15),h=.13+r*.17,seed=Math.floor(hash(i,j,21)*100000);
   const pine=biome===Biome.PINEWOOD||biome===Biome.UPLAND_BIRCH&&r<.30;
-  const base=pine?[63,101,70]:biome===Biome.BEECH_WOODLAND?[105,133,66]:biome===Biome.WET_WOODLAND?[70,119,73]:[78,119,63];
+  const palette=pine?[63,101,70]:biome===Biome.BEECH_WOODLAND?[105,133,66]:biome===Biome.WET_WOODLAND?[70,119,73]:[78,119,63];
+  const sunlit=hash(i,j,88),warmth=hash(i,j,87);
+  const base=palette.map((c,k)=>Math.round(c*(.83+.32*sunlit)+(k===0?27:k===1?12:-9)*warmth));
   batch.box(u,v,y,.022,.021,h*.68,[105,77,48]);
   if(pine){
     batch.cone(u,v,y+h*.26,h*.35,h*.72,base,detail?8:5);
     batch.cone(u,v,y+h*.58,h*.25,h*.56,base.map(x=>x+9),detail?8:5);
   }else {
-    batch.canopy(u,v,y+h*.8,h*.43,h*.39,h*.43,base,seed,detail?8:5,detail?4:2);
+    batch.canopy(u,v,y+h*.8,h*.46,h*.43,h*.43,base,seed,detail?8:5,detail?4:2);
     if(detail){
       batch.canopy(u+h*.22,v-h*.14,y+h*.77,h*.30,h*.29,h*.31,base.map(x=>x+8),seed+1,6,3);
       batch.canopy(u-h*.21,v+h*.16,y+h*.70,h*.28,h*.31,h*.30,base.map(x=>x-7),seed+2,6,3);
@@ -234,7 +256,7 @@ export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>hei
     const id=sampleAt(terrain,u,v),biome=terrain.biome[id],wood=WOODLAND_BIOMES.has(biome);
     if(!terrain.land[id]||terrain.lake[id]||terrain.estuary[id])continue;
     const patch=perlin(u*.48,v*.48,37);
-    if(wood ? hash(i,j,3)<.19+patch*.22 : !detail||hash(i,j,5)<.991||biome===Biome.MOUNTAIN||biome===Biome.CRAG)continue;
+    if(wood ? hash(i,j,3)<.19+patch*.22 : !detail||hash(i,j,5)<.945||biome===Biome.MOUNTAIN||biome===Biome.CRAG)continue;
     if(buildings.buildingAt(u,v)||fields.fieldAt(u,v)||world.nearRoad(u,v))continue;
     if((terrain.streamDistance?.[id]??100)<35 || (terrain.coast?.[id]??100)<35 || (terrain.lakeDistance?.[id]??100)<35){
       if(world.waterways){const [x,y]=project(u,v);if(world.waterways.waterDistance(x,y)<7)continue;}
@@ -242,7 +264,15 @@ export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>hei
     }
     const y=height(u,v);
     if(wood)tree(props,u,v,y,biome,i,j,detail);
-    else props.canopy(u,v,y+.022,.04,.038,.037,[94,121,67],i+j,6,3);
+    else if(hash(i,j,5)>.991)props.canopy(u,v,y+.022,.04,.038,.037,[94,121,67],i+j,6,3);
+    else if(biome===Biome.GRASSLAND||biome===Biome.HAY_MEADOW){
+      const straw=patch>.06?[183,165,92]:[121,147,72];
+      for(let k=-1;k<=1;k++){
+        const x=u+k*.014,z=v+hash(i,j,30+k)*.03;
+        props.face([toScene(x-.009,z,y+.004),toScene(x+.009,z,y+.004),
+          toScene(x+k*.018,z+.01,y+.025+hash(i,j,51+k)*.027)],straw);
+      }
+    }
   }
   return {ground,props};
 }

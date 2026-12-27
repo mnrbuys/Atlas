@@ -140,3 +140,25 @@ test("terrain detail textures and architecture are deterministic, with no writes
   assert.deepEqual(a.colors,b.colors);
   assert.ok(a.positions.every(Number.isFinite));
 });
+
+test("woodland crowns have outward-facing upper facets in Babylon left-handed space",()=>{
+  const crown=new Batch();
+  crown.canopy(10,10,0,1,1,1,[86,112,53],31,8,4);
+  for(let i=0;i<24;i+=3){
+    const [a,b,c]=crown.indices.slice(i,i+3).map(n=>crown.positions.slice(3*n,3*n+3));
+    const up=(b[0]-a[0])*(c[2]-a[2])-(b[2]-a[2])*(c[0]-a[0]);
+    assert.ok(up>0);
+  }
+});
+
+test("river shallows keep the original banks and a continuous darker channel through bends",()=>{
+  const args=[()=>0,[[10,10],[11,10],[11,11]],.1,[39,92,110],.024];
+  const original=joinedRibbon(new Batch(),...args);
+  const graded=joinedRibbon(new Batch(),...args,[90,151,135]);
+  const point=(batch,i)=>batch.positions.slice(i*3,i*3+3);
+  for(let i=0;i<2;i++){
+    assert.deepEqual([0,1,6,7].map(j=>point(graded,i*8+j)),[0,1,2,3].map(j=>point(original,i*4+j)));
+  }
+  assert.deepEqual(point(graded,2),point(graded,11));
+  assert.ok(graded.colors[0]>graded.colors[8]);
+});

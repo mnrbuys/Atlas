@@ -70,6 +70,27 @@ function roof(batch,frame,w,d,y,h,col,gable,detail,seed) {
   }
   batch.face([at(-w/2,-d/2,0),at(w/2,-d/2,0),at(0,-d/2,1)],gable);
   batch.face([at(-w/2,d/2,0),at(0,d/2,1),at(w/2,d/2,0)],gable);
+  if(detail){
+    // Bargeboards, king post and recessed loft opening on both gables.
+    for(const end of [-1,1]){
+      const z=end*(d/2+.002);
+      for(const side of [-1,1]){
+        const edge=side*w/2;
+        batch.face([at(edge,z,0),at(0,z,1),at(0,z,.88),at(edge*.88,z,0)],WOOD);
+      }
+      const panel=(l,r,b,t,c,dz=0)=>batch.face([at(l*w,z+end*dz,b),at(r*w,z+end*dz,b),
+        at(r*w,z+end*dz,t),at(l*w,z+end*dz,t)],c);
+      panel(-.5,.5,-.04,.045,WOOD);
+      panel(-.023,.023,0,.94,WOOD,.001);
+      panel(-.105,.105,.14,.48,WOOD,.002);
+      panel(-.074,.074,.18,.43,DARK,.003);
+      panel(-.009,.009,.18,.43,[150,115,70],.004);
+    }
+    for(const side of [-1,1]){
+      const x=side*w/2;
+      batch.face([at(x,-d/2,0),at(x,d/2,0),at(x,d/2,-.07),at(x,-d/2,-.07)],tint(col,.64));
+    }
+  }
   // Thin weathered ridge cap.
   const ridge=w*.035;
   batch.face([at(-ridge,-d/2,1.005),at(ridge,-d/2,1.005),at(ridge,d/2,1.005),at(-ridge,d/2,1.005)],tint(col,.72));
@@ -110,7 +131,7 @@ export function buildArchitecture(batch,site,height,step) {
   const seed=site.id??Math.round(u*251+v*149);
   const stone=site.type.includes("stone"),church=def.architecture==="church",barn=def.appearance==="barn";
   const roofCol=church?[98,91,74]:barn?[125,101,62]:stone?[111,99,78]:
-    [[143,115,70],[129,102,65],[114,91,66],[154,127,79]][Math.floor(hash(seed,3,11)*4)];
+    [[161,124,70],[138,99,60],[119,88,58],[177,143,83]][Math.floor(hash(seed,3,11)*4)];
   const wall=stone?tint([174,169,147],.94+hash(seed,5,9)*.11):tint([211,191,151],.91+hash(seed,5,9)*.12);
   const samples=[[-w/2,-d/2],[w/2,-d/2],[w/2,d/2],[-w/2,d/2],[0,0]].map(([x,z])=>height(...frame.world(x,z)));
   const low=Math.min(...samples),y=Math.max(...samples)+.008;
