@@ -1,3 +1,4 @@
+import { makeBuildingPixels, ATLAS_WIDTH, ATLAS_HEIGHT } from "./building-textures.js";
 import { MAP_WIDTH,MAP_HEIGHT,TERRAIN_WIDTH,TERRAIN_HEIGHT } from "../config.js";
 import { makeAtlasPixels,makeDetailPixels,DEEP_SEA_RGB } from "./terrain-data.js";
 
@@ -76,6 +77,12 @@ export function createAtlasMaterials(B,scene,terrain) {
   props.diffuseColor=new B.Color3(1,1,1);
   props.specularColor=new B.Color3(.025,.025,.025);
   props.backFaceCulling=false;
+  const architecture=props.clone("Settlement architecture");
+  const surfaces=B.RawTexture.CreateRGBATexture(makeBuildingPixels(),ATLAS_WIDTH,ATLAS_HEIGHT,
+    scene,true,false,B.Texture.TRILINEAR_SAMPLINGMODE);
+  surfaces.wrapU=surfaces.wrapV=B.Texture.CLAMP_ADDRESSMODE;
+  surfaces.anisotropicFilteringLevel=4;
+  architecture.diffuseTexture=surfaces;
   const ground=new B.StandardMaterial("Road and field geometry",scene);
   ground.diffuseColor=new B.Color3(1,1,1);ground.specularColor=new B.Color3(.008,.008,.008);
   ground.backFaceCulling=false;
@@ -88,5 +95,5 @@ export function createAtlasMaterials(B,scene,terrain) {
     attributes:["position","color","uv"],uniforms:["worldViewProjection","time","span"]
   });
   water.backFaceCulling=false;water.setFloat("time",0);water.setFloat("span",20);
-  return {earth,props,ground,ocean,water};
+  return {earth,props,ground,ocean,water,architecture};
 }

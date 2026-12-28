@@ -1,3 +1,4 @@
+import { Surface, buildingUV } from "./building-textures.js";
 import { buildHabitat } from "./habitat.js";
 import { MAP_HEIGHT, TERRAIN_WIDTH, TERRAIN_TILE_SPAN, TILE_HEIGHT } from "../config.js";
 import { hash, mix, perlin } from "../math.js";
@@ -58,6 +59,20 @@ export class Batch {
       if(j===0)this.face([at(i,j),at(i+1,j+1),at(i,j+1)].reverse(),c);
       else if(j===rings-1)this.face([at(i,j),at(i+1,j),at(i,j+1)].reverse(),c);
       else this.face([at(i,j),at(i+1,j),at(i+1,j+1),at(i,j+1)].reverse(),c);
+    }
+  }
+}
+
+// Keep UV buffers off the much larger vegetation batches.
+const quadUV=[[0,0],[1,0],[1,1],[0,1]];
+const plain=buildingUV(Surface.PLAIN,.5,.5);
+export class BuildingBatch extends Batch {
+  uvs=[];
+  face(points,color,tile=Surface.PLAIN,uv=quadUV){
+    super.face(points,color);
+    for(let i=0;i<points.length;i++){
+      const pair=tile===Surface.PLAIN?plain:buildingUV(tile,...uv[i]);
+      this.uvs.push(...pair);
     }
   }
 }
@@ -278,7 +293,7 @@ export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>hei
 
   if(bounds.step<=1){
     for(const site of buildings.buildings) {
-      const [u,v]=center(site);if(inside(bounds,u,v))buildArchitecture(props,site,height,bounds.step,layers?.rotor);
+      const [u,v]=center(site);if(inside(bounds,u,v))buildArchitecture(layers?.architecture??props,site,height,bounds.step,layers?.rotor);
     }
     for(const field of fields.fields) {
       if(field.u1>=bounds.u0&&field.u0<=bounds.u1&&field.v1>=bounds.v0&&field.v0<=bounds.v1)fieldGeometry(ground,props,field,height,detail,bounds);

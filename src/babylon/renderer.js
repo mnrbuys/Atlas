@@ -2,7 +2,7 @@ import { mapGesture, pinchView } from "./map-gesture.js";
 import { MAP_WIDTH, MAP_HEIGHT } from "../config.js";
 import { clamp } from "../math.js";
 import { makeTerrainGeometry, visibleTerrainChunks, heightAt, meshHeightAt, toScene, fromScene, DEEP_SEA_RGB } from "./terrain-data.js";
-import { Batch, buildRivers, buildDecorationLayers, snapshotRoads,joinedRibbon } from "./geometry.js";
+import { Batch, BuildingBatch, buildRivers, buildDecorationLayers, snapshotRoads,joinedRibbon } from "./geometry.js";
 
 import { makeStandingSampler,buildStandingWater } from "./water-geometry.js";
 import { createAtlasMaterials } from "./materials.js";
@@ -26,7 +26,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   sky.groundColor=new B.Color3(.39,.44,.39);
   const sun=new B.DirectionalLight("Sun",new B.Vector3(.68,-1.0,-.55),scene);
   sun.intensity=.88;sun.diffuse=new B.Color3(1,.96,.87);
-  const {earth,props:details,ground,ocean,water}=createAtlasMaterials(B,scene,terrain);
+  const {earth,props:details,ground,ocean,water,architecture}=createAtlasMaterials(B,scene,terrain);
   // A continuous surrounding sea prevents a rectangular map boundary from
   // showing against a differently coloured clear background.
   const outer=B.MeshBuilder.CreateGround("Outer Atlantic",{width:24000,height:24000},scene);
@@ -71,7 +71,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     vd.normals=data.normals??[];
     if(!data.normals) B.VertexData.ComputeNormals(vd.positions,vd.indices,vd.normals);
     vd.applyToMesh(m);
-    m.material=material;m.isPickable=pickable;m.receiveShadows=material===earth||material===ground||material===details;m.freezeWorldMatrix();
+    m.material=material;m.isPickable=pickable;m.receiveShadows=material===earth||material===ground||material===details||material===architecture;m.freezeWorldMatrix();
     return m;
   }
   function removeMesh(m){shadows?.removeShadowCaster(m);m.dispose();}
@@ -88,15 +88,19 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   const allMeshes=entry=>[...entry.base,...entry.decor];
   function rebuildDecoration(entry,enabled=true) {
     const c=entry.bounds,h=c.step<=2?sampler.ground:baseHeight;
-    const leaves=new Batch(),rotors=[];
+    const leaves=new Batch(),structures=new BuildingBatch(),rotors=[];
     const rotor=(site,centre,axis)=>{
       const data=new Batch();
       rotors.push({site,centre,axis,data});
       return data;
     };
-    const {ground:roads,props}=buildDecorationLayers(terrain,c,viewWorld,h,{leaves,rotor});
+    const {ground:roads,props}=buildDecorationLayers(terrain,c,viewWorld,h,{leaves,rotor,architecture:structures});
     const next=[];
     if(roads.indices.length)next.push(mesh("ground:"+c.key,roads,ground,false));
+    if(structures.indices.length){
+      const buildings=mesh("buildings:"+c.key,structures,architecture,false);
+      next.push(buildings);shadows?.addShadowCaster(buildings);
+    }
     if(props.indices.length){
       const m=mesh("settlement:"+c.key,props,details,false);next.push(m);
       shadows?.addShadowCaster(m);
@@ -120,7 +124,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     for(const m of next)m.setEnabled(enabled);
     for(const m of entry.decor)removeMesh(m);
     entry.decor=next;
-    entry.triangles=entry.baseTriangles+movingTriangles+(roads.indices.length+props.indices.length+leaves.indices.length)/3;
+    entry.triangles=entry.baseTriangles+movingTriangles+(roads.indices.length+props.indices.length+leaves.indices.length+structures.indices.length)/3;
   }
   function buildChunk(c,enabled){
     const h=c.step<=2?sampler.ground:baseHeight;
