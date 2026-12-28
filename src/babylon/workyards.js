@@ -34,6 +34,7 @@ function pile(k,x,z,w,col,n=3){
   for(let i=0;i<n;i++)k.box(x,z,i*.044,w-i*.025,.134,.041,tone(col,i%2?.84:1),BOARD);
 }
 function furnace(k,x,z,r,h,col){
+  k.oven?.(x,z,h);
   const {round,box,scale,d}=k;
   round(x,z,0,r,h*.55,col,r*.91);
   round(x,z,h*.55,r*.92,h*.45,tone(col,.86),r*.45,10,shade);
@@ -190,7 +191,7 @@ export function workyard(k,roof){
         for(const s of [-1,1])bench(k,s*.253,-.167,.19);
         for(let i=0;i<5;i++)face([[-.375+i*.15,.284,.391],[-.225+i*.15,.284,.391],[-.225+i*.15,.461,.306],[-.375+i*.15,.461,.306]],i%2?salt:[143,61,42],LINEN);
       }
-      if(near)for(let i=0;i<6;i++)round(-.293+i*.116,.285,.203,.051,.054,[straw,clay,[118,139,64]][i%3],.034,6);
+      if(near)for(let i=0;i<6;i++)round(-.293+i*.116,.285,.203,.051,.054,[straw,clay,[118,139,64]][i%3],.034,fine?10:6);
       break;
     }
     case "school":bench(k,0,.345,.45,.086);if(near){box(-.19,.251,.01,.101,.071,.194,oak);box(-.19,.251,.205,.139,.08,.016,salt);}break;

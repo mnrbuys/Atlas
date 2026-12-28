@@ -8,6 +8,15 @@ export const PLAIN=0, REED=1, OAK=2, RUBBLE=3, DAUB=4, SHINGLE=5, BOARD=6, LINEN
 export const oak=[110,75,45],beam=[79,54,36],shade=[46,35,26],ash=[165,132,89],
   straw=[195,151,82],rock=[168,159,136],iron=[66,63,57],mud=[143,115,83],clay=[170,92,56];
 export const tone=(c,f)=>c.map(n=>Math.min(255,Math.round(n*f)));
+// A fixed coordinate inside the white swatch marks a glazed window.
+// Keep plain trim at the centre so interpolation never crosses the marker.
+export const WINDOW_PANE=-1, WINDOW_UV=[.0625,.25];
+const plainUV=[.125,.25];
+export function buildingUV(tile,a,b){
+  if(tile===WINDOW_PANE)return WINDOW_UV;
+  if(tile===PLAIN)return plainUV;
+  return [((tile%4)+.04+.92*a)/4,((tile>>2)+.04+.92*b)/2];
+}
 const TILE=128;
 export function buildingTexture(){
   const pixels=new Uint8Array(4*TILE*2*TILE*4);
@@ -57,7 +66,7 @@ export function kit(batch,site,height,lod){
     const uv=[[0,0],[1,0],[1,1],[0,1]];
     for(let i=0;i<points.length;i++){
       const [a,b]=uv[i]??[.5,.5];
-      target.uvs.push(((tile%4)+.04+.92*a)/4,((tile>>2)+.04+.92*b)/2);
+      target.uvs.push(...buildingUV(tile,a,b));
     }
   }
   function box(x,z,y,width,depth,h,color=oak,tile=OAK){
@@ -83,5 +92,5 @@ export function kit(batch,site,height,lod){
   }
   const ground=(x,z)=>(height(...world(x,z))-base)/scale;
   return {face,box,round,rail,point,ground,w,d,scale,angle,turn,drop,lod,site,
-    near:lod>=2,fine:lod===3,seed:site.id??Math.round(u*251+v*149)};
+    near:lod>=2,fine:lod===3,seed:site.appearanceSeed?.seed??site.id??Math.round(u*251+v*149)};
 }

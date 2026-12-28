@@ -63,9 +63,11 @@ test("foam mask distinguishes the sea from lakes and shore geometry stays on dry
   for(const sea of [true,false]){
     const banks=new Batch();
     const water=buildStandingWater({u0:0,v0:0,u1:1,v1:1,step:.125},
-      {wetAt:(u,v)=>({sea,edge:u-.55,y:0,rock:.7}),ground:()=>0},new Batch(),banks);
+      {wetAt:(u,v)=>({sea,edge:u-.55,y:0,rock:.7}),ground:()=>0},new Batch(),null,banks);
     assert.equal(water.uvs.length*3,water.positions.length*2);
-    assert.ok(water.uvs.every((value,i)=>i%2?value===(sea?-4:-3):value>=0));
+    assert.ok(water.uvs.every(value=>value>=0));
+    assert.equal(water.uvs2.length,water.uvs.length);
+    assert.ok(water.uvs2.every((value,i)=>i%2?value===(sea?-4:-3):value===0));
     assert.equal(banks.indices.length>0,sea);
     assert.ok(banks.positions.every(Number.isFinite));
     if(sea)assert.ok(banks.colors.some((value,i)=>i%4===3&&value>0&&value<1));

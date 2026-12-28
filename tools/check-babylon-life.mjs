@@ -58,12 +58,13 @@ try{
     people.update(1,view);for(const b of sites)b.activeDays+=.5;people.update(1.5,view);
     await scene.whenReadyAsync();scene.render();
     const enabled=name=>scene.transformNodes.some(n=>n.name===name&&n.isEnabled());
-    const running=["Gear fishery","Gear logging-camp","Gear Sowing","Gear Plowing","Gear Harvesting",
-      "Gear Cart","Gear Play","Hammer grip","Hearth","Grazing cow","Grazing sheep"].filter(enabled);
+    // Smoke now belongs to the shared renderer pass tested by check-babylon-streaming.
+    const running=["Gear fishery","Gear logging-camp","seedbag grip","hoe grip","sickle grip",
+      "Gear Cart","Gear Play","hammer grip","Grazing cow","Grazing sheep"].filter(enabled);
     window.stopWork=()=>{
       for(const b of sites)b.productionPaused=true;
       people.update(2,view);
-      const stopped=!enabled("Gear fishery")&&!enabled("Gear logging-camp")&&!enabled("Hammer grip");
+      const stopped=!enabled("Gear fishery")&&!enabled("Gear logging-camp")&&!enabled("hammer grip");
       village.residents=[];world.fields.fields=[];people.update(3,view);
       if(scene.transformNodes.length)throw Error("Orphaned settlement nodes");
       for(const type of ["school","timber-church","market-stall","tavern"]){
@@ -80,8 +81,8 @@ try{
     return running;
   });
   if(process.env.ATLAS_SCREENSHOTS)await page.screenshot({path:process.env.ATLAS_SCREENSHOTS+"/life.png"});
-  assert.equal(result.length,11,result.join(", "));
+  assert.equal(result.length,10,result.join(", "));
   assert.deepEqual(await page.evaluate(()=>window.stopWork()),{stopped:true,remaining:0});
   assert.deepEqual(errors,[]);
-  console.log("Trade, farm, cart, herd, smoke, play, school, gathering and cleanup checks passed.");
+  console.log("Trade, farm, cart, herd, play, school, gathering and cleanup checks passed.");
 }finally{await browser.close();}

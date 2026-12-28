@@ -1,0 +1,129 @@
+import { meadowCell, tuft } from "./meadow.js";
+import { Biome, MAP_WIDTH, MAP_HEIGHT, WOODLAND_BIOMES } from "../config.js";
+import { hash, perlin } from "../math.js";
+import { project } from "../world/grid.js";
+import { sampleAt, toScene } from "./terrain-data.js";
+
+const scale=(color,factor)=>color.map(x=>Math.round(x*factor));
+
+function tree(props,leaves,u,v,y,biome,i,j,detail,patch) {
+  const seed=Math.floor(hash(i,j,21)*100000);
+  const pine=biome===Biome.PINEWOOD||biome===Biome.UPLAND_BIRCH&&hash(i,j,67)<.30;
+  const birch=!pine&&(biome===Biome.UPLAND_BIRCH||hash(i,j,68)<.12);
+  const willow=biome===Biome.WET_WOODLAND&&!birch;
+  const palette=pine?[53,91,70]:birch?[123,148,76]:biome===Biome.BEECH_WOODLAND?[110,133,59]:
+    biome===Biome.WET_WOODLAND?[61,109,77]:[74,111,56];
+  const warmth=hash(i,j,87),light=.84+.27*hash(i,j,88)+patch*.25;
+  const base=palette.map((c,k)=>Math.round(c*light+[21,10,-7][k]*warmth));
+  const age=hash(i,j,15),h=(.14+age*.19)*(1+patch*.31);
+  const trunk=.009+age*.018;
+  props.box(u,v,y-.008,trunk,trunk,h*.67,birch?[177,169,143]:[88,65,44]);
+  if(pine){
+    // Keep the needles out of the deciduous seasonal material.
+    props.cone(u,v,y+h*.19,h*.35,h*.69,scale(base,.78),detail?8:5);
+    if(detail)props.cone(u,v,y+h*.43,h*.30,h*.59,base,7);
+    props.cone(u,v,y+h*.65,h*.21,h*.57,scale(base,1.18),detail?7:5);
+    return;
+  }
+  const width=h*(birch?.34:.47+hash(i,j,76)*.13);
+  const angle=hash(i,j,72)*Math.PI*2;
+  const dx=Math.cos(angle)*width,dz=Math.sin(angle)*width;
+  leaves.canopy(u+dx*.1,v+dz*.1,y+h*.81,width,width*.91,h*(birch?.57:.44),base,seed,detail?8:5,detail?4:2,.32);
+  if(willow&&detail){
+    for(let k=0;k<6;k++){
+      const a=k*Math.PI/3;
+      leaves.canopy(u+h*.34*Math.sin(a),v+h*.34*Math.cos(a),y+h*.56,h*.14,h*.14,h*.38,base,seed+k,5,2,.21);
+    }
+  }else if(detail){
+    // Staggered side lobes break the identical orientation of adjacent crowns.
+    leaves.canopy(u+dx*.56,v+dz*.56,y+h*.73,width*.66,width*.58,h*.33,scale(base,1.09),seed+1,6,3,.27);
+    if(age>.33)leaves.canopy(u-dx*.52,v-dz*.52,y+h*.67,width*.64,width*.72,h*.31,scale(base,.89),seed+2,6,3,.29);
+  }
+}
+
+// Sparse reed fans and weathered shingle use the same water classifier as
+// the original map. All props live in the invalidatable decoration batch.
+function bankDetail(props,u,v,y,i,j,s) {
+  const stone=s.channel?Number(s.gravel):s.fresh?.18:s.rock;
+  const reed=s.channel?s.reeds:s.fresh||s.marsh>.4;
+  const r=hash(i,j,240);
+  if(reed&&r<.76){
+    for(let k=0;k<7;k++){
+      const angle=k*2.4,dx=Math.cos(angle),dz=Math.sin(angle);
+      const x=u+dx*.022,z=v+dz*.022,h=.04+hash(i,j,247+k)*.092;
+      const tip=toScene(x+dx*.022+.013,z+dz*.021,y+h);
+      props.face([toScene(x-dz*.009,z+dx*.009,y-.004),toScene(x+dz*.009,z-dx*.009,y-.004),tip],
+        [[85,92,48],[95,99,56],[181,168,87]]);
+    }
+  }else if(r<.13+.72*stone){
+    const radius=.021+(.023+.09*stone)*hash(i,j,246)**2;
+    const col=scale([119,119,103],.72+hash(i,j,241)*.47);
+    props.canopy(u,v,y,radius,radius*.72,radius*.65,col,i*71+j,6,3,.36);
+  }
+}
+
+// Pick a representative of each nested block of cells. A coarser view can
+// drop trees, but every retained tree has its fine-scale position and seed.
+function representative(i,j,skip){
+  while(skip>1){
+    const choice=Math.floor(hash(i,j,103+skip)*4);
+    skip/=2;
+    if(choice&1)i+=skip;
+    if(choice&2)j+=skip;
+  }
+  return [i,j];
+}
+
+export function buildHabitat(terrain,bounds,world,height,props,leaves,meadow) {
+  const {buildings,fields,waterways}=world;
+  const detail=bounds.step<=.25,skip=detail?1:bounds.step<=.5?2:bounds.step<=1?4:8;
+  const cell=.25,stride=cell*skip,water={};
+  for(let row=Math.floor(bounds.v0/stride);row*stride<bounds.v1;row++)
+    for(let col=Math.floor(bounds.u0/stride);col*stride<bounds.u1;col++){
+      const [i,j]=representative(col*skip,row*skip,skip);
+      const u=(i+.08+hash(i,j,1)*.84)*cell,v=(j+.08+hash(i,j,2)*.84)*cell;
+      if(u<bounds.u0||v<bounds.v0||u>=bounds.u1||v>=bounds.v1||u<0||v<0||u>=MAP_WIDTH||v>=MAP_HEIGHT)continue;
+      const id=sampleAt(terrain,u,v),biome=terrain.biome[id],wood=WOODLAND_BIOMES.has(biome);
+      const land=terrain.land[id]&&!terrain.lake[id]&&!terrain.estuary[id];
+      if(!land&&(!detail||terrain.seaDepth?.[id]>15||terrain.lakeDistance?.[id]<-15))continue;
+      const near=(terrain.streamDistance?.[id]??100)<35||(terrain.coast?.[id]??100)<35||
+        (terrain.lakeDistance?.[id]??100)<35||terrain.pond?.[id];
+      const tuftHere=meadow&&meadowCell(biome,i,j,bounds.step);
+      const crag=biome===Biome.MOUNTAIN||biome===Biome.CRAG;
+      const grass=tuftHere||detail&&hash(i,j,5)>(crag?.86:.945);
+      if(!(land&&(wood||grass))&&!(detail&&near&&waterways?.sampleSurface))continue;
+      if(near&&waterways){
+        const [x,y]=project(u,v);
+        if(detail&&waterways.sampleSurface){
+          waterways.sampleSurface(x,y,water);
+          if(water.edge<7){
+            if(water.edge>.8&&!buildings.buildingAt(u,v)&&!fields.fieldAt(u,v)&&!world.nearRoad(u,v))
+              bankDetail(props,u,v,height(u,v),i,j,water);
+            continue;
+          }
+        }else if(waterways.waterDistance(x,y)<7)continue;
+      }else if(near&&terrain.channel[id])continue;
+      if(!land||(!wood&&!grass))continue;
+      const patch=perlin(u*.48,v*.48,37);
+      const gap=wood&&hash(i,j,3)<.23-patch*.84;
+      if(gap&&(!detail||hash(i,j,12)>.37))continue;
+      if(buildings.buildingAt(u,v)||fields.fieldAt(u,v)||world.nearRoad(u,v))continue;
+      const y=height(u,v);
+      if(tuftHere)tuft(meadow,u,v,y,i,j,patch,biome,bounds.step<=.125);
+      else if(wood&&!gap)tree(props,leaves,u,v,y,biome,i,j,detail,patch);
+      else if(crag||(!wood&&hash(i,j,28)<.115)){
+        const r=.019+hash(i,j,29)*(crag?.095:.032);
+        props.canopy(u,v,y+.005,r,r*.79,r*.62,[137,132,112],i+j,6,3,.2);
+      }else if(gap||hash(i,j,5)>.991){
+        const r=gap?.046+.047*hash(i,j,132):.04;
+        leaves.canopy(u,v,y+r*.57,r,r*.91,r*.79,[89,116,57],i+j,6,3,.35);
+      }else if(biome===Biome.GRASSLAND||biome===Biome.HAY_MEADOW){
+        const straw=patch>.06?[183,165,92]:[121,147,72];
+        for(let k=-1;k<=1;k++){
+          const x=u+k*.014,z=v+hash(i,j,30+k)*.03;
+          props.face([toScene(x-.009,z,y+.004),toScene(x+.009,z,y+.004),
+            toScene(x+k*.018,z+.01,y+.025+hash(i,j,51+k)*.027)],straw);
+        }
+      }
+    }
+}

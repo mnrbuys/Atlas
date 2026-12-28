@@ -1,12 +1,10 @@
 // All animation clocks are in simulation days. No timers, inventory changes
 // or additional paths are written into the save.
 import { fieldCells,fieldHasCell } from "../systems/field-shape.js";
-import { livestockOf } from "../systems/Livestock.js";
 import { PLACEMENT_CELL_SIZE as cell,unproject } from "../world/grid.js";
 import { toScene } from "./terrain-data.js";
 import { hash } from "../math.js";
 import { kit } from "./building-kit.js";
-import { hearth } from "./architecture.js";
 
 export function pasturePose(field,index,tick,cells=fieldCells(field)){
   if(!cells.length)return null;
@@ -28,7 +26,28 @@ export function pasturePose(field,index,tick,cells=fieldCells(field)){
 }
 
 const wood="#885b34",iron="#494139",straw="#cba05a",bark="#654532";
-export function createLife(B,scene,world,height,part,nearRoad){
+export function createLife(B,scene,world,height,nearRoad){
+  const materials=new Map();
+  const mat=hex=>{
+    if(!materials.has(hex)){const m=new B.StandardMaterial("Villager "+hex,scene);m.diffuseColor=B.Color3.FromHexString(hex);m.specularColor=new B.Color3(0,0,0);materials.set(hex,m);}
+    return materials.get(hex);
+  };
+  // Hidden source meshes share geometry and draw calls. Instances retain
+  // their own parent transforms and picking metadata.
+  const sources=new Map();
+  function part(root,person,name,shape,options,colour,x,y){
+    const key=name+colour;
+    let source=sources.get(key);
+    if(!source){
+      source=B.MeshBuilder[shape](key,options,scene);
+      source.isVisible=false;source.material=mat(colour);
+      sources.set(key,source);
+    }
+    const instance=source.createInstance("person:"+name);
+    instance.parent=root;instance.position.set(x,y,0);instance.metadata={person};
+    return instance;
+  }
+
   const nodes=new Map(),active=new WeakMap(),frames=new WeakMap();
   const frame=b=>{
     if(!frames.has(b))frames.set(b,kit(null,b,height,2));
@@ -97,18 +116,6 @@ export function createLife(B,scene,world,height,part,nearRoad){
     if(action==="Cart")return cart(root);
     const grip=group(root,action,.017,.046,.014);
     switch(action){
-      case "Plowing":
-        for(const sign of [-1,1])box(root,wood,sign*.012,.03,.045,.005,.007,.078).rotation.x=.53;
-        box(root,iron,0,.007,.082,.023,.012,.035).rotation.x=.28;
-        break;
-      case "Harvesting":
-        box(grip,wood,0,0,.012,.006,.006,.031);
-        for(let i=0;i<5;i++)box(grip,"#c1bda9",-.014+.014*Math.cos(i*.7),0,.028+.014*Math.sin(i*.7),.004,.004,.012).rotation.y=-i*.7;
-        break;
-      case "Sowing":
-        oval(root,straw,-.016,.036,.013,.026,.021,.025);
-        for(let i=0;i<4;i++)oval(grip,straw,i*.009,.002,i*.012,.004,.004,.004);
-        break;
       case "Play":oval(grip,"#b5643d",0,0,0,.018,.018,.018);break;
       case "logging-camp":{
         box(grip,wood,0,.026,0,.006,.059,.006);
@@ -130,10 +137,13 @@ export function createLife(B,scene,world,height,part,nearRoad){
     return {grip};
   }
   function equip(state,action,t,task,progress){
-    if(state.action!==action){
-      state.gear?.dispose();state.model=null;state.action=action;
+    if(state.gearAction!==action){
+      state.gear?.dispose();state.model=null;state.gearAction=action;
       state.gear=action?group(state.root,"Gear "+action):null;
-      if(action)state.model=equipment(state.gear,action);
+      if(action){
+        state.gear.scaling.setAll(1000);
+        state.model=equipment(state.gear,action);
+      }
     }
     if(!action)return;
     const {grip,trunk,wheels,animal,load,logs}=state.model;
@@ -147,8 +157,6 @@ export function createLife(B,scene,world,height,part,nearRoad){
         break;
       case "logging-camp":
         grip.rotation.x=1.05+wave*.81;trunk.rotation.x=Math.min(1.48,Math.max(0,progress-.68)*6);break;
-      case "Harvesting":grip.rotation.y=.9*wave;grip.rotation.x=.68;break;
-      case "Sowing":grip.rotation.y=wave;grip.rotation.x=cast;break;
       case "Play":grip.position.set(.025,.011+.04*Math.abs(wave),.024);break;
       case "fishery":
         grip.position.set(0,.045+.08*Math.sin(Math.PI*cast)-.085*cast,.02+cast*.21);
@@ -186,22 +194,6 @@ export function createLife(B,scene,world,height,part,nearRoad){
       }
       return nodes.get(key);
     }
-    function smoke(b){
-      if(seen.has(b)||b.construction||!close(b.u0,b.v0))return;
-      const outlet=hearth(b.type);if(!outlet)return;
-      const s=use(b,"Hearth",root=>{
-        root.position.copyFromFloats(...frame(b).point(...outlet));
-        return {puffs:[0,1,2,3].map(()=> {
-          const puff=oval(root,"#bbb5a7",0,0,0,1,1,1);
-          puff.material.alpha=.29;return puff;
-        })};
-      });
-      s.puffs.forEach((p,i)=>{
-        const t=(time*.94+i*.25+(b.id??0)*.32)%1;
-        p.position.set(t*t*.112,.178*t,.018*Math.sin(6*t+time)*t);
-        p.scaling.setAll(.007+.045*Math.sin(Math.PI*t));
-      });
-    }
     const rev=world.fields?.path?.revision;
     if(rev!==revision||tick<lastDay){tracks.clear();revision=rev;}
     lastDay=tick;
@@ -217,26 +209,10 @@ export function createLife(B,scene,world,height,part,nearRoad){
         mark.patch.scaling.x=.019+.004*t.uses;
       }
       for(const v of world.population?.villages??[]){
-        for(const p of v.residents)if(p.home&&!p.coldDays)smoke(p.home);
         for(const b of v.sites??[]){
           if(!b.activeDays||b.construction)continue;
           const last=active.get(b);
           if(days||!last)active.set(b,{days:b.activeDays,working:!!last&&b.activeDays>last.days});
-          if(working(b)&&["blacksmith","smokehouse","brew-house","bakery","malthouse","tavern","bloomery"].includes(b.type))smoke(b);
-        }
-      }
-      for(const f of world.fields?.fields??[]){
-        const stock=livestockOf(f);
-        if(!stock||!f.herd?.length||!close(Math.max(f.u0,Math.min(view.u,f.u1)),Math.max(f.v0,Math.min(view.v,f.v1))))continue;
-        const cells=fieldCells(f);
-        for(const [i,animal] of f.herd.entries()){
-          const pos=pasturePose(f,i,time,cells);
-          if(!pos||!close(pos.u,pos.v))continue;
-          const m=use(animal,"Grazing "+stock.one,root=>beast(root,f.pastureType));
-          const size=(stock.one==="cow"?1:.72)*(tick-animal.born<stock.mature?.62:1);
-          m.root.position.copyFromFloats(...toScene(pos.u,pos.v,height(pos.u,pos.v)+.01-(pos.rest?.026*size:0)));
-          m.root.rotation.y=pos.yaw;m.root.scaling.setAll(size);
-          stride(m,time+i,pos.moving,pos.rest);
         }
       }
     }

@@ -1,6 +1,6 @@
 import {BUILDINGS,constructionPhase,buildingModelSize} from "../systems/BuildingManager.js";
 import {hash} from "../math.js";
-import {kit,oak,beam,shade,ash,straw,rock,mud,tone,REED,RUBBLE,DAUB,SHINGLE,BOARD,LINEN} from "./building-kit.js";
+import {kit,WINDOW_PANE,OAK,oak,beam,shade,ash,straw,rock,mud,tone,REED,RUBBLE,DAUB,SHINGLE,BOARD,LINEN} from "./building-kit.js";
 import {workyard,openSite,mill} from "./workyards.js";
 
 // Approximate projected long side in render pixels. Each site in the
@@ -87,7 +87,8 @@ function roof(k,x,z,y,w,d,rise,col,wall,tile,partial=false){
       rail(panel(s,start,h),panel(s,finish,h),.009,tone(col,.76));
     }
     if(partial)for(const t of [b*.42,b*.7,b]){
-      rail(panel(e,t,0),panel(0,t,peak),.023,ash);
+      // Exposed rafters sit under the eventual roof surface.
+      rail(panel(e,t,-.023),panel(0,t,peak-.023),.023,ash);
       rail(panel(0,t,0),panel(e,t,0),.018,oak);
     }
   }
@@ -98,7 +99,7 @@ function roof(k,x,z,y,w,d,rise,col,wall,tile,partial=false){
       if(near)rail(p(-a,t*1.01,-.03),p(a,t*1.01,-.03),.035,beam);
     }
   }
-  if(near){
+  if(near&&!partial){
     const [cx,cz,cy]=p(0,(start+finish)/2,peak-.018);
     box(cx,cz,cy,across?finish-start:.046,across?.046:finish-start,.035,tone(col,.82),tile);
   }
@@ -166,17 +167,19 @@ function hall(k,x,z,w,d,y,h,rise,options={}){
       }
     }
     if(near){
+      const home=site.type.startsWith("hovel-")||site.type.endsWith("farmhouse");
+      const pane=home&&!phase&&!k.lamps&&!k.vacant?WINDOW_PANE:OAK;
       for(const side of [-1,1]){
         if(!wide&&w>.49&&!chapel){
           const a=x+side*w*.325;
           box(a,front+.01,y+h*.43,.085,.019,.099,oak);
-          box(a,front+.022,y+h*.46,.063,.01,.073,shade);
+          box(a,front+.022,y+h*.46,.063,.01,.073,shade,pane);
           windowLight(k,a,front+.031,y+h*.497);
           if(fine)box(a+.056,front+.019,y+h*.43,.044,.018,.093,ash,BOARD);
         }
         for(const f of chapel?[.25,.5,.75]:w<.4?[]:[.31,.69]){
           const a=x+side*(w/2+.006),b=back+d*f;
-          box(a,b,y+h*.45,.018,chapel?.053:.073,h*.3,shade);
+          box(a,b,y+h*.45,.018,chapel?.053:.073,h*.3,shade,pane);
           windowLight(k,a+side*.013,b,y+h*.6,side);
           if(chapel)face([[a+side*.009,b-.026,y+h*.75],[a+side*.009,b+.026,y+h*.75],[a+side*.009,b,y+h*.81]],shade);
         }
@@ -230,7 +233,10 @@ export function buildArchitecture(batch,site,height,step,rotor=null,lod=step<=.1
   const def=BUILDINGS[site.type];if(!def)return;
   const k=kit(batch,site,height,lod),{box,seed,drop}=k;
   const type=site.type,stone=k.stone=type.includes("stone"),phase=k.phase=constructionPhase(site);
-  if(!phase&&def.role==="Housing"&&batch?.occupied?.(site))k.lamps=batch.lamps;
+  if(!phase&&def.role==="Housing"&&batch.occupied){
+    k.vacant=!batch.occupied(site);
+    if(!k.vacant)k.lamps=batch.lamps;
+  }
   k.wall=tone(stone?[191,184,162]:[228,204,157],.92+hash(seed,7,4)*.12);
   k.thatch=tone([186,146,88],.81+hash(seed,5,3)*.28);
   // Sub-14px silhouettes need neither loose equipment nor animated meshes.
@@ -313,6 +319,15 @@ export function buildArchitecture(batch,site,height,step,rotor=null,lod=step<=.1
     tile:stall?LINEN:wind||stone?SHINGLE:REED
   });
   if(phase)return;
+  if(batch.hearth){
+    const source=(a,b,c)=>batch.hearth(site,k.point(a,b,c),k.scale);
+    if(def.category==="housing"){
+      const across=w*k.w>d*k.d;
+      source(across?x-.11:x,across?centre:centre-.11,y+h+rise+.016);
+    }
+    if(["tavern","brew-house","smokehouse"].includes(type))source(0,z,y+h+rise+.092);
+    k.oven=source;
+  }
   if(lod>0){
     // The roof opening sits above the hearth or drying floor. No tall
     // domestic brick chimney stacks or glazed Tudor dormers.

@@ -87,7 +87,7 @@ export function bindHouseholds(world,session,ledger,selectPerson){
       ["Food",stats["Food portions"],"stocks"],["Heat",stats["Heat reserve"],"stocks"],
       ["Logs",stock.get("Logs")??0,"stocks"],["Stone",stock.get("Stone")??0,"stocks"],
       ["Idle",stats["Idle adults"],"people"],["Beds",stats.Beds+"/"+stats.Residents,"sites"],
-      ["Builds",current.length,"queues"]
+      ["Unhoused",stats.unhoused,"people"],["Builds",current.length,"queues"]
     ]){
       if(!counters.has(name)){
         const button=node("button"),value=node("strong");
@@ -96,6 +96,7 @@ export function bindHouseholds(world,session,ledger,selectPerson){
         strip.append(button);counters.set(name,value);
       }
       const value=counters.get(name);
+      value.classList.toggle("low",name==="Unhoused"?count>0:(name==="Food"||name==="Heat")&&count===0);
       if(value.textContent!==String(count))value.textContent=count;
     }
     if(previous===v){

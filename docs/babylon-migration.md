@@ -16,13 +16,56 @@ Serve the repository root over HTTP using an existing browser-hosted preview. No
 
 The earlier no-clock placement environment remains available at `babylon.html?sandbox=1`; changes there are temporary and Undo last is intentionally confined to that mode. `?place=atlas` opens the national overview. `?speed=0` starts the clock paused. Existing location navigation remains available.
 
+## Settlement controls
+
+Open **Map** for the minimap, local or national navigation and the fertility, stock, ownership and accessibility overlays. In a founded hamlet, the resource counters open the ledger. **Hamlet** includes family trees, a work queue and a visual building catalogue. A field changes row by row during farm work, and material piles reflect the current harvest.
+
 ## Lighting and seasons
 
-Under **Navigate Atlas**, select **Lighting** to switch between automatic light, dawn, daylight, dusk and night. One visual cycle takes 90 game days (4½ minutes at 1× or 27 seconds at 10×). The cycle follows the calendar tick, including pause and reload. A fixed lighting choice lasts for the current page session. Reduced motion holds automatic lighting at daylight.
+Under **Map → Light & weather**, select **Lighting** to switch between automatic light, dawn, daylight, dusk and night. One visual cycle takes 90 game days (4½ minutes at 1× or 27 seconds at 10×). The cycle follows the calendar tick, including pause and reload. A fixed lighting choice lasts for the current page session. Reduced motion holds automatic lighting at daylight.
 
 Local weather affects light, wet surfaces and snow. Snow cover reflects the season and current weather. Occupied homes and houses in the original towns show warm windows at close range after dusk. These effects leave production, fuel use and work schedules unchanged.
 
 In the [paused sandbox](../babylon.html?sandbox=1), use **Season** and **Lighting** independently. Try [autumn at dusk](../babylon.html?sandbox=1&season=autumn&lighting=dusk) or [a snowy night](../babylon.html?sandbox=1&season=winter&lighting=night). The season selector changes a preview calendar only.
+
+## Step 8 — environmental detail and immersion
+
+Open **Map** to toggle **Meadows, wildlife & smoke**. Select **Sound off** to start the ambient mix and adjust the volume beside it. Sound starts off each time the page opens. The browser fetches and decodes three bundled MP3 loops on first use. Returning to a hidden tab resumes the mix only if you left it enabled.
+
+- Grass and wildflowers share the habitat checks for dry ground, roads, plots and building footprints. Their positions stay fixed as the camera moves. Wind follows the clouds. Blossoms recede in autumn and grass shortens in snow.
+- Rooks circle inland. Gulls appear around coasts, estuaries and lakes. Flights stop at night, in strong storms and in heavy snow.
+- Completed homes with residents and working ovens emit drifting smoke. Historic town hearths also burn in the sandbox. Production advances heat workshops, then the smoke fades after a short idle period.
+- Birdsong follows daylight and weather. Running water follows the camera’s distance from the nearest channel. Showers and storms add rain. The mix fades to silence as you zoom out.
+
+Meadows use one non-pickable batch per detailed chunk. A single flock mesh covers nine nearby cells, and one transparent mesh carries up to 16 plumes. Pausing holds the animation clock. The system reduced-motion preference stops the breeze and hides the birds and smoke. The display and sound settings do not change simulation rules or saves.
+
+Try `babylon.html?sandbox=1&month=5&light=morning&weather=clear`. Follow the river in Winchester, then switch to a January night with snow in **Light & weather**. In a live game, try building over a meadow and pausing production at a bakery. For device checks, confirm that muting, backgrounding and returning to the page work in the target browser. Automated audio tests use a Web Audio test double.
+
+## Step 7 — interface, camera and gameplay
+
+The command bar keeps camera and placement controls on the map. **Map** opens places and inspection. **Hamlet** opens founding, tool options, the population and saved games. Wide layouts can show both panels. At 900 CSS pixels or less, one panel opens at a time. Choose the same panel again to close it. Select **?** to see controls and pause the live game while reading.
+
+| Action | With the map focused |
+| --- | --- |
+| Pan | Drag, arrow keys or WASD |
+| Zoom | Pinch or scroll over a point, or use + and − for the centre |
+| Rotate and orient | Q and E turn 45°. N faces north. V changes projection. |
+| Navigate | R fits Britain. H returns to a founded hamlet. **Go back** restores the previous camera after using a place, Fit Britain or the home flag. |
+| Hide or restore panels | F or the corners icon |
+| Place | B for buildings, T for roads, P for plots. Q rotates a building when placing. Enter confirms. Escape cancels. |
+| Time | Space pauses and resumes. 1, 2 and 3 choose 1×, 3× and 10×. |
+
+Follow the District, Square and Workshop steps to start. Pick a point to bring the placement details into view. Only confirmed points count toward a road or plot. On wide screens the top bar shows the hamlet’s available food, heat reserve and unhoused residents. The Hamlet panel keeps those figures available on compact screens.
+
+Run `node tools/check-babylon-interface.mjs` with the browser setup below to check the command bar at desktop, landscape and portrait sizes. This check requires WebGL and Playwright. Headless engine tests alone do not validate layout or touch targets.
+
+## Step 6 — integration and playtesting
+
+The preview combines the 53 building designs shown in [the catalogue](../buildings.html) with streamed terrain, animated residents and livestock, seasonal light and local weather. The gallery and live scene use the same building materials. Zoom changes building detail at projected widths of 14, 42 and 112 pixels, independently of terrain resolution.
+
+1. Open [Winchester in January](../babylon.html?sandbox=1&month=1&weather=snow&light=night&perf=1). Use **Light & weather** to switch between night and daylight. At close range, finished homes should have warm windows at night. Barn doors, scaffolds and stall canopies should stay dark.
+2. Switch to July and clear skies. Zoom in and out over a market. Check the roof edges, produce, shadows and field boundaries. The performance overlay reports frame times and streaming work.
+3. Open [the live game](../babylon.html) separately to check construction, production, pause and save recovery. In a working mill, movement follows production time. A paused or idle mill keeps its last angle.
 
 ## Architecture and renderer separation
 
@@ -33,9 +76,8 @@ In the [paused sandbox](../babylon.html?sandbox=1), use **Season** and **Lightin
 | `src/babylon/game-session.js` | Founding flow, clock dispatch, grant checks, original SaveGame adapter, separate storage namespace |
 | `src/babylon/game-ui.js` | Player population and gameplay inspectors, original manager actions, save slots and JSON import/export |
 | `src/babylon/terrain-data.js`, `water-geometry.js`, `materials.js` | DEM, bounded LOD meshes, shorelines, standing water, detail textures, lighting and animated water |
-| `src/babylon/geometry.js`, `architecture.js` | Batches roads and bridge decks, field stages and livestock, vegetation, construction phases and original procedural building models |
-| `src/babylon/people.js` | 3D residents anchored to real model construction/farm task positions; idle errands use the same path network |
-| `src/babylon/sky.js` | Solar direction, light colours, snow shading and window light |
+| `src/babylon/geometry.js`, `architecture.js`, `building-kit.js`, `workyards.js` | Roads, bridges, fields, vegetation, construction phases, building textures and working mills |
+| `src/babylon/people.js`, `herds.js` | Animated livestock and 3D residents anchored to real model construction/farm task positions; idle errands use the same path network |
 | `src/babylon/renderer.js` | Babylon engine, shadows, weather/season tint, historical realm/district lines, contours, navigable river classes, terrain/character picking, camera, mesh invalidation |
 | `src/babylon/placement.js`, `placement-ui.js`, `placement-geometry.js` | Original manager validation and commits, founding grant, gardens/field amendment, visual draft overlays |
 | `src/babylon/main.js` | Browser entry point, renderer-independent session and controls |
@@ -54,10 +96,22 @@ This packages the original runtime and all geographic assets, verifies the SHA-2
 
 ## Verification
 
-- The Babylon tests cover founding, construction, housing, farming, production, trade, save compatibility, seasonal survival, building geometry and terrain.
-- All 206 tests pass with `node --test`. The simulation scenarios allow for four walking steps per day, ramp-connected bridges, workshop deliveries and seasonal heating. The separate winter survival tests cover settlements with and without fuel.
-- `node tools/check-babylon-world.mjs`: original shipped world builds (8 towns, 164 buildings, 56 plots and 2,371 road sections); mesh geometry is finite.
-- The static package was generated and the engine checksum verified. The branch-only GitHub Actions workflow builds and uploads the preview artifact without publishing Pages. Its first run completed successfully.
+Run these checks from the repository root with Node 22 or later. Set `BABYLON_TEST_LIBRARY` to the absolute path of the pinned Babylon.js 9.40.0 script for the headless engine checks.
+
+```sh
+node --test
+node tools/check-babylon-world.mjs
+node tools/check-babylon-streaming.mjs
+node tools/check-babylon-actors.mjs
+node --expose-gc tools/bench-babylon.mjs
+```
+
+The combined Step 8 and settlement interface build passed 252 tests. Camera checks exercise wheel zoom in both projections, north, rotation and recovery after an overview. The world check loaded eight towns, 164 buildings, 56 plots and 2,371 road sections. The streaming check covers detail changes inside a single terrain window, independent mill production and pause, shadow reuse and interrupted zooms. Actor checks cover 8, 100 and 400 residents. NullEngine benchmarks measure CPU work and heap use. Measure frame rates on actual devices using `?perf=1`.
+
+### Browser checks
+
+The following results predate Step 6. Repeat them on the combined preview, including `node tools/check-babylon-seasons.mjs` for weather, seasonal foliage and working mills.
+
 - `node tools/check-babylon-browser.mjs` and `node tools/check-babylon-placement-browser.mjs` passed again in Chromium with SwiftShader: geographic navigation, inspection, shader compilation, invalid sites, rotated placement, construction reservation, plot/road placement and temporary undo. `node tools/check-babylon-game-browser.mjs` passed the initial live browser playthrough (99 original historical districts, founding in Hampshire, eight settlers, free workshop, first house constructed by the real workers, pause, local save and reload). An extended real-browser pass also completed, including isometric view, contour overlay, historical boundaries and 252 charted navigable routes, with no page errors.
 - To reproduce browser testing, serve the repository at `http://localhost:8134`, run the relevant script with Playwright in a cloud/developer environment, and optionally set `PLAYWRIGHT_MODULE`, `CHROME_PATH`, `ATLAS_SOFTWARE_WEBGL=1`, `BABYLON_TEST_LIBRARY` and `ATLAS_SCREENSHOTS`.
 

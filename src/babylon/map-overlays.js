@@ -9,15 +9,16 @@ export function contourSegments(positions,indices,metres,offset=.015){
   const interval=metres*RELIEF_PER_METRE,lines=[];
   if(!(interval>0))return lines;
   for(let i=0;i<indices.length;i+=3){
-    const vertices=indices.slice(i,i+3).map(index=>positions.slice(index*3,index*3+3));
-    const ys=vertices.map(p=>p[1]);
-    for(let k=Math.max(1,Math.ceil(Math.min(...ys)/interval));k<=Math.floor(Math.max(...ys)/interval);k++){
+    const y0=positions[indices[i]*3+1],y1=positions[indices[i+1]*3+1],y2=positions[indices[i+2]*3+1];
+    const first=Math.max(1,Math.ceil(Math.min(y0,y1,y2)/interval));
+    const last=Math.floor(Math.max(y0,y1,y2)/interval);
+    for(let k=first;k<=last;k++){
       const level=k*interval,points=[];
       for(let n=0;n<3;n++){
-        const a=vertices[n],b=vertices[(n+1)%3];
-        if((a[1]<level)===(b[1]<level))continue;
-        const t=(level-a[1])/(b[1]-a[1]);
-        points.push([a[0]+(b[0]-a[0])*t,level+offset,a[2]+(b[2]-a[2])*t]);
+        const a=indices[i+n]*3,b=indices[i+(n+1)%3]*3;
+        if((positions[a+1]<level)===(positions[b+1]<level))continue;
+        const t=(level-positions[a+1])/(positions[b+1]-positions[a+1]);
+        points.push([positions[a]+(positions[b]-positions[a])*t,level+offset,positions[a+2]+(positions[b+2]-positions[a+2])*t]);
       }
       if(points.length===2)lines.push(points);
     }

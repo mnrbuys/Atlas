@@ -1,5 +1,5 @@
 import { TERRAIN_WIDTH, TERRAIN_HEIGHT, TERRAIN_TILE_SPAN, MAP_WIDTH, MAP_HEIGHT } from "../config.js";
-import { clamp, mix, hash, perlin } from "../math.js";
+import { clamp, mix, perlin, hash } from "../math.js";
 import { project } from "../world/grid.js";
 import { heightAt, toScene, RELIEF_PER_METRE, sampleAt } from "./terrain-data.js";
 
@@ -39,23 +39,26 @@ export function makeStandingSampler(terrain,shoreline) {
       (terrain.lakeDistance?.[id]??100)>35 && !terrain.pond?.[id])
       return {edge:2,y:heightAt(terrain,u,v),sea:false};
     const [x,y]=project(u,v);
-    const seaEdge=shoreline?.sampleWorld(x,y,coast).distance ?? (terrain.land[id]?1:-1);
+    const shore=shoreline?.sampleWorld(x,y,coast);
+    const seaEdge=shore?.distance ?? (terrain.land[id]?1:-1);
     const lakeEdge=shoreline?.freshwaterWorld(x,y) ?? (terrain.lake?.[id]?-1:1);
-    if(seaEdge<=lakeEdge)return {edge:seaEdge,y:0,sea:true,rock:coast.rock??0,marsh:coast.marsh??0,width:coast.width??.6};
+    if(seaEdge<=lakeEdge)return {edge:seaEdge,y:0,sea:true,
+      rock:shore?.rock??0,marsh:shore?.marsh??0,tide:shore?.tide??0,width:shore?.width??.6};
     const sx=Math.floor(u/TERRAIN_TILE_SPAN),sy=Math.floor(v/TERRAIN_TILE_SPAN);
     let level=levels.get(id),best=Infinity;
     if(level===undefined)for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
       const ix=sx+dx,iy=sy+dy;if(ix<0||iy<0||ix>=TERRAIN_WIDTH||iy>=TERRAIN_HEIGHT)continue;
       const n=iy*TERRAIN_WIDTH+ix;
+      if(!levels.has(n))continue;
       const distance=Math.hypot((ix+.5)*TERRAIN_TILE_SPAN-u,(iy+.5)*TERRAIN_TILE_SPAN-v);
-      if(levels.has(n)&&distance<best){best=distance;level=levels.get(n);}
+      if(distance<best){best=distance;level=levels.get(n);}
     }
     return {edge:lakeEdge,y:level??heightAt(terrain,u,v),sea:false};
   };
   // Ground bed is lowered only close to standing water. The source DEM
   // stays intact and is still used by the original game and inspector.
-  const ground=(u,v)=>{
-    const base=heightAt(terrain,u,v),w=wetAt(u,v);
+  const ground=(u,v,w=wetAt(u,v))=>{
+    const base=heightAt(terrain,u,v);
     if(w.edge<=0)return Math.min(base,w.y-.022-Math.min(.12,-w.edge*.05));
     if(w.edge<.45){
       const rise=clamp(w.edge/.45,0,1);
@@ -71,7 +74,9 @@ function cut(a,b) {
   const t=a.edge/(a.edge-b.edge);
   // Interpolate boundary in the actual terrain triangle, not independent
   // marching squares. A common shared edge yields the same intersection.
-  return {u:mix(a.u,b.u,t),v:mix(a.v,b.v,t),y:a.edge<=0?a.y:b.y,edge:0,sea:a.edge<=0?a.sea:b.sea};
+  const wet=a.edge<=0?a:b;
+  return {u:mix(a.u,b.u,t),v:mix(a.v,b.v,t),y:wet.y,edge:0,sea:wet.sea,
+    rock:mix(a.rock??0,b.rock??0,t),marsh:mix(a.marsh??0,b.marsh??0,t),tide:mix(a.tide??0,b.tide??0,t)};
 }
 
 export function clipWetTriangle(triangle) {
@@ -84,17 +89,60 @@ export function clipWetTriangle(triangle) {
   return out;
 }
 
-export function buildStandingWater(bounds,sampler,batch,shore=null) {
+// One water material for all meshes. Rivers use (downstream cycles, lateral
+// coordinate - 2); basins use (distance offshore, breaking-wave exposure).
+export function waterFace(batch,points,colors,uv,flow=[0,0]) {
+  batch.face(points,colors);
+  batch.uvs??=[];
+  batch.uvs2??=[];
+  for(const pair of uv){
+    batch.uvs.push(...pair);
+    batch.uvs2.push(...flow);
+  }
+}
+
+// Modulate the existing terrain texture at matching vertices so the wet
+// line follows the water without another mesh, z-fighting or picking layer.
+function tintBeach(colors,index,p) {
+  const {edge,sea,rock=0,marsh=0,width=.44,u,v}=p;
+  if(edge<-.16||edge>=width)return;
+  const grain=perlin(u*5.2,v*5.2,312);
+  const fade=clamp((width-edge)/(.42*width),0,1);
+  const wet=clamp(1-Math.abs(edge)/(.14+marsh*.13),0,1);
+  const sand=[1.46,1.14,.88],stone=[.92,.83,.81],mud=[.83,.88,.6];
+  for(let k=0;k<3;k++){
+    const tint=sea?mix(mix(sand[k],stone[k],rock),mud[k],marsh):[1.1,.96,.76][k];
+    colors[index*4+k]*=mix(1,tint*(1-.41*wet+grain*.22),fade);
+  }
+}
+
+function waterColor({edge,sea,rock=0,marsh=0,tide=0}){
+  const shallow=sea?[114,162,146]:[99,137,113];
+  const deep=sea?[41,83,100]:[49,95,101];
+  const silt=Math.max(marsh,tide*.75);
+  return deep.map((c,k)=>{
+    const bed=mix(mix(shallow[k],[76,121,127][k],rock),[128,137,97][k],silt);
+    return mix(bed,c,clamp(-edge/(sea?1.85:1.25),0,1));
+  });
+}
+
+export function buildStandingWater(bounds,sampler,batch,terrainColors=null,shore=null) {
   if(bounds.step>2)return batch;
   const {u0,v0,u1,v1,step}=bounds;
   const nx=Math.ceil((u1-u0)/step),nz=Math.ceil((v1-v0)/step);
   const grid=[];
+  let anyWet=false;
   for(let j=0;j<=nz;j++)for(let i=0;i<=nx;i++){
     const u=Math.min(u0+i*step,u1),v=Math.min(v0+j*step,v1);
-    grid.push({u,v,...sampler.wetAt(u,v)});
+    const p={u,v,...sampler.wetAt(u,v)};
+    if(terrainColors&&step<=.5)tintBeach(terrainColors,grid.length,p);
+    grid.push(p);
+    if(p.edge<=0)anyWet=true;
   }
+  if(!anyWet)return batch;
   for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){
     const a=j*(nx+1)+i,b=a+nx+1;
+    if(!shore&&grid[a].edge>0&&grid[a+1].edge>0&&grid[b].edge>0&&grid[b+1].edge>0)continue;
     for(const ids of [[a,a+1,b],[b,a+1,b+1]]) {
       const triangle=ids.map(id=>grid[id]);
       if(shore&&step<=.5&&triangle.some(p=>p.sea&&p.edge>=0&&p.edge<(p.width??.6))){
@@ -123,6 +171,7 @@ export function buildStandingWater(bounds,sampler,batch,shore=null) {
         }
       }
       const points=clipWetTriangle(triangle);
+
       if(points.length<3)continue;
       const wet=ids.map(id=>grid[id]).find(p=>p.edge<=0);
       // Flat sea and connected lake surfaces. At the shore, the edge is
@@ -130,12 +179,8 @@ export function buildStandingWater(bounds,sampler,batch,shore=null) {
       const y=wet.y+.006;
       // Tint the shore shallower than the interior using the same signed
       // distance at shared vertices; this keeps the transition continuous.
-      const shallow=wet.sea?[99,142,136]:[91,132,119];
-      const deep=wet.sea?[46,93,107]:[58,105,105];
-      const colors=points.map(p=>deep.map((c,k)=>mix(shallow[k],c,clamp(-p.edge/1.5,0,1))));
-      batch.uvs??=[];
-      for(const p of points)batch.uvs.push(Math.max(0,-p.edge),wet.sea?-4:-3);
-      batch.face(points.map(p=>toScene(p.u,p.v,y)),colors);
+      const uv=points.map(p=>[-p.edge,p.sea?(1-(p.marsh??0))*(1-(p.tide??0)):0]);
+      waterFace(batch,points.map(p=>toScene(p.u,p.v,y)),points.map(waterColor),uv,[0,wet.sea?-4:-3]);
     }
   }
   return batch;

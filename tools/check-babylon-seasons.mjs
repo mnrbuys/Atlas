@@ -23,8 +23,8 @@ try{
   // Test-only references in this browser context, never in the shipped game.
   await page.route("**/src/babylon/main.js*",async route=>{
     const response=await route.fetch();
-    const body=(await response.text()).replace("const lighting=el",
-      "window.fixture={renderer,calendar,world};const lighting=el");
+    const body=(await response.text()).replace("if(sandbox){",
+      "if(sandbox){window.fixture={renderer,calendar,world};");
     await route.fulfill({response,body});
   });
   await page.goto((process.env.ATLAS_URL||"http://localhost:8134")+"/babylon.html?sandbox=1");
@@ -32,29 +32,32 @@ try{
   await page.locator("#rotate").click();
   await page.waitForTimeout(2400);
   const foliage=[];
-  for(const month of [4,7,10,1]){
-    foliage.push(await page.evaluate(m=>{
-      const {calendar,renderer}=window.fixture;
-      calendar.restore((m-1)*30+15,0);
-      renderer.setEnvironment(calendar,{strength:0});
+  await page.locator("#light-settings summary").click();
+  for(const [month,light,weather] of [[4,"morning","shower"],[7,"daylight","clear"],[10,"evening","clear"],[1,"night","snow"]]){
+    await page.selectOption("#preview-month",String(month));
+    await page.selectOption("#sunlight",light);
+    await page.selectOption("#preview-sky",weather);
+    await page.waitForFunction(rain=>Boolean(BABYLON.EngineStore.LastCreatedScene.getMeshByName("Local precipitation")?.isEnabled())===rain,weather!=="clear");
+    foliage.push(await page.evaluate(()=>{
       const scene=BABYLON.EngineStore.LastCreatedScene;
       return scene.getMaterialByName("Deciduous leaves").diffuseColor.asArray();
-    },month));
+    }));
     await page.waitForTimeout(500);
     await page.screenshot({path:output+"/month-"+month+".png"});
     console.log("Captured month",month);
   }
   assert.equal(new Set(foliage.map(c=>c.join(","))).size,4);
-  for(const [mode,season] of [["dawn","4"],["day","7"],["dusk","10"],["night","10"],["night","1"],["day","1"]]){
+  const initialTick=await page.evaluate(()=>window.fixture.calendar.tick);
+  for(const [mode,season] of [["dawn","4"],["daylight","7"],["dusk","10"],["night","10"],["night","1"],["daylight","1"]]){
     await page.selectOption("#scene-season",season);
-    await page.selectOption("#lighting",mode);
+    await page.selectOption("#sunlight",mode);
     await page.evaluate(()=>window.fixture.renderer.renderFrame());
     const state=await page.evaluate(()=>{
       const scene=BABYLON.EngineStore.LastCreatedScene;
       return {tick:window.fixture.calendar.tick,sun:scene.getLightByName("Sun").direction.x,
         lamps:scene.meshes.filter(m=>m.name.startsWith("lamps:")&&m.isEnabled()).length};
     });
-    assert.equal(state.tick,15);
+    assert.equal(state.tick,initialTick);
     if(mode==="dawn")assert.ok(state.sun<0);
     if(mode==="dusk")assert.ok(state.sun>0);
     if(mode==="night")assert.ok(state.lamps>0);

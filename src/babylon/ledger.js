@@ -163,6 +163,7 @@ export function bindLedger({world,session,calendar,renderer,inspect,selectPerson
   function update(v){
     current=v;
     el("open-ledger").hidden=!session.running||!v;
+    el("reserves").hidden=!session.running||!v;
     if(!v)return;
     const {unhoused,...stats}=summary(v),key=JSON.stringify([stats,unhoused]);
     if(last===key)return;
