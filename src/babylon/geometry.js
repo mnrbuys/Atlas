@@ -217,7 +217,7 @@ export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>hei
 
   if(bounds.step<=1){
     for(const site of buildings.buildings) {
-      const [u,v]=center(site);if(inside(bounds,u,v))buildArchitecture(props,site,height,bounds.step,layers?.rotor);
+      const [u,v]=center(site);if(inside(bounds,u,v))buildArchitecture(layers?.architecture??props,site,height,bounds.step,layers?.rotor,layers?.lod?.(site));
     }
     for(const field of fields.fields) {
       if(field.u1>=bounds.u0&&field.u0<=bounds.u1&&field.v1>=bounds.v0&&field.v0<=bounds.v1)fieldGeometry(ground,props,field,height,detail,bounds);

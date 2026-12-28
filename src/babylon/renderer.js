@@ -1,3 +1,5 @@
+import {buildingLOD} from "./architecture.js";
+import {constructionPhase} from "../systems/BuildingManager.js";
 import { MAP_WIDTH, MAP_HEIGHT } from "../config.js";
 import { clamp } from "../math.js";
 import { makeTerrainGeometry, visibleTerrainChunks, heightAt, meshHeightAt, toScene, fromScene, DEEP_SEA_RGB } from "./terrain-data.js";
@@ -25,7 +27,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   sky.groundColor=new B.Color3(.39,.44,.39);
   const sun=new B.DirectionalLight("Sun",new B.Vector3(.68,-1.0,-.55),scene);
   sun.intensity=.88;sun.diffuse=new B.Color3(1,.96,.87);
-  const {earth,props:details,ground,ocean,water}=createAtlasMaterials(B,scene,terrain);
+  const {earth,props:details,architecture,ground,ocean,water}=createAtlasMaterials(B,scene,terrain);
   // A continuous surrounding sea prevents a rectangular map boundary from
   // showing against a differently coloured clear background.
   const outer=B.MeshBuilder.CreateGround("Outer Atlantic",{width:24000,height:24000},scene);
@@ -34,10 +36,11 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   const baseHeight=(u,v)=>heightAt(terrain,u,v);
   let shadows=null;
   if(!options.engine && engine.getCaps().maxTextureSize>=1024){
-    shadows=new B.ShadowGenerator(1024,sun);
+    const resolution=engine.getCaps().maxTextureSize>=2048&&engine.getRenderWidth()>=1100?2048:1024;
+    shadows=new B.ShadowGenerator(resolution,sun);
     shadows.usePercentageCloserFiltering=true;shadows.filteringQuality=B.ShadowGenerator.QUALITY_LOW;
-    shadows.bias=.00035;shadows.normalBias=.006;shadows.darkness=.24;
-    sun.autoUpdateExtends=false;sun.shadowMinZ=.5;sun.shadowMaxZ=180;
+    shadows.bias=.00011;shadows.normalBias=.002;shadows.darkness=.18;
+    sun.autoUpdateExtends=false;sun.shadowMinZ=1;sun.shadowMaxZ=120;
   }
   const roadData=snapshotRoads(world.roadManager);
   const viewWorld={...world,...roadData};
@@ -70,7 +73,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     vd.normals=data.normals??[];
     if(!data.normals) B.VertexData.ComputeNormals(vd.positions,vd.indices,vd.normals);
     vd.applyToMesh(m);
-    m.material=material;m.isPickable=pickable;m.receiveShadows=material===earth||material===ground||material===details;m.freezeWorldMatrix();
+    m.material=material;m.isPickable=pickable;m.receiveShadows=material===earth||material===ground||material===details||material===architecture;m.freezeWorldMatrix();
     return m;
   }
   function removeMesh(m){shadows?.removeShadowCaster(m);m.dispose();}
@@ -85,6 +88,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   let contoursVisible=false,contourMesh=null,contourKey="",navigationVisible=false,navigationRoutes=[],navigationMeshes=[],navigationKey="";
   let onPerson=()=>{};
   const allMeshes=entry=>[...entry.base,...entry.decor];
+  const pixelsPerTile=()=>engine.getRenderHeight()/(2*halfHeight);
   function rebuildDecoration(entry,enabled=true) {
     const c=entry.bounds,h=c.step<=2?sampler.ground:baseHeight;
     const leaves=new Batch(),rotors=[];
@@ -93,9 +97,22 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
       rotors.push({site,centre,axis,data});
       return data;
     };
-    const {ground:roads,props}=buildDecorationLayers(terrain,c,viewWorld,h,{leaves,rotor});
+    const homes=new Batch(),scale=pixelsPerTile();
+    homes.uvs=[];
+    entry.levels=new Map();
+    const lod=site=>{
+      const level=buildingLOD(site,scale);
+      entry.levels.set(site,level);
+      return level;
+    };
+    const {ground:roads,props}=buildDecorationLayers(terrain,c,viewWorld,h,{leaves,rotor,architecture:homes,lod});
     const next=[];
     if(roads.indices.length)next.push(mesh("ground:"+c.key,roads,ground,false));
+    if(homes.indices.length){
+      const buildings=mesh("buildings:"+c.key,homes,architecture,false);
+      next.push(buildings);
+      shadows?.addShadowCaster(buildings);
+    }
     if(props.indices.length){
       const m=mesh("settlement:"+c.key,props,details,false);next.push(m);
       shadows?.addShadowCaster(m);
@@ -119,7 +136,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     for(const m of next)m.setEnabled(enabled);
     for(const m of entry.decor)removeMesh(m);
     entry.decor=next;
-    entry.triangles=entry.baseTriangles+movingTriangles+(roads.indices.length+props.indices.length+leaves.indices.length)/3;
+    entry.triangles=entry.baseTriangles+movingTriangles+(roads.indices.length+homes.indices.length+props.indices.length+leaves.indices.length)/3;
   }
   function buildChunk(c,enabled){
     const h=c.step<=2?sampler.ground:baseHeight;
@@ -244,7 +261,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   function refreshSimulation(){
     const alive=new Set();
     for(const b of world.buildings.buildings){
-      alive.add(b);const key=[b.construction?Math.floor(b.completion/20):"complete",b.stallCanopy].join("/");
+      alive.add(b);const key=[constructionPhase(b),b.stallCanopy].join("/");
       if(signatures.has(b)&&signatures.get(b)!==key)invalidate(b);
       signatures.set(b,key);
     }
@@ -257,7 +274,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   }
   function setView() {
     u=clamp(u,0,MAP_WIDTH);v=clamp(v,0,MAP_HEIGHT);
-    halfHeight=clamp(halfHeight,.9,Math.max(MAP_HEIGHT,MAP_WIDTH)*.8);
+    halfHeight=clamp(halfHeight,.53,Math.max(MAP_HEIGHT,MAP_WIDTH)*.8);
     camera.setTarget(B.Vector3.FromArray(toScene(u,v,heightAt(terrain,u,v))));
     camera.alpha=flat?-Math.PI/2:bearing;
     camera.beta=flat?.015:.93;
@@ -269,7 +286,12 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
       sun.shadowEnabled=halfHeight<=20;
       const target=B.Vector3.FromArray(toScene(u,v,heightAt(terrain,u,v)));
       sun.position=target.subtract(sun.direction.normalizeToNew().scale(60));
-      sun.shadowFrustumSize=Math.max(8,halfHeight*2.6*Math.max(1,aspect()));
+      sun.shadowFrustumSize=Math.max(3,halfHeight*2.6*Math.max(1,aspect()));
+    }
+    // Projected size can cross a model threshold within one terrain LOD.
+    const scale=pixelsPerTile();
+    for(const [id,entry] of chunks)for(const [site,level] of entry.levels){
+      if(buildingLOD(site,scale)!==level){refreshQueue.add(id);break;}
     }
     updateChunks();
     if(districtVisible)rebuildDistricts();if(contoursVisible)rebuildContours();if(navigationVisible)rebuildNavigation();

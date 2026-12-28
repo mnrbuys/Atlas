@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Road } from "../src/world/roads.js";
 import { project } from "../src/world/grid.js";
 import { makeRoadPainter } from "../src/render/roads.js";
-import { makeFootpaths, travel, walkPath } from "../src/systems/Footpaths.js";
+import { makeFootpaths, travel, walkPath, WALK_SPEED } from "../src/systems/Footpaths.js";
 
 const cell = (i,j=0)=>[(i+.5)/8,(j+.5)/8];
 const point = (i,j)=>project(...cell(i,j));
@@ -27,6 +27,7 @@ function setup() {
 }
 
 test("errands and work trips use the same road bonuses and return unused time",()=>{
+  assert.equal(WALK_SPEED,4);
   for(const [surface,rate] of [[null,1],[Road.MUD,1],[Road.GRAVEL,1.2],[Road.STONE,1.5]]) {
     const {paths,add}=setup();
     if(surface) add(surface);
@@ -34,8 +35,8 @@ test("errands and work trips use the same road bonuses and return unused time",(
     close(walkPath(path,0,5,paths.speedAt).distance,5*rate);
     const task={path,travel:0};
     close(travel(task,1,paths.speedAt),1);
-    close(task.travel,8*rate);
-    close(travel(task,4,paths.speedAt),3/rate-1);
+    close(task.travel,WALK_SPEED*rate);
+    close(travel(task,6,paths.speedAt),24/(WALK_SPEED*rate)-1);
     assert.deepEqual(task.position,point(24));
   }
 });
@@ -47,9 +48,10 @@ test("changing surface mid-trip works in either direction and across long frames
   for(const path of [paths(cell(0),cell(15)),paths(cell(15),cell(0))]){
     const task={path,travel:0};
     // Three steps of earth, six gravel and six stone.
-    close(travel(task,2,paths.speedAt),(3+6/1.2+6/1.5)/8);
+    const duration=(3+6/1.2+6/1.5)/WALK_SPEED;
+    close(travel(task,4,paths.speedAt),duration);
     task.travel=0;
-    for(let i=0;i<150;i++) travel(task,.01,paths.speedAt);
+    for(let i=0;i<duration*100;i++) travel(task,.01,paths.speedAt);
     close(task.travel,15);
   }
 });

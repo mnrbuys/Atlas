@@ -19,8 +19,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Test migration
-        run: node --test tests/babylon*.test.js
+      - name: Test simulation and Babylon renderer
+        run: node --test tests/*.test.js
       - name: Build self-hosted preview
         run: node tools/package-babylon.mjs dist/babylon
       - uses: actions/upload-artifact@v4

@@ -17,8 +17,10 @@ if(await stat(output).then(()=>true,()=>false))throw new Error("Output already e
 await mkdir(output,{recursive:true});
 for(const file of ["assets","src","styles","vendor","index.html","styles.css","README.md"])await cp(join(root,file),join(output,file),{recursive:true});
 await writeFile(join(output,"vendor","babylon-9.40.0.js"),data);
-const html=await readFile(join(root,"babylon.html"),"utf8");
-await writeFile(join(output,"babylon.html"),html.replace(url,"vendor/babylon-9.40.0.js"));
+for(const page of ["babylon.html","buildings.html"]){
+  const html=await readFile(join(root,page),"utf8");
+  await writeFile(join(output,page),html.replace(url,"vendor/babylon-9.40.0.js"));
+}
 // The package opens in Babylon by default, but the original game remains
 // available as index.html and retains all of its links and dependencies.
 await writeFile(join(output,"play.html"),'<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=babylon.html"><title>Marches Atlas</title></head><body><a href="babylon.html">Open Atlas 3D</a></body></html>');

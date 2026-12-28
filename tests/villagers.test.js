@@ -1,4 +1,5 @@
 import test from "node:test";
+import { provisionHeat } from "./settlement-fixtures.js";
 import assert from "node:assert/strict";
 import { BuildingManager, BUILDINGS, buildingCells, buildingFootprint, entranceSegment, productionStatus } from "../src/systems/BuildingManager.js";
 import { ENTERTAINMENT, HIGH_MORALE, Villagers, entertainment, generations, isChild, occupation, skill } from "../src/systems/Villagers.js";
@@ -14,6 +15,8 @@ function settlement() {
   store.inventory.output.Bread = 6;
   const sim = new Villagers(land,[{name:"Winchester",sites}]);
   const [v] = sim.villages;
+  // Isolate work, schooling and family tests from winter exposure.
+  provisionHeat(v,land.tick,360,4);
   const [father,mother,child] = v.residents;
   return {land,sim,v,house,lodging,hunt,store,church,father,mother,child};
 }

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Buildings of the Marches · Atlas</title>
+<script defer src="https://cdn.babylonjs.com/v9.40.0/babylon.js"></script>
+<script type="module" src="src/babylon/gallery.js"></script>
+<style>
+@font-face{font-family:Garamond;src:url(assets/fonts/garamond.woff2)}
+@font-face{font-family:Inter;src:url(assets/fonts/inter.woff2)}
+*{box-sizing:border-box}
+body{margin:0;background:#152720;color:#f3ead5;font:14px Inter,system-ui;display:flex;flex-direction:column;min-height:100dvh}
+header,footer,nav{display:flex;align-items:center;gap:14px}
+header,footer{padding:16px 4vw;justify-content:space-between;flex-wrap:wrap}
+header{border-bottom:1px solid #ffffff35;font:24px Garamond}
+a{color:#e4c58f;text-decoration:none;font:14px Inter}
+main{position:relative;flex:1;display:flex;min-height:390px;background:#26362a;isolation:isolate}
+canvas{position:absolute;width:100%;height:100%;touch-action:none;outline-offset:-3px;cursor:grab}
+canvas:active{cursor:grabbing}
+nav{position:absolute;top:18px;left:50%;transform:translateX(-50%);width:min(94%,470px);gap:6px}
+button,select{cursor:pointer;border:1px solid #96876b;background:#1a3029;color:#ffedc9;border-radius:5px;padding:11px;font:inherit;min-height:44px}
+button:hover,select:hover{border-color:#ffdfab}
+button{font-size:20px;width:46px;padding:4px}
+#building{flex:1;min-width:0;font:22px Garamond;padding:7px 13px}
+aside{position:absolute;bottom:14px;width:100%;text-align:center;pointer-events:none;color:#fff8dc;text-shadow:0 1px 3px #000;font-size:13px}
+footer{justify-content:center;gap:24px}
+label{display:flex;align-items:center;gap:9px;color:#dfceaa}
+@media(max-width:650px){footer{gap:8px 15px;padding:12px 6px}label{display:grid;gap:5px;font-size:12px}select{font-size:13px;padding:7px}header{font-size:20px}#building{font-size:18px}}
+</style>
+</head>
+<body>
+<header>Marches Atlas · 1066<a href="babylon.html">Open game →</a></header>
+<main>
+<canvas aria-label="Building model. Drag to rotate and scroll or pinch to zoom." tabindex="0"></canvas>
+<nav aria-label="Building catalogue"><button id="previous" aria-label="Previous building">‹</button><select id="building" aria-label="Building"></select><button id="next" aria-label="Next building">›</button></nav>
+<aside id="hint" aria-live="polite">Preparing the gallery…</aside>
+</main>
+<footer>
+<label>Construction<select id="phase"><option value="5">Foundations</option><option value="45">Frame</option><option value="80">Finishing</option><option value="100" selected>Complete</option></select></label>
+<label>Detail level<select id="detail"><option value="-1">Auto</option><option value="3" selected>Close · 112 px+</option><option value="2">Street · 42–111 px</option><option value="1">Town · 14–41 px</option><option value="0">Distant · &lt;14 px</option></select></label>
+</footer>
+</body>
+</html>

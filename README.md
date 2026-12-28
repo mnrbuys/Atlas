@@ -2,6 +2,8 @@
 
 > **Babylon.js migration preview:** Open [babylon.html](babylon.html) on the same static HTTP server as the original game to play the 3D migration: found a hamlet, develop it using the original live simulation, and save or restore progress. For the former placement-only sandbox use `babylon.html?sandbox=1`. The original PixiJS game and its save slots remain unchanged. See [migration notes](docs/babylon-migration.md).
 
+[Inspect the 3D building catalogue](buildings.html) · [Construction stages and detail levels](docs/babylon-buildings.md)
+
 An interactive Great Britain map built with native JavaScript modules and PixiJS. The island occupies a bounded 4,000 × 6,400 tile world with a north-up overview that tilts into the isometric view as you zoom.
 
 Serve this folder over HTTP, then open **http://localhost:8000**.
