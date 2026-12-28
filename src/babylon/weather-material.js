@@ -18,20 +18,56 @@ export const surfaceGLSL=`
   float top=smoothstep(.12,.9,normalW.y);
   float dryLand=1.;
   // Only the terrain atlas stores a land mask in its unused alpha.
-  if(atlasSky.w==1.){
-    dryLand=baseColor.a;
-    // Bedding follows elevation and fractures cut across the contours.
-    float stone=(1.-smoothstep(.71,.975,normalW.y))*dryLand;
-    float band=dot(vPositionW,vec3(2.4,61.,3.1));
-    float strata=sin(band+sin(vPositionW.z*5.)*.61);
-    float grain=sin(2.41*band+vPositionW.x*8.)*.037;
-    float contrast=1.-smoothstep(.3,2.1,fwidth(band));
-    vec3 cliff=vec3(.48,.46,.415)+contrast*(strata*.047+grain);
-    baseColor.rgb=mix(baseColor.rgb,cliff,.85*stone);
-  }
+  if(atlasSky.w==1.)dryLand=baseColor.a;
+  #ifdef DETAIL
+    // World-space sampling keeps patches in place through chunk and LOD
+    // changes. The existing detail map supplies the finest octave.
+    vec2 soilUV=vPositionW.xz;
+    vec4 broad=texture2D(detailSampler,soilUV/46.);
+    // Rotate a second broad sample so dry islands do not recur in rows.
+    vec4 driftMap=texture2D(detailSampler,mat2(.6,-.8,.8,.6)*soilUV/23.3);
+    vec2 bend=(vec2(broad.g,driftMap.g)-.5)*.46;
+    vec4 middle=texture2D(detailSampler,mat2(.8,.6,-.6,.8)*soilUV/7.3+bend);
+    vec4 fine=detailColor;
+    float groundCover=(broad.g-.5)*.68+(driftMap.g-.5)*.57+(middle.g-.5)*.46+(fine.g-.5)*.34;
+    float grit=(fine.a-.5)*.47+(middle.a-.5)*.24;
+    float heightSignal=.002*grit;
+    vec3 soil=baseColor.rgb;
+    if(atlasSky.w==1.){
+      float elevation=vPositionW.y/${RELIEF_PER_METRE.toFixed(9)};
+      float upland=smoothstep(270.,720.,elevation);
+      float exposure=1.-normalW.y+upland*.048;
+      float rock=smoothstep(.044,.19,exposure+groundCover*.15+(middle.b-.5)*.085);
+      float thatch=smoothstep(.04,.33,groundCover);
+      float bare=smoothstep(.20,.44,groundCover+.48*(fine.a-.5));
+      vec3 turf=soil*(1.+groundCover*.56+.64*(fine.r-.5)+.24*(middle.r-.5));
+      turf=mix(turf,vec3(.65,.565,.35),thatch*.29);
+      turf=mix(turf,vec3(.42,.34,.24)*(1.+grit),bare*.58);
+      // Oblique projection on steep ground, with broken seams in the rock.
+      vec2 outcrop=soilUV+vPositionW.y*vec2(.58,-.41);
+      vec4 mineral=texture2D(detailSampler,outcrop/12.7+bend*.36);
+      float joint=min(mineral.b,middle.b);
+      float relief=(joint-.43)*.83+(fine.b-.5)*.57+grit*.78;
+      vec3 cliff=mix(vec3(.35,.34,.29),vec3(.56,.55,.52),mineral.g);
+      soil=mix(turf,cliff*(1.+relief),rock);
+      heightSignal=mix(.0015*(fine.r-.5)+.004*(middle.g-.5),.032*relief,rock);
+    }else{
+      soil*=1.+.36*groundCover+grit;
+    }
+    baseColor.rgb=mix(baseColor.rgb,soil,dryLand);
+    // Perturb only the lighting normal. Screen derivatives naturally
+    // reduce this effect as the surface recedes and mip levels increase.
+    vec3 dx=dFdx(vPositionW),dy=dFdy(vPositionW);
+    vec3 rx=cross(dy,normalW),ry=cross(normalW,dx);
+    float det=dot(dx,rx);
+    vec3 grad=(rx*dFdx(heightSignal)+ry*dFdy(heightSignal))*sign(det)/max(abs(det),1.e-9);
+    normalW=normalize(normalW-dryLand*grad/max(1.,length(grad)*2.));
+  #endif
   if(atlasSky.w==2.){
     // Stagger colours between neighbouring crowns as they turn.
     float patchTone=sin(vPositionW.x*7.1+vPositionW.z*3.8)*.5+.5;
+    // The crown atlas provides filtered leaf detail and cutout edges.
+    baseColor.rgb*=1.31+.17*normalW.y;
     float amber=atlasSky.z*(.29+.63*patchTone);
     baseColor.rgb=mix(baseColor.rgb,vec3(.88,.35+.31*patchTone,.075),amber);
     baseColor.rgb=mix(baseColor.rgb,vec3(.38,.32,.25),.78*winter);
@@ -39,7 +75,11 @@ export const surfaceGLSL=`
   baseColor.rgb*=1.-rain*(.085+.13*top)*dryLand;
   if(winter+snow>.001){
     vec2 p=vPositionW.xz;
-    float drift=.50+.28*sin(p.x*4.6+p.y*2.9)+.22*sin(p.y*12.3-p.x*6.7);
+    #ifdef DETAIL
+      float drift=clamp(.5+groundCover*1.35+grit*.45,0.,1.);
+    #else
+      float drift=.50+.28*sin(p.x*4.6+p.y*2.9)+.22*sin(p.y*12.3-p.x*6.7);
+    #endif
     float high=smoothstep(220.,670.,vPositionW.y/${RELIEF_PER_METRE.toFixed(9)});
     float cover=max(snow,winter*(.14+.79*high));
     float settled=smoothstep(.13,.83,cover+.38*(drift-.5));

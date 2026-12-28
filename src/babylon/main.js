@@ -121,6 +121,16 @@ async function start() {
     }
   },{onPerformance,ambience:bindAmbience(el("ambience"),el("ambience-volume"),world)});
   mapUI=bindSurvey(world,session,renderer);
+  const detail=el("visual-detail"),detailKey="marches-atlas.babylon.detail";
+  try{
+    const saved=localStorage.getItem(detailKey);
+    if([...detail.options].some(o=>o.value===saved))detail.value=saved;
+  }catch{} // Storage may be disabled in a private browser.
+  renderer.setDetail(detail.value);
+  detail.addEventListener("change",()=>{
+    renderer.setDetail(detail.value);
+    try{localStorage.setItem(detailKey,detail.value);}catch{}
+  });
   const nature=el("show-nature");
   renderer.showNature(nature.checked);
   nature.addEventListener("change",()=>renderer.showNature(nature.checked));

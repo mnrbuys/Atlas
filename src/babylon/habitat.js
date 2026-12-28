@@ -6,30 +6,77 @@ import { sampleAt, toScene } from "./terrain-data.js";
 
 const scale=(color,factor)=>color.map(x=>Math.round(x*factor));
 
-function tree(props,leaves,u,v,y,biome,i,j,detail,patch,silhouettes) {
+function tree(props,leaves,u,v,y,biome,i,j,detail,patch,silhouettes,spread,accent,cluster,distant) {
   const seed=Math.floor(hash(i,j,21)*100000);
   const pine=biome===Biome.PINEWOOD||biome===Biome.UPLAND_BIRCH&&hash(i,j,67)<.30;
   const birch=!pine&&(biome===Biome.UPLAND_BIRCH||hash(i,j,68)<.12);
   const willow=biome===Biome.WET_WOODLAND&&!birch;
-  const palette=pine?[53,91,70]:birch?[123,148,76]:biome===Biome.BEECH_WOODLAND?[110,133,59]:
-    biome===Biome.WET_WOODLAND?[61,109,77]:[74,111,56];
+  const palette=pine?[57,78,58]:birch?[106,120,70]:biome===Biome.BEECH_WOODLAND?[100,115,64]:
+    biome===Biome.WET_WOODLAND?[66,91,62]:[78,99,55];
   const warmth=hash(i,j,87),light=.84+.27*hash(i,j,88)+patch*.25;
-  const base=palette.map((c,k)=>Math.round(c*light+[21,10,-7][k]*warmth));
+  const base=palette.map((c,k)=>Math.round(c*light+[16,10,0][k]*warmth));
   const age=hash(i,j,15),h=(.14+age*.19)*(1+patch*.31);
   const trunk=.009+age*.018;
+  if(cluster||distant){
+    // These trees are only a few pixels wide. Root a single low-poly
+    // crown in the ground, using the same species and autumn material.
+    const radius=h*.58*spread;
+    if(pine)props.cone(u,v,y-.005,radius*.74,h*1.23,base,5);
+    else leaves.canopy(u,v,y-.004,radius,radius*.93,h*1.24,scale(base,.87),seed,5,2,.31,true);
+    return;
+  }
   props.box(u,v,y-.008,trunk,trunk,h*.67,birch?[177,169,143]:[88,65,44]);
-  const width=h*(pine?.35:birch?.35:.51+hash(i,j,76)*.13);
+  const width=h*spread*(pine?.35:birch?.35:.51+hash(i,j,76)*.13);
   silhouettes?.push({u,v,y,h:h*1.23,rx:width,rz:width*.91,type:pine?76:153});
   if(pine){
     // Keep the needles out of the deciduous seasonal material.
-    props.cone(u,v,y+h*.19,h*.35,h*.69,scale(base,.78),detail?8:5);
-    if(detail)props.cone(u,v,y+h*.43,h*.30,h*.59,base,7);
-    props.cone(u,v,y+h*.65,h*.21,h*.57,scale(base,1.18),detail?7:5);
+    if(!detail){
+      props.cone(u,v,y+h*.19,width,h*.69,scale(base,.78),5);
+      props.cone(u,v,y+h*.65,width*.60,h*.57,scale(base,1.18),5);
+      return;
+    }
+    // Overlapping whorls with uneven hanging tips, narrower at the leader.
+    for(let tier=0;tier<5;tier++){
+      const radius=width*(1-tier*.164),phase=hash(seed,tier)*6.283;
+      const root=y+h*(.21+tier*.175);
+      const tip=toScene(u,v,root+h*(.45-tier*.034));
+      const needles=Array.from({length:12},(_,n)=>{
+        const a=phase+n*Math.PI/6;
+        const r=radius*((n%2?.48:.78)+hash(n,tier,seed)*.28);
+        return toScene(u+r*Math.cos(a),v+r*Math.sin(a),root+(n%2?.085:-.035)*h);
+      });
+      for(let n=0;n<12;n++){
+        const light=.73+tier*.084+hash(seed,n,tier)*.18;
+        props.face([needles[n],needles[(n+1)%12],tip],
+          [scale(base,light*.86),scale(base,light*.92),scale(base,light*1.21)]);
+      }
+    }
     return;
   }
   const angle=hash(i,j,72)*Math.PI*2;
+  if(detail){
+    // Fork the trunk into spreading limbs below the canopy.
+    for(let k=0;k<3;k++){
+      const a=angle+2.4*k,dx=Math.cos(a),dz=Math.sin(a),w=trunk*.46;
+      const lo=y+h*(.29+.13*hash(seed,k)),hi=y+h*(.61+.13*hash(seed,k,2));
+      const tip=toScene(u+dx*width*.66,v+dz*width*.66,hi);
+      const bark=birch?[145,139,119]:[84,67,46];
+      props.face([toScene(u-dz*w,v+dx*w,lo),toScene(u+dz*w,v-dx*w,lo),tip],bark);
+      props.face([toScene(u,v,lo-w),toScene(u,v,lo+w),tip],bark);
+    }
+  }
   const dx=Math.cos(angle)*width,dz=Math.sin(angle)*width;
-  leaves.canopy(u+dx*.1,v+dz*.1,y+h*.81,width,width*.91,h*(birch?.57:.44),base,seed,detail?8:5,detail?4:2,.32);
+  if(accent){
+    // Smaller sunlit tufts above the main crown vary the skyline, without
+    // relocating the tree or changing the footprint used by reflections.
+    for(let t=0;t<2;t++){
+      const a=angle+t*2.74,r=width*(.39+.21*hash(i,j,83+t));
+      const radius=width*(.34+.19*hash(i,j,89+t));
+      leaves.canopy(u+r*Math.cos(a),v+r*Math.sin(a),y+h*(1.01+.08*hash(i,j,98+t)),
+        radius,radius*.91,h*.20,scale(base,1.03+.10*hash(i,j,64+t)),seed+10+t,5,3,.24,false,2);
+    }
+  }
+  leaves.canopy(u+dx*.1,v+dz*.1,y+h*.81,width,width*.91,h*(birch?.57:.44),base,seed,detail?8:5,detail?4:2,.26,false,detail?(accent?10:7):0);
   if(willow&&detail){
     for(let k=0;k<6;k++){
       const a=k*Math.PI/3;
@@ -37,8 +84,8 @@ function tree(props,leaves,u,v,y,biome,i,j,detail,patch,silhouettes) {
     }
   }else if(detail){
     // Staggered side lobes break the identical orientation of adjacent crowns.
-    leaves.canopy(u+dx*.56,v+dz*.56,y+h*.73,width*.66,width*.58,h*.33,scale(base,1.09),seed+1,6,3,.27);
-    if(age>.33)leaves.canopy(u-dx*.52,v-dz*.52,y+h*.67,width*.64,width*.72,h*.31,scale(base,.89),seed+2,6,3,.29);
+    leaves.canopy(u+dx*.56,v+dz*.56,y+h*.73,width*.66,width*.58,h*.33,scale(base,1.09),seed+1,6,3,.27,false,3);
+    if(age>.33)leaves.canopy(u-dx*.52,v-dz*.52,y+h*.67,width*.64,width*.72,h*.31,scale(base,.89),seed+2,6,3,.29,false,3);
   }
 }
 
@@ -97,13 +144,18 @@ function representative(i,j,skip){
   return [i,j];
 }
 
-export function buildHabitat(terrain,bounds,world,height,props,leaves,meadow,silhouettes) {
+export function buildHabitat(terrain,bounds,world,height,props,leaves,meadow,silhouettes,quality="balanced") {
   const {buildings,fields,waterways}=world;
   const detail=bounds.step<=.25,skip=detail?1:bounds.step<=.5?2:bounds.step<=1?4:8;
-  const cell=.25,stride=cell*skip,water={};
+  // Samples nest across zooms. Between the retained trunks draw compact
+  // crown groups, avoiding a fourfold jump in empty space at each boundary.
+  const economy=quality==="performance",rich=quality==="high";
+  const spacing=!detail&&!economy?skip/2:skip;
+  const cell=.25,stride=cell*spacing,water={};
+  const spread=detail?1:Math.min(3.7,Math.pow(skip,economy?.75:.58));
   for(let row=Math.floor(bounds.v0/stride);row*stride<bounds.v1;row++)
     for(let col=Math.floor(bounds.u0/stride);col*stride<bounds.u1;col++){
-      const [i,j]=representative(col*skip,row*skip,skip);
+      const [i,j]=representative(col*spacing,row*spacing,spacing);
       const u=(i+.08+hash(i,j,1)*.84)*cell,v=(j+.08+hash(i,j,2)*.84)*cell;
       if(u<bounds.u0||v<bounds.v0||u>=bounds.u1||v>=bounds.v1||u<0||v<0||u>=MAP_WIDTH||v>=MAP_HEIGHT)continue;
       const id=sampleAt(terrain,u,v),biome=terrain.biome[id],wood=WOODLAND_BIOMES.has(biome);
@@ -115,6 +167,12 @@ export function buildHabitat(terrain,bounds,world,height,props,leaves,meadow,sil
       const crag=biome===Biome.MOUNTAIN||biome===Biome.CRAG;
       const grass=tuftHere||detail&&hash(i,j,5)>(crag?.86:.945);
       if(!(land&&(wood||grass))&&!(detail&&near&&waterways?.sampleSurface))continue;
+      let cluster=false;
+      if(spacing!==skip){
+        const [a,b]=representative(Math.floor(i/skip)*skip,Math.floor(j/skip)*skip,skip);
+        cluster=a!==i||b!==j;
+        if(cluster&&!rich&&hash(i,j,15)<.34)continue;
+      }
       if(near&&waterways){
         const [x,y]=project(u,v);
         if(detail&&waterways.sampleSurface){
@@ -134,7 +192,9 @@ export function buildHabitat(terrain,bounds,world,height,props,leaves,meadow,sil
       const y=height(u,v);
       if(tuftHere)tuft(meadow,u,v,y,i,j,patch,biome,bounds.step<=.125);
       else if(wood&&!gap){
-        tree(props,leaves,u,v,y,biome,i,j,detail,patch,silhouettes);
+        const full=detail&&(!economy||bounds.step<=.125);
+        const accent=full&&(rich||bounds.step<=.125)&&hash(i,j,15)>.38;
+        tree(props,leaves,u,v,y,biome,i,j,full,patch,silhouettes,spread,accent,cluster,bounds.step>=1);
         if(bounds.step<=.125)forestFloor(props,leaves,u,v,y,i,j);
       }
       else if(crag||(!wood&&hash(i,j,28)<.115)){

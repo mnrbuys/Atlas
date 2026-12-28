@@ -1,3 +1,4 @@
+import {leafPixels, LEAF_SIZE} from "./foliage.js";
 import {createLamplight} from "./sky.js";
 import {fieldGrowthPercent} from "../systems/FieldManager.js";
 import { createNature } from "./nature.js";
@@ -86,6 +87,14 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     const Index=indexType(data.positions.length/3);
     vd.indices=data.indices instanceof Index?data.indices:new Index(data.indices);
     if(data.uvs)vd.uvs=new Float32Array(data.uvs);
+    else if(material===ground){
+      // Use continuous coordinates across road segments and plot cells.
+      vd.uvs=new Float32Array(vd.positions.length/3*2);
+      for(let i=0,j=0;i<data.positions.length;i+=3){
+        vd.uvs[j++]=data.positions[i]/MAP_WIDTH;
+        vd.uvs[j++]=-data.positions[i+2]/MAP_HEIGHT;
+      }
+    }
     if(data.uvs2)vd.uvs2=new Float32Array(data.uvs2);
     if(data.colors)vd.colors=data.colors instanceof Float32Array?data.colors:new Float32Array(data.colors);
     if(data.normals)vd.normals=new Float32Array(data.normals);
@@ -105,6 +114,14 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     chunks.delete(id);refreshQueue.delete(id);
   }
   const foliage=details.clone("Deciduous leaves");
+  const leavesMap=B.RawTexture.CreateRGBATexture(leafPixels(),LEAF_SIZE*2,LEAF_SIZE,scene,true,false,B.Texture.TRILINEAR_SAMPLINGMODE);
+  leavesMap.hasAlpha=true;
+  leavesMap.wrapU=leavesMap.wrapV=B.Texture.CLAMP_ADDRESSMODE;
+  foliage.diffuseTexture=leavesMap;
+  foliage.transparencyMode=B.Material.MATERIAL_ALPHATEST;
+  foliage.useAlphaFromDiffuseTexture=true;
+  foliage.twoSidedLighting=false;
+  foliage.alphaCutOff=.46;
   const atmosphere=createAtmosphere(B,scene,{sun,sky,shadows,earth,ground,details,architecture,foliage,water,ocean});
   const reflections=createReflections(B,scene,water);
   const nature=createNature(B,scene,terrain,world,mesh);
@@ -113,7 +130,12 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   const signatures=new WeakMap();let districtLines=[],districtMesh=null,districtVisible=false,districtKey="";
   let contoursVisible=false,contourMesh=null,contourKey="",navigationVisible=false,navigationRoutes=[],navigationMeshes=[],navigationKey="";
   let onPerson=()=>{};
-  const pixelsPerTile=()=>engine.getRenderHeight()/(2*halfHeight);
+  // This bias affects model detail only. Picking, zoom, and the construction
+  // grid always use the actual camera and terrain coordinates.
+  const profiles={performance:.85,balanced:1.35,high:1.85};
+  let quality="balanced";
+  const pixelsPerTile=()=>profiles[quality]*engine.getRenderHeight()/(2*halfHeight);
+  let levels=new WeakMap();
   let lastScale;
   function rebuildDecoration(entry,enabled,h=cacheTerrainGrid(entry.bounds,sampler.ground)) {
     const c=entry.bounds;
@@ -132,14 +154,15 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     const scale=pixelsPerTile();
     entry.levels=new Map();
     const lod=site=>{
-      const level=buildingLOD(site,scale);
+      const level=buildingLOD(site,scale,levels.get(site));
+      levels.set(site,level);
       entry.levels.set(site,level);
       return level;
     };
     reflections.invalidate();
     entry.silhouettes=c.step<=.25?[]:null;
     const {ground:roads,props}=buildDecorationLayers(terrain,c,viewWorld,h,
-      {leaves,meadow,rotor,architecture:structures,lod,silhouettes:entry.silhouettes});
+      {leaves,meadow,rotor,architecture:structures,lod,quality,silhouettes:entry.silhouettes});
     const next=[];
     if(windows.indices.length)next.push(mesh("lamps:"+c.key,windows,lamps,false));
     entry.meadow=null;
@@ -223,7 +246,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     overlayDirty=true;
   }
   function updateChunks() {
-    const area=terrainWindow(u,v,halfHeight*aspect(),halfHeight);
+    const area=terrainWindow(u,v,halfHeight*aspect(),halfHeight,targetStep);
     if(windowKey!==area.key){
       windowKey=area.key;
       targetStep=area.step;
@@ -365,7 +388,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     const scale=pixelsPerTile();
     if(scale!==lastScale){
       for(const [id,entry] of chunks)for(const [site,level] of entry.levels){
-        if(buildingLOD(site,scale)!==level){refreshQueue.add(id);queued=true;break;}
+        if(buildingLOD(site,scale,level)!==level){refreshQueue.add(id);queued=true;break;}
       }
       lastScale=scale;
     }
@@ -500,6 +523,15 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     restoreView(view){jump(view.u,view.v,view.halfHeight,Boolean(view.flat));bearing=view.bearing;},
     setDistricts(lines){districtLines=lines;rebuildDistricts();dirty=true;},
     showDistricts(value){districtVisible=value;rebuildDistricts();dirty=true;},
+    setDetail(value){
+      if(!Object.hasOwn(profiles,value)||value===quality)return;
+      quality=value;
+      // A manual preset change starts from the new nominal levels.
+      levels=new WeakMap();
+      if(shadows)shadows.filteringQuality=value==="high"?B.ShadowGenerator.QUALITY_MEDIUM:B.ShadowGenerator.QUALITY_LOW;
+      for(const [id,entry] of chunks)if(entry.step<=2)refreshQueue.add(id);
+      dirty=true;queued=true;
+    },
     showNature(value){
       nature.enabled=value;
       for(const entry of chunks.values())if(entry.meadow)entry.meadow.isVisible=value;
@@ -528,4 +560,3 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     },
   };
 }
-

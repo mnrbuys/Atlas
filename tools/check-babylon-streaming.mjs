@@ -14,6 +14,13 @@ const base=(await import(pathToFileURL(lib))).default??globalThis.BABYLON;
 // This checks render passes, not shader output or GPU timings.
 let engine;
 class ShadowTestEngine extends base.NullEngine{
+  // NullEngine has no GPU upload to finish. Mark in-memory pixels ready
+  // so the alpha-tested foliage can participate in the cached shadow pass.
+  createRawTexture(...args){
+    const texture=super.createRawTexture(...args);
+    if(args[0])texture.isReady=true;
+    return texture;
+  }
   constructor(){super({renderWidth:1280,renderHeight:720});engine=this;this.getCaps().maxTextureSize=4096;}
 }
 const B=Object.create(base);
@@ -125,18 +132,28 @@ try{
   renderer.jump(100,100,1,false);settle();
   assert.ok(original.every(m=>m.isDisposed()));
   const previous=land();
-  // The stall spans 90 pixels at half-height 1. Cross its 112 pixel
-  // threshold without changing the terrain window, then zoom back out.
+  // The stall spans 90 physical pixels at half-height 1. Balanced
+  // scales this to 121.5. Cross both edges of the hysteresis band.
   const stallMesh=()=>scene.meshes.find(m=>m.name.startsWith("buildings:"));
+  renderer.jump(100,100,1.3,false);settle();
   const medium=stallMesh(),vertices=medium.getTotalVertices();
-  renderer.jump(100,100,.85,false);settle();
+  renderer.jump(100,100,1.08,false);settle();
   assert.equal(stallMesh(),medium);
-  renderer.jump(100,100,.79,false);settle();
+  renderer.jump(100,100,1,false);settle();
   const close=stallMesh();
   assert.ok(medium.isDisposed()&&close.getTotalVertices()>vertices);
-  renderer.jump(100,100,1,false);settle();
+  renderer.jump(100,100,1.12,false);settle();
+  assert.equal(stallMesh(),close);
+  renderer.jump(100,100,1.3,false);settle();
   assert.ok(close.isDisposed());
   assert.equal(stallMesh().getTotalVertices(),vertices);
+  assert.ok(previous.every(m=>m.isEnabled()&&!m.isDisposed()));
+  renderer.setDetail("high");settle();
+  assert.ok(stallMesh().getTotalVertices()>vertices);
+  renderer.setDetail("performance");settle();
+  assert.equal(stallMesh().getTotalVertices(),vertices);
+  renderer.setDetail("balanced");settle();
+  renderer.jump(100,100,1,false);settle();
   assert.ok(previous.every(m=>m.isEnabled()&&!m.isDisposed()));
   console.log("Building detail swaps within one terrain window OK");
 

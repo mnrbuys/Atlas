@@ -96,9 +96,10 @@ export function waterFace(batch,points,colors,uv,flow=[0,0]) {
   batch.face(points,colors);
   batch.uvs??=[];
   batch.uvs2??=[];
-  for(const pair of uv){
-    batch.uvs.push(...pair);
-    batch.uvs2.push(...flow);
+  const perVertex=Array.isArray(flow[0]);
+  for(let i=0;i<uv.length;i++){
+    batch.uvs.push(...uv[i]);
+    batch.uvs2.push(...(perVertex?flow[i]:flow));
   }
 }
 

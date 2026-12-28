@@ -6,9 +6,17 @@ import {workyard,openSite,mill} from "./workyards.js";
 // Approximate projected long side in render pixels. Each site in the
 // same terrain chunk can have its own budget, even on a narrow screen.
 export const LOD_PIXELS=[14,42,112];
-export function buildingLOD(site,pixelsPerTile){
+export function buildingLOD(site,pixelsPerTile,previous){
   const span=Math.max(...buildingModelSize(site))*pixelsPerTile;
-  return LOD_PIXELS.filter(limit=>span>=limit).length;
+  // Keep a model through small wheel / pinch reversals. Large jumps can
+  // still skip multiple levels. First sight uses the nominal thresholds.
+  let level=0;
+  for(const limit of LOD_PIXELS){
+    const margin=previous==null?1:previous>level ? .90 : 1.06;
+    if(span<limit*margin)break;
+    level++;
+  }
+  return level;
 }
 const plans={
   // width, depth, eaves, rise, centre along the entrance axis
@@ -65,10 +73,13 @@ function roof(k,x,z,y,w,d,rise,col,wall,tile,partial=false){
     // Keep the grain running from eave to ridge on both sides.
     const q=[panel(e,start,0),panel(e,finish,0),panel(0,finish,peak),panel(0,start,peak)];
     if(side<0)q.splice(0,4,q[1],q[0],q[3],q[2]);
-    face(q,col,tile);
-    if(near){
+    // A weathered eave and a sun-bleached ridge read even when the
+    // individual courses have dropped below a pixel.
+    const low=tone(col,tile===REED?.80:.88),high=tone(col,1.09);
+    face(q,[low,low,high,high],tile);
+    if(k.lod>0){
       emit([panel(e,start,-.038),panel(e,finish,-.038),panel(e,finish,0),panel(e,start,0)],tone(col,.68),tile);
-      for(const t of [start,finish]){
+      if(near)for(const t of [start,finish]){
         const edge=[panel(e,t,-.038),panel(0,t,peak-.038),panel(0,t,peak),panel(e,t,0)];
         face(side*t>0?edge:edge.reverse(),tone(col,.79),tile);
       }
@@ -99,6 +110,17 @@ function roof(k,x,z,y,w,d,rise,col,wall,tile,partial=false){
       if(near)rail(p(-a,t*1.01,-.03),p(a,t*1.01,-.03),.035,beam);
     }
   }
+  if(fine&&tile===REED&&!partial){
+    // Short hazel spars hold the thatch saddle across the ridge.
+    const count=Math.max(3,Math.round(2*end/.102));
+    for(let i=0;i<count;i++){
+      const t=start+(i+.5)*(finish-start)/count,skew=.012*hash(k.seed,i,23);
+      for(const side of [-1,1]){
+        const s=side*e*.24;
+        rail(p(s,t+side*skew,peak*.76+.004),p(0,t,peak+.021),.009,ash);
+      }
+    }
+  }
   if(near&&!partial){
     const [cx,cz,cy]=p(0,(start+finish)/2,peak-.018);
     box(cx,cz,cy,across?finish-start:.046,across?.046:finish-start,.035,tone(col,.82),tile);
@@ -121,6 +143,20 @@ function hall(k,x,z,w,d,y,h,rise,options={}){
   const finish=options.finish??wall,material=options.material??(stone?RUBBLE:DAUB);
   const trim=stone?[195,186,158]:beam;
   if(!open&&phase!==2)box(x,z,y,w,d,h,finish,material);
+  if(!phase&&!open&&!near&&!stone){
+    // A pair of flat timber bands per wall keeps the frame readable
+    // at village scale without drawing entire posts and their end caps.
+    for(const side of [-1,1]){
+      const a=x+side*(w/2+.004),b=z+side*(d/2+.004);
+      rail([left,b,top-.052],[right,b,top-.052],.048,beam);
+      rail([a,back,top-.052],[a,front,top-.052],.048,beam);
+      for(const end of [-1,1]){
+        const post=x+end*(w/2-.019),corner=z+end*(d/2-.019);
+        face([[post-.019,b,y],[post+.019,b,y],[post+.019,b,top-.052],[post-.019,b,top-.052]],beam);
+        face([[a,corner-.019,y],[a,corner+.019,y],[a,corner+.019,top-.052],[a,corner-.019,top-.052]],beam);
+      }
+    }
+  }
   if(phase===2||open||near){
     for(const a of [left,right])for(const b of [back,front])
       box(a,b,y,.032,.032,h,trim);
@@ -167,6 +203,13 @@ function hall(k,x,z,w,d,y,h,rise,options={}){
       }
     }
     if(near){
+      if(fine&&!phase&&!stone&&material===DAUB&&w>.49&&!wide){
+        // Braces on the blind rear wall, clear of doors and side shutters.
+        for(const s of [-1,1]){
+          const a=x+s*(w*.5-.021),b=x+s*w*.214;
+          rail([a,back-.008,y+.042],[b,back-.008,top-.083],.038,oak);
+        }
+      }
       const home=site.type.startsWith("hovel-")||site.type.endsWith("farmhouse");
       const pane=home&&!phase&&!k.lamps&&!k.vacant?WINDOW_PANE:OAK;
       for(const side of [-1,1]){
@@ -309,6 +352,17 @@ export function buildArchitecture(batch,site,height,step,rotor=null,lod=step<=.1
     if(!phase){
       for(const a of [-.086,.086])k.rail([a,.464,0],[a,.221,y-.029],.033,beam);
       for(let i=0;i<6;i++)box(0,.442-i*.042,.029+i*.046,.197,.043,.021,ash);
+    }
+  }
+  if(!phase&&!grain&&!wind&&!stall){
+    // Feather the sill into the yard. This contact shade stays grounded
+    // under overcast light and at distances beyond the shadow map.
+    const inner=tone(mud,.47),outer=tone(mud,.94);
+    const corners=f=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>[x+a*(w/2+f),centre+b*(d/2+f),.003]);
+    const foot=corners(.009),rim=corners(.052);
+    for(let i=0;i<4;i++){
+      const j=(i+1)%4;
+      k.face([foot[i],rim[i],rim[j],foot[j]],[inner,outer,outer,inner]);
     }
   }
   box(x,centre,y-.028,w+.021,d+.02,.034,grain||wind||stall?oak:rock,grain||wind||stall?BOARD:RUBBLE);

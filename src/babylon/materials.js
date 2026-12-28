@@ -2,7 +2,7 @@ import { surfaceNoise } from "./sky.js";
 import { atmosphereGLSL } from "./weather-material.js";
 import { buildingTexture } from "./building-kit.js";
 import { MAP_WIDTH,MAP_HEIGHT,TERRAIN_WIDTH,TERRAIN_HEIGHT } from "../config.js";
-import { makeAtlasPixels,makeDetailPixels,DEEP_SEA_RGB } from "./terrain-data.js";
+import { makeAtlasPixels,makeDetailPixels,DETAIL_SIZE,DEEP_SEA_RGB } from "./terrain-data.js";
 
 const waterVertex=`
 precision highp float;
@@ -115,12 +115,17 @@ void main(void){
     float speed=length(current);
     float rapid=smoothstep(.19,.48,speed);
     shallows=smoothstep(.38,1.,abs(crossStream))*(1.-rapid*.58);
+    // Diffuse reflections on slow, silty reaches. Darken the wet edge
+    // unevenly where the verge shades the shallow bed.
+    float margin=smoothstep(.58,1.,abs(crossStream)+.11*chop);
+    color=mix(color,vColor.rgb*(.93+.09*wavelet),.39*(1.-rapid)*detail);
+    color*=1.-margin*(.19+.16*chop);
     float flow=6.2831853*vWater.x+crossStream*crossStream*2.8-time*2.4;
     float lanes=sin(crossStream*19.+sin(flow)*.6+swell+phase*.12);
     float crestFlow=sin(flow+lanes+sin(phase*.22));
     float visible=1.-smoothstep(.6,2.7,fwidth(flow)+fwidth(crossStream)*12.);
     float flecks=pow(max(0.,crestFlow),5.)*smoothstep(.24,.96,lanes);
-    color+=detail*visible*(vec3(.54,.77,.79)*flecks*.24+vec3(.026)*crestFlow);
+    color+=detail*visible*(vec3(.54,.77,.79)*flecks*.15+vec3(.026)*crestFlow);
     // Break the fast reaches into white tongues and trailing bubbles.
     float froth=smoothstep(.16,.94,wavelet+.32*lanes+chop)*(.62+.38*noise2d(p*37.));
     color=mix(color,vec3(.84,.93,.89),.83*rapid*visible*detail*froth);
@@ -158,12 +163,13 @@ export function createAtlasMaterials(B,scene,terrain) {
   earth.diffuseTexture=texture;
   earth.specularColor=new B.Color3(.012,.012,.012);
   earth.backFaceCulling=false;
-  const detail=B.RawTexture.CreateRGBATexture(makeDetailPixels(),128,128,scene,true,false,B.Texture.TRILINEAR_SAMPLINGMODE);
+  const detail=B.RawTexture.CreateRGBATexture(makeDetailPixels(),DETAIL_SIZE,DETAIL_SIZE,scene,true,false,B.Texture.TRILINEAR_SAMPLINGMODE);
   detail.wrapU=detail.wrapV=B.Texture.WRAP_ADDRESSMODE;
+  detail.anisotropicFilteringLevel=4;
   detail.uScale=MAP_WIDTH/1.1;detail.vScale=MAP_HEIGHT/1.1;
   if(earth.detailMap){
     earth.detailMap.texture=detail;earth.detailMap.isEnabled=true;
-    earth.detailMap.diffuseBlendLevel=.54;earth.detailMap.bumpLevel=0;
+    earth.detailMap.diffuseBlendLevel=0;earth.detailMap.bumpLevel=0;
   }
   const props=new B.StandardMaterial("Architectural and vegetation geometry",scene);
   props.diffuseColor=new B.Color3(1,1,1);
@@ -173,6 +179,11 @@ export function createAtlasMaterials(B,scene,terrain) {
   const ground=new B.StandardMaterial("Road and field geometry",scene);
   ground.diffuseColor=new B.Color3(1,1,1);ground.specularColor=new B.Color3(.008,.008,.008);
   ground.backFaceCulling=false;
+  // Reuse the terrain grain and mip chain for worn tracks and pastures.
+  if(ground.detailMap){
+    ground.detailMap.texture=detail;ground.detailMap.isEnabled=true;
+    ground.detailMap.diffuseBlendLevel=0;ground.detailMap.bumpLevel=0;
+  }
   const ocean=new B.StandardMaterial("Outer sea",scene);
   ocean.disableLighting=true;
   ocean.diffuseColor=B.Color3.Black();

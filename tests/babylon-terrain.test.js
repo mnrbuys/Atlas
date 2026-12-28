@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { MAP_WIDTH,MAP_HEIGHT,TERRAIN_WIDTH,TERRAIN_HEIGHT,TERRAIN_TILE_SPAN,Biome } from "../src/config.js";
 import { geoToTile } from "../src/world/britain.js";
-import { toScene,fromScene,elevationAt,heightAt,visibleTerrainChunks,makeTerrainGeometry,meshHeightAt,makeDetailPixels,RELIEF_PER_METRE,MAX_CHUNKS } from "../src/babylon/terrain-data.js";
-import { Batch,snapshotRoads,joinedRibbon } from "../src/babylon/geometry.js";
+import { toScene,fromScene,elevationAt,heightAt,visibleTerrainChunks,makeTerrainGeometry,meshHeightAt,makeAtlasPixels,makeDetailPixels,RELIEF_PER_METRE,MAX_CHUNKS } from "../src/babylon/terrain-data.js";
+import { Batch,buildRivers,snapshotRoads,joinedRibbon } from "../src/babylon/geometry.js";
 import { clipWetTriangle,makeLakeLevels,buildStandingWater } from "../src/babylon/water-geometry.js";
 import { buildArchitecture } from "../src/babylon/architecture.js";
 import { project } from "../src/world/grid.js";
@@ -161,4 +161,44 @@ test("river shallows keep the original banks and a continuous darker channel thr
   }
   assert.deepEqual(point(graded,2),point(graded,11));
   assert.ok(graded.colors[0]>graded.colors[8]);
+});
+
+test("damp grass darkens independently of the atlas land mask and baked shading stays subtle",()=>{
+  const grass={land:[1],biome:[Biome.GRASSLAND],moisture:[.2],streamDistance:[90]};
+  const colour=changes=>makeAtlasPixels({...grass,...changes}).slice(0,4);
+  const dry=colour({}),wet=colour({moisture:[.85]}),bank=colour({streamDistance:[0]});
+  assert.ok(wet[0]<dry[0]&&bank[0]<dry[0]);
+  assert.equal(bank[3],255);
+  assert.equal(wet[3],255);
+  const bright=colour({hillshade:[.6]}),shade=colour({hillshade:[-.6]});
+  assert.ok(bright[1]>shade[1]&&bright[1]<shade[1]*1.25);
+});
+
+test("packed ground material has four distinct signals and finite detail normals",()=>{
+  const pixels=makeDetailPixels(128);
+  const channels=[0,1,2,3].map(c=>pixels.filter((_,i)=>i%4===c));
+  for(const [i,channel] of channels.entries()){
+    assert.ok(new Set(channel).size>60);
+    for(const other of channels.slice(i+1))assert.notDeepEqual(channel,other);
+  }
+  for(let i=0;i<channels[0].length;i++){
+    const x=channels[3][i]/127.5-1,y=channels[1][i]/127.5-1;
+    assert.ok(x*x+y*y<1);
+  }
+});
+
+test("near-bank grass adds detail without moving the river or changing its flow",()=>{
+  const terrain={channel:[1,0],downstream:[1,-1],lake:[]};
+  const line=[1,2,3].map(u=>{
+    const [x,y]=project(u,1);
+    return {x,y,width:2,nx:0,ny:1,bank:1};
+  });
+  const world={waterways:{centerline:()=>line}};
+  const area={u0:0,v0:0,u1:2,v1:2,step:.25};
+  const banks=new Batch(),far=new Batch();
+  const ribbon=buildRivers(terrain,area,world,()=>0,banks);
+  assert.deepEqual(ribbon,buildRivers(terrain,area,world,()=>0));
+  buildRivers(terrain,{...area,step:1},world,()=>0,far);
+  assert.ok(banks.indices.length>far.indices.length&&far.indices.length>0);
+  assert.ok(banks.positions.every(Number.isFinite));
 });
