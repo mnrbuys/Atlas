@@ -50,7 +50,7 @@ export class Batch {
     for(const index of other.indices)this.indices.push(index+n);
     return this;
   }
-  canopy(u,v,y,rx,rz,ry,col,seed=0,segments=7,rings=3,shade=0) {
+  canopy(u,v,y,rx,rz,ry,col,seed=0,segments=7,rings=3,shade=0,capOnly=false) {
     // Reuse ring coordinates while keeping separate vertices per face
     // for the faceted lighting and individual colour variation.
     const ring=j=>{
@@ -63,7 +63,7 @@ export class Batch {
       return points;
     };
     let top=ring(0);
-    for(let j=0;j<rings;j++){
+    for(let j=0;j<(capOnly?1:rings);j++){
       const bottom=ring(j+1),light=1+shade*(.36-j/Math.max(1,rings-1));
       for(let i=0;i<segments;i++){
         const variation=.89+hash(i,j,seed+3)*.19;
@@ -86,8 +86,15 @@ export class FoliageBatch extends Batch {
   crowns=[];
   vertices=0;
   triangles=0;
-  canopy(u,v,y,rx,rz,ry,col,seed=0,segments=7,rings=3,shade=0){
-    this.crowns.push([u,v,y,rx,rz,ry,col,seed,segments,rings,shade]);
+  canopy(u,v,y,rx,rz,ry,col,seed=0,segments=7,rings=3,shade=0,capOnly=false){
+    this.crowns.push([u,v,y,rx,rz,ry,col,seed,segments,rings,shade,capOnly]);
+    // The distant crown rests on the terrain. Its buried underside
+    // contributes nothing to either the map or the shadow pass.
+    if(capOnly){
+      this.vertices+=3*segments;
+      this.triangles+=segments;
+      return;
+    }
     // Two triangular caps, with quad strips between them.
     this.vertices+=segments*(6+4*(rings-2));
     this.triangles+=segments*(2+2*(rings-2));
@@ -326,7 +333,9 @@ function fieldGeometry(batch,props,field,height,detail,bounds,growthStep) {
     const base=garden?[113,130,76]:pasture?[126,143,87]:idle?[132,129,92]:stubble?[163,134,86]:
       growing?[112,130,67]:ripe?crop==="flax"?[126,144,90]:[168,139,77]:[135,108,76];
     const seed=hash(Math.round(x*8),Math.round(z*8),42);
-    const color=base.map(c=>Math.round(c*(.93+seed*.12)));
+    // Correlated strips of pasture instead of unrelated square tiles.
+    const band=perlin(x*2.4,z*2.4,103)*.26+perlin(x*7,z*7,106)*.09;
+    const color=base.map(c=>Math.round(c*(.98+band+seed*.045)));
     const point=(a,b,h)=>{
       const u=x+(alongU?a:b)*s,v=z+(alongU?b:a)*s;
       return toScene(u,v,height(u,v)+h);
@@ -365,16 +374,16 @@ function fieldGeometry(batch,props,field,height,detail,bounds,growthStep) {
     }
   }
   // Simple wooden paddock fencing, following the real plot outline.
-  if(pasture&&detail) {
+  if(pasture&&bounds.step<=.5) {
     const poly=fieldPoly(field);
     for(let i=0;i<poly.length;i++){
-      const a=poly[i],b=poly[(i+1)%poly.length],len=Math.hypot(b[0]-a[0],b[1]-a[1]),count=Math.max(1,Math.ceil(len/.23));
+      const a=poly[i],b=poly[(i+1)%poly.length],len=Math.hypot(b[0]-a[0],b[1]-a[1]),count=Math.max(1,Math.ceil(len/(detail?.23:.46)));
       for(let j=0;j<count;j++){
         const t=j/count,u=mix(a[0],b[0],t),v=mix(a[1],b[1],t);
         const nu=mix(a[0],b[0],(j+1)/count),nv=mix(a[1],b[1],(j+1)/count);
         if(!inside(bounds,(u+nu)/2,(v+nv)/2))continue;
         props.box(u,v,height(u,v),.015,.015,.065,[111,84,54]);
-        for(const h of [.025,.050])props.face([toScene(u,v,height(u,v)+h),toScene(nu,nv,height(nu,nv)+h),toScene(nu,nv,height(nu,nv)+h+.01),toScene(u,v,height(u,v)+h+.01)],[120,91,59]);
+        for(const h of detail?[.025,.050]:[.05])props.face([toScene(u,v,height(u,v)+h),toScene(nu,nv,height(nu,nv)+h),toScene(nu,nv,height(nu,nv)+h+.01),toScene(u,v,height(u,v)+h+.01)],[120,91,59]);
       }
     }
   }
@@ -386,12 +395,14 @@ export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>hei
   const height=(u,v)=>meshHeightAt(baseHeight,u,v,bounds.step);
   const {buildings,fields}=world,detail=bounds.step<=.25;
 
-  if(bounds.step<=1){
+  if(bounds.step<=2){
     for(const site of buildings.buildings) {
       const [u,v]=center(site);
       if(!inside(bounds,u,v))continue;
       const batch=layers?.architecture??props,first=batch.positions.length;
-      buildArchitecture(batch,site,height,bounds.step,layers?.rotor,layers?.lod?.(site));
+      // Keep a settlement visible on the regional map even after its
+      // road network drops out. Use only the inexpensive roof silhouettes.
+      buildArchitecture(batch,site,height,bounds.step,layers?.rotor,bounds.step>1?0:layers?.lod?.(site));
       if(layers?.silhouettes){
         const y=height(u,v);
         let top=y;
@@ -399,6 +410,8 @@ export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>hei
         if(top>y+.06)layers.silhouettes.push({u,v,y,h:top-y,rx:(site.u1-site.u0)/2,rz:(site.v1-site.v0)/2,type:255});
       }
     }
+  }
+  if(bounds.step<=1){
     for(const field of fields.fields) {
       if(field.u1>=bounds.u0&&field.u0<=bounds.u1&&field.v1>=bounds.v0&&field.v0<=bounds.v1)fieldGeometry(ground,props,field,height,detail,bounds,world.growth?.get(field)??2);
     }
@@ -407,8 +420,32 @@ export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>hei
       const len=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(1,Math.ceil(len/.14));
       const points=Array.from({length:n+1},(_,i)=>[mix(a[0],b[0],i/n),mix(a[1],b[1],i/n)]);
       if(!segment.bridge){
-        joinedRibbon(ground,height,points,PLACEMENT_CELL_SIZE*.63,color.map(x=>Math.round(x*.78)),.011);
+        const edge=i=>PLACEMENT_CELL_SIZE*(.65+.13*perlin(points[i][0]*6,points[i][1]*6,84));
+        joinedRibbon(ground,height,points,edge,color.map(x=>Math.round(x*.78)),.011);
         joinedRibbon(ground,height,points,PLACEMENT_CELL_SIZE*.48,color,.016);
+        if(detail&&len&&layers?.quality!=="performance"){
+          // Broken shoulder stones and grass tufts, anchored independently
+          // of chunk order and culled on the approach to bridge decks.
+          const dx=(b[0]-a[0])/len,dz=(b[1]-a[1])/len;
+          for(let i=1;i<points.length;i++){
+            const [x,z]=points[i],j=Math.round(x*37),k=Math.round(z*37);
+            const pick=hash(j,k,119);
+            if(pick<.48)continue;
+            const side=hash(j,k,91)<.5?-1:1;
+            const offset=side*(edge(i)+.015*hash(j,k,90));
+            const u=x-dz*offset,v=z+dx*offset,y=height(u,v);
+            if(pick<.73){
+              const r=.007+.009*hash(j,k,84);
+              props.canopy(u,v,y+.012,r,r*.79,r*.56,[158,141,112],j+k,5,2,.23);
+            }else{
+              for(let blade=-1;blade<=1;blade++){
+                const lean=blade*.017;
+                props.face([toScene(u-.007,v,y+.008),toScene(u+.007,v+.004,y+.008),
+                  toScene(u+lean,v+lean*.5,y+.022+.024*hash(j,k,72+blade))],[116,131,62]);
+              }
+            }
+          }
+        }
         if(detail&&len&&segment.surface!==1){
           const mud=segment.surface===3;
           const dx=(b[0]-a[0])/len,dy=(b[1]-a[1])/len;
@@ -444,7 +481,7 @@ export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>hei
       }
     }
   }
-  buildHabitat(terrain,bounds,world,height,props,leaves,layers?.meadow,layers?.silhouettes);
+  buildHabitat(terrain,bounds,world,height,props,leaves,layers?.meadow,layers?.silhouettes,layers?.quality);
   return {ground,props};
 }
 

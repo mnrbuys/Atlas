@@ -173,6 +173,11 @@ export function createAtlasMaterials(B,scene,terrain) {
   const ground=new B.StandardMaterial("Road and field geometry",scene);
   ground.diffuseColor=new B.Color3(1,1,1);ground.specularColor=new B.Color3(.008,.008,.008);
   ground.backFaceCulling=false;
+  // Reuse the terrain grain and mip chain for worn tracks and pastures.
+  if(ground.detailMap){
+    ground.detailMap.texture=detail;ground.detailMap.isEnabled=true;
+    ground.detailMap.diffuseBlendLevel=.85;ground.detailMap.bumpLevel=0;
+  }
   const ocean=new B.StandardMaterial("Outer sea",scene);
   ocean.disableLighting=true;
   ocean.diffuseColor=B.Color3.Black();

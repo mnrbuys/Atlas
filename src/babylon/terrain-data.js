@@ -37,9 +37,13 @@ export const heightAt = (terrain, u, v) => elevationAt(terrain, u, v, true) * RE
 
 // Orthographic views use at most 81 meshes. All neighbours in a view share
 // the same LOD, so their shared edges are sampled at exactly the same points.
-export function terrainWindow(u, v, halfWidth, halfHeight) {
+export function terrainWindow(u, v, halfWidth, halfHeight, previousStep) {
   const reach = Math.hypot(halfWidth, halfHeight) * 1.45 + 4;
   let step = 2 ** Math.ceil(Math.log2(Math.max(.125, reach * 2 / (CHUNK_SEGMENTS * 6))));
+  // Retain the current grid near a zoom boundary, never shrink the
+  // coverage rectangle or bypass the chunk cap below.
+  if(previousStep&&step===previousStep*2&&reach<=previousStep*CHUNK_SEGMENTS*3.25)step=previousStep;
+  else if(step*2===previousStep&&reach>step*CHUNK_SEGMENTS*2.8)step=previousStep;
   for (;;) {
     const size = CHUNK_SEGMENTS * step;
     const minU = Math.max(0, Math.floor((u-reach)/size));

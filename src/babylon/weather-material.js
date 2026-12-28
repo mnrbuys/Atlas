@@ -32,9 +32,18 @@ export const surfaceGLSL=`
   if(atlasSky.w==2.){
     // Stagger colours between neighbouring crowns as they turn.
     float patchTone=sin(vPositionW.x*7.1+vPositionW.z*3.8)*.5+.5;
+    // Mottled leaf clusters are anchored in world space. Filter each
+    // octave separately so tiny crowns resolve to a stable solid tone.
+    vec2 p=vPositionW.xz+vPositionW.y*vec2(.38,-.71);
+    float footprint=length(fwidth(p));
+    float fleck=sin(95.*p.x+29.*p.y)*sin(83.*p.y-35.*p.x);
+    float vein=sin(215.*p.x-101.*p.y)*sin(167.*p.y+49.*p.x);
+    float leafLight=.17*fleck*(1.-smoothstep(.008,.032,footprint))
+      +.115*vein*(1.-smoothstep(.003,.014,footprint));
     float amber=atlasSky.z*(.29+.63*patchTone);
     baseColor.rgb=mix(baseColor.rgb,vec3(.88,.35+.31*patchTone,.075),amber);
     baseColor.rgb=mix(baseColor.rgb,vec3(.38,.32,.25),.78*winter);
+    baseColor.rgb*=1.+leafLight;
   }
   baseColor.rgb*=1.-rain*(.085+.13*top)*dryLand;
   if(winter+snow>.001){

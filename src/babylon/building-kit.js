@@ -26,10 +26,19 @@ export function buildingTexture(){
     let light=235;
     switch(tile){
       case PLAIN:light=255;break;
-      case REED:light=186+hash(stalk,y>>5,7)*55+grain*23+(y%32<2?-16:0);break;
+      case REED:{
+        const course=(y+Math.floor(3*Math.sin(x*.16)+2*hash(stalk,0,11))+32)%32;
+        light=177+hash(stalk,y>>5,7)*59+grain*19+hash(stalk>>3,1,6)*12
+          +(course<3?-28:course<6?9:0);
+        break;
+      }
       case OAK:light=195+hash(stalk,1,3)*44+grain*19;break;
       case RUBBLE:light=(y%8===0||(x+row%2*9)%18===0?167:198+hash(block,row,9)*46)+grain*17;break;
-      case DAUB:light=215+grain*33+hash(x>>3,y>>3,8)*9;break;
+      case DAUB:{
+        const wash=perlin(x*.058,y*.054,64);
+        light=225+grain*23+wash*32-32*Math.max(0,(y-105)/23);
+        break;
+      }
       case SHINGLE:light=(y%12<2?148:(x+6*Math.floor(y/12))%13===0?160:192+hash(Math.floor((x+6*Math.floor(y/12))/13),y/12|0,2)*49)+grain*18;break;
       case BOARD:light=x%14===0?130:194+hash(x/14|0,2,7)*30+hash(stalk,1,2)*25+grain*14;break;
       case LINEN:light=212+grain*22+(x%2+y%2)*10;
