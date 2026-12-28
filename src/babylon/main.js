@@ -49,21 +49,36 @@ async function start() {
   status.textContent="Preparing 3D meshes…";
   await new Promise(resolve=>setTimeout(resolve,30));
   let placement=null;
+  const setText=(id,value)=>{
+    const node=el(id);
+    if(node.textContent!==value)node.textContent=value;
+  };
+  // Opt-in and visible on narrow screens where the mesh statistics hide.
+  let onPerformance;
+  if(query.get("perf")==="1"){
+    const meter=document.createElement("span");
+    el("position").after(meter);
+    onPerformance=({fps,worstMs,pending,idle})=>{
+      meter.textContent=idle?"Idle":fps+" FPS · "+worstMs+" ms max CPU · "+pending+" queued";
+    };
+  }
   const renderer=createBabylonRenderer(B,canvas,terrain,world,({u,v,halfHeight,flat,chunks,triangles,step})=>{
     const [lon,lat]=tileToGeo(u,v);
-    el("position").textContent=lat.toFixed(3)+"° N · "+Math.abs(lon).toFixed(3)+"° "+(lon<0?"W":"E");
-    el("view-stat").textContent=chunks+" chunks · "+Math.round(triangles/1000)+"k triangles · "+step+" tile sampling";
-    el("scale").textContent=(halfHeight*2).toFixed(1)+" tiles across view height";
-    el("atlas-view").setAttribute("aria-pressed",String(flat));
-    el("iso-view").setAttribute("aria-pressed",String(!flat));
-    el("contour-interval").textContent=contourInterval(halfHeight)+" m";
+    setText("position",lat.toFixed(3)+"° N · "+Math.abs(lon).toFixed(3)+"° "+(lon<0?"W":"E"));
+    setText("view-stat",chunks+" chunks · "+Math.round(triangles/1000)+"k triangles · "+step+" tile sampling");
+    setText("scale",(halfHeight*2).toFixed(1)+" tiles across view height");
+    if(el("atlas-view").getAttribute("aria-pressed")!==String(flat)){
+      el("atlas-view").setAttribute("aria-pressed",String(flat));
+      el("iso-view").setAttribute("aria-pressed",String(!flat));
+    }
+    setText("contour-interval",contourInterval(halfHeight)+" m");
     placement?.viewChanged(step,halfHeight);foundingStep=halfHeight>9?Infinity:step;
     if(flat&&halfHeight>=MAP_HEIGHT*.55&&select.value!=="atlas") {
       select.value="atlas";
       el("inspect-title").textContent="Great Britain";
       el("inspect-body").textContent="Original Atlas geography. Choose a settlement or zoom in to inspect the terrain.";
     }
-  });
+  },{onPerformance});
   const overview=document.createElement("option");
   overview.value="atlas";overview.textContent="Great Britain — atlas overview";select.append(overview);
   const survey=document.createElement("option");survey.value="survey";survey.textContent="Current survey view";select.append(survey);
@@ -236,6 +251,7 @@ async function start() {
       if(!session.running)syncFounding();
     }catch(error){console.warn(error);el("founding-status").textContent="Historic districts could not load. Reload to retry, or load an existing game.";}
   },100);
+  const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)");
   let last=performance.now(),lastUpdate=0;
   function frame(now){
     const elapsed=Math.min((now-last)/1000,1);last=now;
@@ -243,7 +259,7 @@ async function start() {
     session.advance(elapsed,!document.hidden&&!placement.editing&&!el("ledger").open);weather.update(calendar.tick,calendar.month);
     const view=renderer.getView(),local=weather.sample(view.u,view.v);
     renderer.setEnvironment(calendar,local);renderer.updatePeople(calendar.tick);
-    effects.draw(local,now,elapsed,calendar.speed>0&&!document.hidden&&!matchMedia("(prefers-reduced-motion: reduce)").matches);
+    effects.draw(local,now,elapsed,calendar.speed>0&&!document.hidden&&!reducedMotion.matches);
     if(now-lastUpdate>=300){
       lastUpdate=now;renderer.refreshSimulation();updateCount();gameUI.update();gameUI.autosave();
       el("weather-label").textContent=CONDITIONS[local.type].label+" · "+calendar.period.stage;

@@ -49,15 +49,16 @@ export function makeStandingSampler(terrain,shoreline) {
     if(level===undefined)for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
       const ix=sx+dx,iy=sy+dy;if(ix<0||iy<0||ix>=TERRAIN_WIDTH||iy>=TERRAIN_HEIGHT)continue;
       const n=iy*TERRAIN_WIDTH+ix;
+      if(!levels.has(n))continue;
       const distance=Math.hypot((ix+.5)*TERRAIN_TILE_SPAN-u,(iy+.5)*TERRAIN_TILE_SPAN-v);
-      if(levels.has(n)&&distance<best){best=distance;level=levels.get(n);}
+      if(distance<best){best=distance;level=levels.get(n);}
     }
     return {edge:lakeEdge,y:level??heightAt(terrain,u,v),sea:false};
   };
   // Ground bed is lowered only close to standing water. The source DEM
   // stays intact and is still used by the original game and inspector.
-  const ground=(u,v)=>{
-    const base=heightAt(terrain,u,v),w=wetAt(u,v);
+  const ground=(u,v,w=wetAt(u,v))=>{
+    const base=heightAt(terrain,u,v);
     if(w.edge<=0)return Math.min(base,w.y-.022-Math.min(.12,-w.edge*.05));
     if(w.edge<.45)return Math.max(w.y+.008,mix(w.y+.008,base,clamp(w.edge/.45,0,1)));
     return base;
@@ -122,14 +123,18 @@ export function buildStandingWater(bounds,sampler,batch,terrainColors=null) {
   const {u0,v0,u1,v1,step}=bounds;
   const nx=Math.ceil((u1-u0)/step),nz=Math.ceil((v1-v0)/step);
   const grid=[];
+  let anyWet=false;
   for(let j=0;j<=nz;j++)for(let i=0;i<=nx;i++){
     const u=Math.min(u0+i*step,u1),v=Math.min(v0+j*step,v1);
     const p={u,v,...sampler.wetAt(u,v)};
     if(terrainColors&&step<=.5)tintBeach(terrainColors,grid.length,p);
     grid.push(p);
+    if(p.edge<=0)anyWet=true;
   }
+  if(!anyWet)return batch;
   for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){
     const a=j*(nx+1)+i,b=a+nx+1;
+    if(grid[a].edge>0&&grid[a+1].edge>0&&grid[b].edge>0&&grid[b+1].edge>0)continue;
     for(const ids of [[a,a+1,b],[b,a+1,b+1]]) {
       const points=clipWetTriangle(ids.map(id=>grid[id]));
       if(points.length<3)continue;

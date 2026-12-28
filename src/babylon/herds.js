@@ -94,6 +94,7 @@ export function grazingPose(lane,tick,phase,reduced){
 export function createHerds(B,scene,part,height){
   const figures=new Map();
   return {update(fields,tick,view,reduced){
+    if(view.halfHeight>9&&!figures.size)return;
     const active=new Set(),range=view.halfHeight*3.5+1;
     if(view.halfHeight<=9)for(const field of fields){
       const kind=livestockOf(field);

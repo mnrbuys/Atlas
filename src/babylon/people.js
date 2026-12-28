@@ -67,16 +67,22 @@ export function createPeople(B,scene,world,height){
   return {
     update(tick,view){
       const days=lastTick===null?0:Math.max(0,tick-lastTick);lastTick=tick;
-      const alive=new Set(),reduced=!!reducedMotion?.matches;
+      const reduced=!!reducedMotion?.matches;
       herds.update(world.fields?.fields??[],tick,view,reduced);
+      if(view.halfHeight>9){
+        for(const state of figures.values())state.root.dispose();
+        figures.clear();
+        return;
+      }
+      const alive=new Set();
       const inView=point=>Math.hypot(point[0]-view.u,point[1]-view.v)<=view.halfHeight*3.5+1;
       for(const village of [...(world.population?.villages??[]),...towns]){
         let places;
-        const nearby=view.halfHeight<=9&&Math.hypot(village.u-view.u,village.v-view.v)<view.halfHeight*4+16;
+        const nearby=Math.hypot(village.u-view.u,village.v-view.v)<view.halfHeight*4+16;
         for(const p of village.residents){
           const task=p.buildTask??p.farmTask;
           const destination=task?.position?.every(Number.isFinite)?unproject(...task.position):null;
-          if(view.halfHeight>9||(!nearby&&!(destination&&inView(destination))))continue;
+          if(!nearby&&!(destination&&inView(destination)))continue;
           alive.add(p);
           let state=figures.get(p);
           if(!state){state=make(p,village.npc);figures.set(p,state);}

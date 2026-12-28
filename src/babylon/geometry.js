@@ -9,7 +9,6 @@ import { waterFace } from "./water-geometry.js";
 import { buildArchitecture } from "./architecture.js";
 import { toScene, heightAt, meshHeightAt } from "./terrain-data.js";
 
-const rgba = color => [...color.map(c=>c/255),1];
 const inside = (bounds,u,v)=>u>=bounds.u0 && u<bounds.u1 && v>=bounds.v0 && v<bounds.v1;
 const center = site => [(site.u0+site.u1)/2,(site.v0+site.v1)/2];
 
@@ -17,7 +16,12 @@ export class Batch {
   positions=[]; indices=[]; colors=[];
   face(points,color) {
     const n=this.positions.length/3;
-    for(const [i,p] of points.entries()) { this.positions.push(...p); this.colors.push(...rgba(Array.isArray(color[0])?color[i]:color)); }
+    const tinted=Array.isArray(color[0]);
+    for(let i=0;i<points.length;i++){
+      const p=points[i],c=tinted?color[i]:color;
+      this.positions.push(p[0],p[1],p[2]);
+      this.colors.push(c[0]/255,c[1]/255,c[2]/255,1);
+    }
     for(let i=1;i<points.length-1;i++) this.indices.push(n,n+i+1,n+i);
   }
   box(u,v,y,w,d,h,col,angle=0) {
@@ -48,17 +52,64 @@ export class Batch {
     return this;
   }
   canopy(u,v,y,rx,rz,ry,col,seed=0,segments=7,rings=3,shade=0) {
-    const at=(i,j)=>{
-      const phi=Math.PI*j/rings,a=Math.PI*2*(i%segments)/segments;
-      const r=Math.sin(phi)*(1+(hash(i%segments,j,seed)-.5)*.18);
-      return toScene(u+Math.cos(a)*rx*r,v+Math.sin(a)*rz*r,y+Math.cos(phi)*ry);
+    // Reuse ring coordinates while keeping separate vertices per face
+    // for the faceted lighting and individual colour variation.
+    const ring=j=>{
+      const phi=Math.PI*j/rings,points=[];
+      for(let i=0;i<segments;i++){
+        const a=Math.PI*2*i/segments,r=Math.sin(phi)*(1+(hash(i,j,seed)-.5)*.18);
+        points.push(toScene(u+Math.cos(a)*rx*r,v+Math.sin(a)*rz*r,y+Math.cos(phi)*ry));
+      }
+      points.push(points[0]);
+      return points;
     };
-    for(let j=0;j<rings;j++)for(let i=0;i<segments;i++){
-      const light=1+shade*(.36-j/Math.max(1,rings-1));
-      const c=col.map(x=>Math.round(x*light*(.89+hash(i,j,seed+3)*.19)));
-      if(j===0)this.face([at(i,j),at(i+1,j+1),at(i,j+1)].reverse(),c);
-      else if(j===rings-1)this.face([at(i,j),at(i+1,j),at(i,j+1)].reverse(),c);
-      else this.face([at(i,j),at(i+1,j),at(i+1,j+1),at(i,j+1)].reverse(),c);
+    let top=ring(0);
+    for(let j=0;j<rings;j++){
+      const bottom=ring(j+1),light=1+shade*(.36-j/Math.max(1,rings-1));
+      for(let i=0;i<segments;i++){
+        const variation=.89+hash(i,j,seed+3)*.19;
+        const c=[Math.round(col[0]*light*variation),Math.round(col[1]*light*variation),Math.round(col[2]*light*variation)];
+        if(j===0)this.face([bottom[i],bottom[i+1],top[i]],c);
+        else if(j===rings-1)this.face([bottom[i+1],top[i+1],top[i]],c);
+        else this.face([bottom[i],bottom[i+1],top[i+1],top[i]],c);
+      }
+      top=bottom;
+    }
+  }
+}
+
+export const indexType=vertices=>vertices>65535?Uint32Array:Uint16Array;
+
+// Woodland is by far the largest batch. Count the triangles of each crown
+// first, then write the existing canopy geometry into exact-sized buffers.
+// Keep double precision until normals have been calculated at map scale.
+export class FoliageBatch extends Batch {
+  crowns=[];
+  vertices=0;
+  triangles=0;
+  canopy(u,v,y,rx,rz,ry,col,seed=0,segments=7,rings=3,shade=0){
+    this.crowns.push([u,v,y,rx,rz,ry,col,seed,segments,rings,shade]);
+    // Two triangular caps, with quad strips between them.
+    this.vertices+=segments*(6+4*(rings-2));
+    this.triangles+=segments*(2+2*(rings-2));
+  }
+  pack(){
+    this.positions=new Float64Array(this.vertices*3);
+    this.colors=new Float32Array(this.vertices*4);
+    this.indices=new (indexType(this.vertices))(this.triangles*3);
+    this.vertex=0;this.index=0;
+    for(const args of this.crowns)super.canopy(...args);
+    this.crowns.length=0;
+  }
+  face(points,c){
+    const first=this.vertex;
+    for(let i=0;i<points.length;i++){
+      const n=this.vertex++,p=points[i];
+      this.positions[3*n]=p[0];this.positions[3*n+1]=p[1];this.positions[3*n+2]=p[2];
+      this.colors[4*n]=c[0]/255;this.colors[4*n+1]=c[1]/255;this.colors[4*n+2]=c[2]/255;this.colors[4*n+3]=1;
+    }
+    for(let i=1;i<points.length-1;i++){
+      this.indices[this.index++]=first;this.indices[this.index++]=first+i+1;this.indices[this.index++]=first+i;
     }
   }
 }
@@ -286,7 +337,7 @@ export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>hei
     for(const field of fields.fields) {
       if(field.u1>=bounds.u0&&field.u0<=bounds.u1&&field.v1>=bounds.v0&&field.v0<=bounds.v1)fieldGeometry(ground,props,field,height,detail,bounds);
     }
-    for(const segment of world.roadSegments) {
+    for(const segment of world.roadCandidates?.(bounds)??world.roadSegments) {
       const {a,b,color}=segment;if(!inside(bounds,(a[0]+b[0])/2,(a[1]+b[1])/2))continue;
       const len=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(1,Math.ceil(len/.14));
       const points=Array.from({length:n+1},(_,i)=>[mix(a[0],b[0],i/n),mix(a[1],b[1],i/n)]);
@@ -322,7 +373,10 @@ export function buildDetails(terrain,bounds,world) {
 
 export function snapshotRoads(roadManager) {
   const roadSegments=[];
-  const buckets = new Map();
+  const buckets = new Map(),regions=new Map();
+  // All road-bearing chunk sizes divide 32. Index once, retaining road
+  // order at intersections. Keep the exact midpoint test in the builder.
+  const region=(u,v)=>Math.floor(u/32)+","+Math.floor(v/32);
   // Cut long segments into smaller pieces so chunk ownership never leaves a
   // long road invisible when its centre happens to lie outside the camera.
   for(const section of roadManager.sections) for(let i=1;i<section.points.length;i++) {
@@ -335,6 +389,9 @@ export function snapshotRoads(roadManager) {
       const bridge=section.bridges?.some(c=>{const x=unproject(...c.start),y=unproject(...c.end);const du=y[0]-x[0],dv=y[1]-x[1],len=du*du+dv*dv;const t=len?(((p[0]+q[0])/2-x[0])*du+((p[1]+q[1])/2-x[1])*dv)/len:0;return t>=0&&t<=1&&Math.hypot((p[0]+q[0])/2-x[0]-t*du,(p[1]+q[1])/2-x[1]-t*dv)<.12;});
       const segment={a:p,b:q,color,bridge:Boolean(bridge)};
       roadSegments.push(segment);
+      const area=region((p[0]+q[0])/2,(p[1]+q[1])/2);
+      if(!regions.has(area))regions.set(area,[]);
+      regions.get(area).push(segment);
       const key=(Math.floor((p[0]+q[0])/2))+","+(Math.floor((p[1]+q[1])/2));
       if(!buckets.has(key)) buckets.set(key,[]);
       buckets.get(key).push(segment);
@@ -350,5 +407,9 @@ export function snapshotRoads(roadManager) {
     }
     return false;
   };
-  return {roadSegments,nearRoad};
+  const roadCandidates=({u0,v0,u1,v1})=>{
+    if(u1>(Math.floor(u0/32)+1)*32||v1>(Math.floor(v0/32)+1)*32)return roadSegments;
+    return regions.get(region(u0,v0))??[];
+  };
+  return {roadSegments,nearRoad,roadCandidates};
 }
