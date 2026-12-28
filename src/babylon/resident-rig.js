@@ -86,6 +86,14 @@ export function makeResident(B,scene,part,p,ambient=false){
       arm.rotation.z=side*.12;
       hand.rotation.x=carrying?-1.28:-.22;
     }
+    if(action==="Selling"||action==="Shopping"){
+      const trade=.5+.5*Math.sin(t*4.4+phase),seller=action==="Selling";
+      body.rotation.x=.08+.17*trade;
+      face.rotation.x=.14-.12*trade;
+      reach(limbs[1],11,10+5*trade,9+(seller?12:7)*trade);
+      reach(limbs[0],-12,6,7+trade*5);
+      return;
+    }
     if(!active||carrying)return;
     const {arm,hand}=limbs[1],left=limbs[0];
     const swing=.5+.5*Math.sin(t*(active==="hammer"?18:12)+phase);

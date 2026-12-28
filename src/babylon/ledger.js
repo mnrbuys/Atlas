@@ -1,3 +1,4 @@
+import {deliveries,tripLabel,remainingPath} from "./logistics.js";
 import {productionRows,orderForm,used,label,space} from "./economy.js";
 import {waitingReason} from "../systems/Construction.js";
 import {BUILDINGS} from "../systems/BuildingManager.js";
@@ -72,7 +73,34 @@ export function bindLedger({world,session,calendar,renderer,inspect,selectPerson
       }
       records.append(line);return line;
     };
-    if(page==="queues"){
+    if(page==="deliveries"){
+      const trips=deliveries(v);
+      records.append(node("h3","Active deliveries · "+trips.length));
+      if(!trips.length)records.append(node("p","No active deliveries. Workers collect ingredients, move goods to storage and bring in the harvest when supplies and routes are available."));
+      let matches=0;
+      for(const job of trips){
+        const {person,task}=job;
+        const locateTrip=()=>{
+          const point=remainingPath(task)[0];
+          if(!point)return;
+          dialog.close();placement.cancel();
+          renderer.jump(...point,1.25,false);
+          const layer=el("layer");layer.value="deliveries";layer.dispatchEvent(new Event("change"));
+          selectPerson(person);
+        };
+        const entry=row(fullName(person)+" · "+(job.cart?"Cart":"On foot"),tripLabel(job),locateTrip,"Show route");
+        if(!entry)continue;
+        matches++;
+        const segments=task.path.length-1;
+        if(segments>0){
+          const progress=node("progress","");
+          progress.max=segments;progress.value=task.travel;
+          progress.setAttribute("aria-label","Current leg for "+fullName(person));
+          entry.firstChild.append(progress);
+        }
+      }
+      if(q&&trips.length&&!matches)records.append(node("p","No matching deliveries."));
+    }else if(page==="queues"){
       const projects=projectsFor(world,v);
       const shops=productionRows(v);
       records.append(node("h3","Construction · "+projects.length));

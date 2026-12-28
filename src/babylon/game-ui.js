@@ -1,3 +1,4 @@
+import {delivery,tripLabel} from "./logistics.js";
 import {bindHouseholds,showCard} from "./households.js";
 import {bindLedger} from "./ledger.js";
 import { BUILDINGS,productionStatus,constructionPhase } from "../systems/BuildingManager.js";
@@ -68,6 +69,8 @@ export function bindGameplayUI(world,session,renderer,placement,{inspect,showPan
       const p=person,home=population.villages.find(v=>v.residents.includes(p));
       if(!home){select(null,null);return;}
       details.textContent=fullName(p)+" · "+p.age+" years · "+occupation(p)+" · "+skill(p)+"\nMorale "+Math.round(p.morale)+" · Hunger "+p.hunger+" days\nHome: "+(BUILDINGS[p.home?.type]?.name??"Founding square / homeless");
+      const trip=delivery(p.farmTask);
+      if(trip)details.textContent+="\n"+tripLabel(trip);
       refreshControls("person"+p.id+"/"+home.sites.map(b=>b.id+":"+b.workerCount).join(",")+"/"+(p.work??p.school)?.id,()=>{
         const child=isChild(p),current=child?p.school:p.work;
         const choices=home.sites.filter(b=>{const d=BUILDINGS[b.type];return !b.construction&&(b===current||(child?home.pupils(b).length<d.seats:b.workerCount<d.workerCapacity));});

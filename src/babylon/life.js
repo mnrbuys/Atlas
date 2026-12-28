@@ -1,3 +1,4 @@
+import {cargoKind} from "./logistics.js";
 // All animation clocks are in simulation days. No timers, inventory changes
 // or additional paths are written into the save.
 import { fieldCells,fieldHasCell } from "../systems/field-shape.js";
@@ -106,11 +107,46 @@ export function createLife(B,scene,world,height,nearRoad){
       wheels.push(wheel);
     }
 
-    const logs=group(root,"Log load",.06,.065,-.07);
-    for(let j=-1;j<=1;j++)box(logs,bark,j*.024,0,0,.022,.025,.149);
-    const load=group(root,"Consignment",.06,.065,-.07);
-    for(const side of [-1,1])oval(load,straw,side*.018,0,0,.042,.044,.087);
-    return {animal,wheels,load,logs};
+    // Axle, rear gate, iron hubs and traces stay with the empty cart.
+    box(root,iron,.06,.038,-.073,.126,.009,.009);
+    box(root,wood,.06,.063,-.13,.092,.038,.009);
+    for(const side of [-1,1]){
+      oval(root,iron,.06+side*.062,.038,-.073,.012,.017,.017);
+      box(root,iron,.06+side*.032,.072,.08,.007,.017,.019);
+    }
+    box(root,wood,.06,.082,.08,.076,.009,.016);
+    return {animal,wheels,axle:0,cargo:null,kind:null,units:[]};
+  }
+  function cargo(model,root,job){
+    const kind=job?.loaded?cargoKind(job.item):null;
+    if(model.kind!==kind){
+      model.cargo?.dispose();
+      model.cargo=null;model.kind=kind;model.units=[];
+      if(!kind)return;
+      const goods=model.cargo=group(root,"Load "+kind,.06,.048,-.07);
+      for(let i=0;i<6;i++){
+        const unit=group(goods,"Bundle "+(i+1));
+        model.units.push(unit);
+        const x=i%2?.021:-.021,z=(Math.floor(i/2)-1)*.034;
+        if(kind==="Timber"||kind==="Boards"){
+          const log=kind==="Timber",dx=(i%3-1)*.026,h=.013+Math.floor(i/3)*.023;
+          box(unit,log?bark:straw,dx,h,0,.024,log?.023:.014,.147);
+          if(log)oval(unit,"#d4aa6b",dx,h,-.074,.022,.022,.003);
+        }else if(kind==="Casks"){
+          oval(unit,wood,x,.024,z,.041,.057,.036);
+          for(const y of [.011,.036])oval(unit,iron,x,y,z,.038,.006,.035);
+        }else if(kind==="Crates"){
+          box(unit,"#b5804b",x,.022,z,.038,.043,.032);
+          box(unit,"#724227",x,.04,z,.04,.006,.034);
+        }else if(kind==="Stone"){
+          box(unit,i%2?"#878780":"#aaa597",x,.021,z,.041,.037+i%3*.005,.033).rotation.y=.21*i;
+        }else{
+          oval(unit,straw,x,.021,z,.042,.054,.039);
+          oval(unit,bark,x,.046,z,.013,.007,.011);
+        }
+      }
+    }
+    for(let i=0;i<model.units.length;i++)model.units[i].setEnabled(i<job.amount);
   }
   function equipment(root,action){
     if(action==="Cart")return cart(root);
@@ -136,7 +172,7 @@ export function createLife(B,scene,world,height,nearRoad){
     }
     return {grip};
   }
-  function equip(state,action,t,task,progress){
+  function equip(state,action,t,job,progress,distance){
     if(state.gearAction!==action){
       state.gear?.dispose();state.model=null;state.gearAction=action;
       state.gear=action?group(state.root,"Gear "+action):null;
@@ -146,14 +182,18 @@ export function createLife(B,scene,world,height,nearRoad){
       }
     }
     if(!action)return;
-    const {grip,trunk,wheels,animal,load,logs}=state.model;
+    const {grip,trunk,wheels,animal}=state.model;
     const wave=Math.sin(t*12),cast=(t*.8)%1;
     switch(action){
       case "Cart":
-        stride(animal,t,true);
-        logs.setEnabled(task.load>0&&task.item==="Logs");
-        load.setEnabled(task.load>0&&task.item!=="Logs");
-        for(const wheel of wheels)wheel.rotation.x=t*12;
+        // Use travelled map distance so the wheels stop during waits and
+        // when paused, and turn at the same rate as the harnessed horse.
+        if(distance!==null){
+          state.model.axle=(state.model.axle+distance/.0355)%(Math.PI*2);
+          stride(animal,state.model.axle*2/17,distance>0);
+          for(const wheel of wheels)wheel.rotation.x=state.model.axle;
+        }
+        cargo(state.model,state.gear,job);
         break;
       case "logging-camp":
         grip.rotation.x=1.05+wave*.81;trunk.rotation.x=Math.min(1.48,Math.max(0,progress-.68)*6);break;

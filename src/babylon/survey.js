@@ -1,3 +1,4 @@
+import {deliveries,loadLabel,remainingPath} from "./logistics.js";
 import {MAP_WIDTH,MAP_HEIGHT,BIOME_PALETTES,TERRAIN_TILE_SPAN,TERRAIN_WIDTH,TERRAIN_HEIGHT,TILE_HEIGHT} from "../config.js";
 import {riverHalfWidth} from "../world/channel-width.js";
 import {sampleAt,heightAt} from "./terrain-data.js";
@@ -6,6 +7,7 @@ import {fieldPoly} from "../systems/field-shape.js";
 const el=id=>document.getElementById(id);
 const green="#87e8ae",gold="#ffcf67",red="#ff8878",blue="#8dcfff";
 const layers={
+  deliveries:[[blue,"Collecting"],[gold,"Loaded"],[red,"Blocked"]],
   soil:[[green,"70–100%"],[gold,"40–69%"],[red,"Below 40%"]],
   stock:[[gold,"Goods ready"],[blue,"Inputs only"]],
   owner:[[green,"Home hamlet"],[blue,"Historic"],[gold,"Other sites"]],
@@ -149,11 +151,31 @@ export function bindSurvey(world,session,renderer){
       screen.strokeStyle=color;screen.lineWidth=2;screen.stroke();
       if(view.halfHeight<10&&x>0&&x<width&&y>0&&y<height)labels.push([x,y,text,color]);
     }
-    if(layer.value!=="soil")buildings.buildings.forEach(plot);
+    if(layer.value==="deliveries"){
+      screen.save();screen.lineCap="round";screen.lineJoin="round";
+      for(const job of deliveries(v)){
+        const path=remainingPath(job.task);
+        if(!path.length)continue;
+        const color=job.task.blocked?red:job.loaded?gold:blue;
+        const [x,y]=project(...path[0]);
+        if(x>=0&&x<width&&y>=0&&y<height)count++;
+        if(view.halfHeight<35&&!job.task.blocked){
+          screen.beginPath();screen.moveTo(x,y);
+          for(let i=1;i<path.length;i++)screen.lineTo(...project(...path[i]));
+          screen.strokeStyle="#102721cc";screen.lineWidth=5;screen.stroke();
+          screen.strokeStyle=color;screen.lineWidth=2;screen.stroke();
+        }
+        screen.beginPath();screen.arc(x,y,5,0,2*Math.PI);
+        screen.fillStyle=color;screen.fill();screen.strokeStyle="#102721";screen.lineWidth=2;screen.stroke();
+        if(view.halfHeight<10&&x>0&&x<width&&y>0&&y<height)
+          labels.push([x,y-24,job.phase+" "+loadLabel(job),color]);
+      }
+      screen.restore();
+    }else if(layer.value!=="soil")buildings.buildings.forEach(plot);
     if(["soil","owner"].includes(layer.value))fields.fields.forEach(plot);
     const empty=el("layer-empty");
     empty.hidden=Boolean(count);
-    if(!count)empty.textContent=({soil:"No arable fields in view.",stock:"No stored goods in view.",owner:"No sites in view.",access:v?"No completed home buildings in view.":"Found a hamlet to check routes."})[layer.value];
+    if(!count)empty.textContent=({deliveries:v?"No active deliveries in view.":"Delivery routes appear after you found a hamlet.",soil:"No arable fields in view.",stock:"No stored goods in view.",owner:"No sites in view.",access:v?"No completed home buildings in view.":"Found a hamlet to check routes."})[layer.value];
     screen.font="600 12px system-ui";screen.textAlign="center";
     const placed=[];
     for(const [x,y,text,color] of labels){

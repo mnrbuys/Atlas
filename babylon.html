@@ -76,7 +76,7 @@
       <div class="button-row"><button id="region" aria-pressed="true">Local</button><button id="island" aria-pressed="false">Britain</button></div>
       <select id="layer" aria-label="Settlement overlay">
         <option value="">No overlay</option><option value="soil">Field fertility</option><option value="stock">Resources</option>
-        <option value="owner">Ownership</option><option value="access">Accessibility</option>
+        <option value="owner">Ownership</option><option value="deliveries">Deliveries</option><option value="access">Accessibility</option>
       </select>
       <small id="layer-key"></small><small id="layer-empty" hidden></small>
     </details>
@@ -94,7 +94,7 @@
     <small id="world-count"></small>
   </section>
   <p id="weather-label" class="note" hidden></p>
-  <p id="sandbox-note" class="note" hidden>Placement sandbox · changes last for this session only. The simulation clock is paused.</p>
+  <p id="sandbox-note" class="note" hidden>Placement sandbox · changes last for this session only. Market traffic is a preview. The settlement clock stays paused.</p>
 
 </main>
 <aside id="build-panel" class="construction-panel" aria-label="Placement tools">
@@ -192,7 +192,7 @@
 </dialog>
 <dialog id="ledger" aria-labelledby="ledger-title">
   <div class="ledger-head"><div><h2 id="ledger-title">Settlement ledger</h2><small id="ledger-date"></small></div><button id="close-ledger">Close</button></div>
-  <div id="ledger-tabs" class="button-row"><button data-page="stocks">Resources</button><button data-page="queues">Queues</button><button data-page="production">Production</button><button data-page="storage">Storage</button><button data-page="trade">Trade</button><button data-page="sites">Buildings</button><button data-page="people">Residents</button></div>
+  <div id="ledger-tabs" class="button-row"><button data-page="stocks">Resources</button><button data-page="queues">Queues</button><button data-page="deliveries">Deliveries</button><button data-page="production">Production</button><button data-page="storage">Storage</button><button data-page="trade">Trade</button><button data-page="sites">Buildings</button><button data-page="people">Residents</button></div>
   <input type="search" id="filter-ledger" aria-label="Filter ledger" placeholder="Filter records…">
   <div id="records"></div>
 </dialog>

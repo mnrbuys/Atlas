@@ -31,7 +31,7 @@ export async function createPreviewWorld(progress,{sandbox=false,calendar=new Ca
   fields.setBuildingOverlap(rect=>buildings.overlaps(rect));
   const {roadLayer,landObstacles,landAt}=configureInfrastructure(terrain,shoreline,waterways,roads,fields,buildings,roadManager);
   buildings.setWaterProbe(makeWaterProbe(terrain,waterways));
-  if(!sandbox)fields.path=makeFootpaths(buildings,roadManager,roadLayer,waterways,landAt);
+  fields.path=makeFootpaths(buildings,roadManager,roadLayer,waterways,landAt);
   // These are the same model-side updates used by ChunkManager.
   roadManager.addEventListener("roadplaced",({detail:{prepared}})=>{
     roadLayer.add(prepared);fields.setObstacles(landObstacles);

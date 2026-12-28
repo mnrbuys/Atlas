@@ -321,6 +321,18 @@ async function start() {
     };
     for(const control of [month,sky,lighting])control.addEventListener("change",preview);
     preview();
+    // Historic market traffic runs on a separate preview clock. The
+    // sandbox never advances production, calendar, saves or household data.
+    let previous=performance.now(),previewDay=0;
+    function animateTown(now){
+      if(!document.hidden&&!guide.open){
+        previewDay+=Math.min(.12,Math.max(0,(now-previous)/1000))/3;
+        renderer.updatePeople(previewDay);
+      }
+      previous=now;
+      requestAnimationFrame(animateTown);
+    }
+    requestAnimationFrame(animateTown);
     return;
   }
   for(const id of ["clock","founding-panel","save-panel","population-total","weather-label","district-overlay-label","contour-label","navigation-label"])el(id).hidden=false;

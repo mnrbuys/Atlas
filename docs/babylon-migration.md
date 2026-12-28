@@ -16,6 +16,16 @@ Serve the repository root over HTTP using an existing browser-hosted preview. No
 
 The earlier no-clock placement environment remains available at `babylon.html?sandbox=1`; changes there are temporary and Undo last is intentionally confined to that mode. `?place=atlas` opens the national overview. `?speed=0` starts the clock paused. Existing location navigation remains available.
 
+## Step 9 — settlement life and logistics
+
+In a founded hamlet, open **Ledger → Deliveries** to see the worker, goods, quantity, origin and destination of each active workshop, storage, harvest or feed trip. **Show route** closes the ledger, selects the worker and centres the camera on the current leg. The progress bar covers that leg. “Up to” marks a quantity that can still change at collection or unloading.
+
+Open **Map → Minimap & overlays → Deliveries** to follow several trips together. Blue marks a collection, gold marks a loaded worker and red marks a blocked trip. Zoom in to see the remaining route and cargo. Wheels turn with distance travelled and hold their position when paused. The existing simulation handles stock transfers. Manual trade and storage actions keep their existing timing and saves use the same format.
+
+For a quick look, open [Winchester in July](../babylon.html?sandbox=1&place=winchester&month=7&weather=clear) and zoom in near the market. Watch carts arrive loaded and leave empty as shoppers visit the stalls. Historic market traffic is visual only. It uses the town streets without creating jobs, stock or residents in the ledger. The sandbox animates these visits while its calendar stays still. Reduced motion stops this ambient traffic.
+
+Run `node --test tests/babylon-logistics.test.js` for the delivery rules. To check Winchester routes, cargo, pause and zoom cleanup, run `BABYLON_TEST_LIBRARY=/path/to/babylon.cjs node tools/check-babylon-logistics.mjs` with the pinned Babylon.js 9.40.0 bundle.
+
 ## Settlement controls
 
 Open **Map** for the minimap, local or national navigation and the fertility, stock, ownership and accessibility overlays. In a founded hamlet, the resource counters open the ledger. **Hamlet** includes family trees, a work queue and a visual building catalogue. A field changes row by row during farm work, and material piles reflect the current harvest.
