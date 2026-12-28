@@ -16,6 +16,24 @@ Serve the repository root over HTTP using an existing browser-hosted preview. No
 
 The earlier no-clock placement environment remains available at `babylon.html?sandbox=1`; changes there are temporary and Undo last is intentionally confined to that mode. `?place=atlas` opens the national overview. `?speed=0` starts the clock paused. Existing location navigation remains available.
 
+## Step 7 — interface, camera and gameplay
+
+The command bar keeps camera and placement controls on the map. **Map** opens places and inspection. **Hamlet** opens founding, tool options, the population and saved games. Wide layouts can show both panels. At 900 CSS pixels or less, one panel opens at a time. Choose the same panel again to close it. Select **?** to see controls and pause the live game while reading.
+
+| Action | With the map focused |
+| --- | --- |
+| Pan | Drag, arrow keys or WASD |
+| Zoom | Pinch or scroll over a point, or use + and − for the centre |
+| Rotate and orient | Q and E turn 45°. N faces north. V changes projection. |
+| Navigate | R fits Britain. H returns to a founded hamlet. **Go back** restores the previous camera after using a place, Fit Britain or the home flag. |
+| Hide or restore panels | F or the corners icon |
+| Place | B for buildings, T for roads, P for plots. Q rotates a building when placing. Enter confirms. Escape cancels. |
+| Time | Space pauses and resumes. 1, 2 and 3 choose 1×, 3× and 10×. |
+
+Follow the District, Square and Workshop steps to start. Pick a point to bring the placement details into view. Only confirmed points count toward a road or plot. On wide screens the top bar shows the hamlet’s available food, heat reserve and unhoused residents. The Hamlet panel keeps those figures available on compact screens.
+
+Run `node tools/check-babylon-interface.mjs` with the browser setup below to check the command bar at desktop, landscape and portrait sizes. This check requires WebGL and Playwright. Headless engine tests alone do not validate layout or touch targets.
+
 ## Step 6 — integration and playtesting
 
 The preview combines the 53 building designs shown in [the catalogue](../buildings.html) with streamed terrain, animated residents and livestock, seasonal light and local weather. The gallery and live scene use the same building materials. Zoom changes building detail at projected widths of 14, 42 and 112 pixels, independently of terrain resolution.
@@ -63,7 +81,7 @@ node tools/check-babylon-actors.mjs
 node --expose-gc tools/bench-babylon.mjs
 ```
 
-The integration run passed 228 tests. The world check loaded eight towns, 164 buildings, 56 plots and 2,371 road sections. The streaming check covers detail changes inside a single terrain window, independent mill production and pause, shadow reuse and interrupted zooms. Actor checks cover 8, 100 and 400 residents. NullEngine benchmarks measure CPU work and heap use. Measure frame rates on actual devices using `?perf=1`.
+The Step 7 run passed 232 tests. Camera checks exercise wheel zoom in both projections, north, rotation and recovery after an overview. The world check loaded eight towns, 164 buildings, 56 plots and 2,371 road sections. The streaming check covers detail changes inside a single terrain window, independent mill production and pause, shadow reuse and interrupted zooms. Actor checks cover 8, 100 and 400 residents. NullEngine benchmarks measure CPU work and heap use. Measure frame rates on actual devices using `?perf=1`.
 
 ### Browser checks
 

@@ -12,19 +12,45 @@
 <body>
 <canvas id="scene" tabindex="0" aria-label="3D map of Great Britain. Drag to pan; scroll or pinch to zoom."></canvas>
 <header class="bar">
-  <div class="brand"><span class="mark" aria-hidden="true">✥</span><div><strong>Marches Atlas</strong><small>Great Britain</small></div></div>
+  <div class="brand"><span class="mark"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12"/><path d="M16 1 19 13 31 16 19 19 16 31 13 19 1 16 13 13Z"/><path fill="currentColor" d="M16 2V16L13 13Z M30 16H16L19 13Z M16 30V16L19 19Z M2 16H16L13 19Z"/></svg></span><div><strong>Marches Atlas</strong><small id="region-name">Great Britain</small></div></div>
   <div id="clock" hidden><strong id="game-date"></strong><div class="time-buttons"><button data-speed="0" aria-label="Pause">Ⅱ</button><button data-speed="1">1×</button><button data-speed="3">3×</button><button data-speed="10">10×</button></div></div>
-  <button id="open-ledger" hidden>Settlement ledger</button>
+  <div id="reserves" hidden aria-label="Hamlet reserves">
+    <span>Food <b id="food-stock"></b></span><span>Heat <b id="heat-stock"></b></span><span>Unhoused <b id="without-home"></b></span>
+  </div>
+  <button id="open-ledger" aria-label="Settlement ledger" hidden>Ledger</button>
   <a class="return" href="index.html">Classic 2D</a>
+  <button id="help" title="Controls and shortcuts (?)" aria-label="Controls and shortcuts" aria-haspopup="dialog">?</button>
 </header>
-<nav id="drawers" aria-label="Panels"><button data-panel="map">Map &amp; inspection</button><button data-panel="build">Settlement &amp; build</button></nav>
-<main class="panel">
+<nav id="dock" aria-label="Map and construction">
+  <div id="drawers">
+    <button data-panel="map" aria-controls="map-panel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 5 9 2l6 3 7-3v17l-7 3-6-3-7 3zM9 2v17m6-14v17"/></svg>Map</button>
+    <fieldset id="tools" class="tool-tabs" aria-label="Map tool" disabled>
+      <button id="inspect-tool" data-mode="inspect" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0M17 16l5 6"/></svg>Inspect</button>
+      <button id="building-tool" data-mode="building" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 11 12 3l10 8M5 9v12h14V9m-10 12v-7h6v7"/></svg>Build</button>
+      <button id="road-tool" data-mode="road" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 21 8 3m14 18L16 3M12 4v2m0 4v3m0 4v4"/></svg>Road</button>
+      <button id="plot-tool" data-mode="plot" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12 12 5l10 7-10 7zM5 14l10-7M9 17l10-7"/></svg>Plot</button>
+    </fieldset>
+    <button data-panel="build" aria-controls="build-panel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 11 9 5l7 6M4 10v11h10V10M9 21v-6m6-10h5v16h-6M15 2v4m5-4v4"/></svg>Hamlet</button>
+  </div>
+  <fieldset id="camera-tools" aria-label="Camera" disabled>
+    <button id="zoom-out" title="Zoom out (−)" aria-label="Zoom out"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <button id="zoom-in" title="Zoom in (+)" aria-label="Zoom in"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
+    <button id="rotate-left" title="Rotate left (Q)" aria-label="Rotate left 45°"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 9"/></svg></button>
+    <button id="north" title="Face north (N)" aria-label="Face north"><svg id="needle" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 1 18 13 12 10 6 13Z"/><path d="M6 13 12 23 18 13"/></svg></button>
+    <button id="rotate" title="Rotate right (E)" aria-label="Rotate right 45°"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 4v6h-6m6 0a9 9 0 1 0-2 9"/></svg></button>
+    <button id="projection" title="Switch camera (V)" aria-label="Switch camera view"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 8 12 3l10 5-10 5zM2 13l10 5 10-5M2 17l10 5 10-5"/></svg></button>
+    <button id="home" hidden title="Return to hamlet (H)" aria-label="Return to hamlet"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 22V3m0 1c6-5 8 5 15 0v10c-7 5-9-5-15 0"/></svg></button>
+    <button id="focus-view" title="Hide panels (F)" aria-label="Hide panels" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+  </fieldset>
+</nav>
+<div id="notice" role="status" hidden></div>
+<main id="map-panel" class="panel" aria-label="Map and inspection">
   <fieldset id="controls" disabled>
     <legend>Navigate Atlas</legend>
     <label for="places">Visit a place</label>
     <select id="places" aria-label="Visit a place"></select>
     <div class="button-row"><button id="atlas-view" aria-pressed="false">Top-down</button><button id="iso-view" aria-pressed="true">Isometric</button></div>
-    <div class="button-row"><button id="fit">Fit Britain</button><button id="rotate">Rotate 45°</button></div>
+    <div class="button-row"><button id="fit">Fit Britain</button><button id="return-view" disabled>Go back</button></div>
     <details>
       <summary>Light &amp; weather</summary>
       <label for="sunlight">Lighting</label>
@@ -41,7 +67,6 @@
     <label id="navigation-label" class="check" hidden><input type="checkbox" id="navigation-overlay"> River navigation</label>
     <div id="navigation-options" hidden><select id="navigation-river" aria-label="Navigable river"><option>Surveying routes…</option></select><p id="navigation-summary" class="spec"></p><div id="navigation-limits" class="button-row"></div></div>
     <label id="district-overlay-label" class="check" hidden><input type="checkbox" id="district-overlay" disabled> Historic district boundaries</label>
-    <div class="button-row"><button id="zoom-in" aria-label="Zoom in">＋</button><button id="zoom-out" aria-label="Zoom out">−</button></div>
   </fieldset>
   <section class="inspection">
     <h2 id="inspect-title">Winchester</h2>
@@ -54,8 +79,9 @@
   <p id="sandbox-note" class="note" hidden>Placement sandbox · changes last for this session only. The simulation clock is paused.</p>
 
 </main>
-<aside class="construction-panel" aria-label="Placement tools">
+<aside id="build-panel" class="construction-panel" aria-label="Placement tools">
   <section id="founding-panel" hidden>
+    <ol id="steps" aria-label="Found your hamlet"><li>District</li><li>Square</li><li>Workshop</li></ol>
     <h2 id="founding-title">Choose a historic district</h2>
     <label for="districts">District</label><select id="districts" disabled><option value="">Loading historic districts…</option></select>
     <p id="founding-status" role="status">Preparing Atlas's original district map…</p>
@@ -63,13 +89,8 @@
     <button id="founding-workshop" class="wide primary" hidden>Place free workshop</button>
   </section>
   <fieldset id="placement-controls" disabled>
-    <legend>Develop the land</legend>
-    <div class="tool-tabs" role="group" aria-label="Map tool">
-      <button id="inspect-tool" data-mode="inspect" aria-pressed="true">Inspect</button>
-      <button id="building-tool" data-mode="building" aria-pressed="false">Build</button>
-      <button id="road-tool" data-mode="road" aria-pressed="false">Road</button>
-      <button id="plot-tool" data-mode="plot" aria-pressed="false">Plot</button>
-    </div>
+    <legend id="tool-title">Develop the land</legend>
+    <p id="tool-hint" class="spec">Select a site to inspect it, or choose a tool below to start building.</p>
     <section id="placement-draft" hidden>
       <div id="building-options" hidden>
         <div id="catalog"><input type="search" id="build-search" aria-label="Search buildings or products" placeholder="Find a building or product…" autocomplete="off">
@@ -101,8 +122,10 @@
         <button id="point-forward" title="Shift + Backspace">Redo</button>
         <button id="point-lock">Finish</button>
       </div>
+      <div id="decision">
       <p id="placement-status" role="status" aria-live="polite" data-state="idle">Choose a tool.</p>
       <div class="button-row"><button id="placement-confirm" class="primary" disabled>Confirm</button><button id="placement-cancel">Cancel</button></div>
+      </div>
       <button id="placement-reset" class="wide" disabled>Clear draft</button>
     </section>
     <div id="session-summary" class="session-summary">
@@ -124,6 +147,23 @@
     <p id="save-status" role="status"></p></details>
   </section>
 </aside>
+<dialog id="guide" aria-labelledby="guide-title">
+  <div class="ledger-head"><h2 id="guide-title">Map controls</h2><form method="dialog"><button>Close</button></form></div>
+  <p>Drag to pan. Pinch or scroll over the spot you want to see. Select a site or villager to inspect it. Map and Hamlet toggle the side panels.</p>
+  <dl>
+    <dt>W A S D · arrows</dt><dd>Pan the map</dd>
+    <dt>+ / −</dt><dd>Zoom in or out</dd>
+    <dt>Q / E · N</dt><dd>Rotate left or right · face north</dd>
+    <dt>V · R · H</dt><dd>Switch view · fit Britain · return home</dd>
+    <dt>F · ?</dt><dd>Hide panels · show this guide</dd>
+    <dt>Space · 1 2 3</dt><dd>Pause or resume · 1×, 3× or 10×</dd>
+    <dt>B · T · P</dt><dd>Build · lay road · draw plot</dd>
+    <dt>Q · Enter</dt><dd>Rotate a building · confirm a draft</dd>
+    <dt>Backspace</dt><dd>Undo a point. Hold Shift to redo.</dd>
+    <dt>Esc</dt><dd>Cancel placement or close a panel</dd>
+  </dl>
+  <p>Use shortcuts with the map focused. The game clock pauses while this guide is open.</p>
+</dialog>
 <dialog id="ledger" aria-labelledby="ledger-title">
   <div class="ledger-head"><div><h2 id="ledger-title">Settlement ledger</h2><small id="ledger-date"></small></div><button id="close-ledger">Close</button></div>
   <div id="ledger-tabs" class="button-row"><button data-page="stocks">Resources</button><button data-page="production">Production</button><button data-page="storage">Storage</button><button data-page="trade">Trade</button><button data-page="sites">Buildings</button><button data-page="people">Residents</button></div>
@@ -131,7 +171,7 @@
   <div id="records"></div>
 </dialog>
 <div id="loading" role="status">Loading 3D engine…</div>
-<footer class="status"><span id="position">Great Britain</span><span id="scale"></span><span id="view-stat"></span><span id="population-total" hidden></span><span class="help">Drag · scroll or pinch · WASD · R to fit</span></footer>
+<footer class="status"><span id="position">Great Britain</span><span id="scale"></span><span id="view-stat"></span><span id="population-total" hidden></span><span class="help">Drag to pan · Pinch or scroll to zoom · ? for help</span></footer>
 <noscript>Enable JavaScript to use the 3D game.</noscript>
 </body>
 </html>

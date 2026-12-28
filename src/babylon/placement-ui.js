@@ -86,6 +86,8 @@ export function bindPlacementPanel(world,renderer,{onChange=()=>{},onStart=()=>{
     if(next==="inspect"&&!grant){context={};el("plot-type").disabled=false;}
     if(next!=="inspect"&&(!available&&!grant||grant&&next!=="building"))return;
     mode=next;resetDraft();
+    el("tool-title").textContent=({building:grant?"Free workshop":"Choose a building",road:"Lay a road",plot:"Draw a plot",inspect:"Develop the land"})[mode];
+    el("tool-hint").hidden=active()||Boolean(grant);
     document.getElementById("scene").classList.toggle("placing",active());
     renderer.setPlacementActive(active());
     for(const button of document.querySelectorAll(".tool-tabs button"))button.setAttribute("aria-pressed",String(button.dataset.mode===mode));
@@ -94,7 +96,10 @@ export function bindPlacementPanel(world,renderer,{onChange=()=>{},onStart=()=>{
     el("plot-context").textContent=context.house?"Draw the house garden":context.editing?"Redraw "+context.editing.name:"";
     for(const id of ["building","road","plot"])el(id+"-options").hidden=id!==mode;
     confirm.textContent=mode==="building"?(grant?"Raise workshop":"Queue build"):mode==="road"?"Lay road":"Assign plot";
-    if(active()){onStart();renderer.focusPlacement();}
+    if(active()){
+      onStart();renderer.focusPlacement();
+      document.getElementById("scene").focus({preventScroll:true});
+    }
     refresh(true);
   }
   function checkedBuilding(point){const draft=buildingCandidate(world.buildings,selector.value,point,heading,appearance);if(draft&&grant)draft.reason=grant.check(draft);return draft;}
@@ -156,10 +161,10 @@ export function bindPlacementPanel(world,renderer,{onChange=()=>{},onStart=()=>{
       // A partial route/outline is instructional, not an invalid placement.
       const partial=candidate.incomplete;
       message(candidate.reason,partial?"idle":"invalid");
-    }else if(mode==="building")message(locked?(grant?"Site selected · raise the founding workshop.":"Site selected · ready to queue construction."):"Clear site · click to select the footprint.",candidate?"valid":"idle");
+    }else if(mode==="building")message(locked?(grant?"Site selected · raise the founding workshop.":"Site selected · ready to queue construction."):"Clear site · select the footprint.",candidate?"valid":"idle");
     else if(mode==="road")message(vertices.length>=2?"Only selected points will be built. Click to extend or finish the route.":"Click the first and next road points.",candidate?"valid":"idle");
     else message(vertices.length>=2?(shapeMode()==="rectangle"?"Outline selected · assign the plot.":"Outline selected · assign the plot or add corners."):"Click the first and next corners.",candidate?"valid":"idle");
-    if(!candidate)message(mode==="building"?"Move over the map, then click to select a site.":mode==="road"?"Click the first road point.":"Click the first plot corner.");
+    if(!candidate)message(mode==="building"?"Select a site on the map.":mode==="road"?"Click the first road point.":"Click the first plot corner.");
   }
   function hover(point){
     if(!active()||fixed)return;
@@ -261,7 +266,7 @@ export function bindPlacementPanel(world,renderer,{onChange=()=>{},onStart=()=>{
     el("catalog").hidden=category.disabled=selector.disabled=Boolean(grant);
     if(!value&&!grant)setMode("inspect");
   }
-  populate();updateHistory();el("placement-controls").disabled=false;
+  populate();updateHistory();el("placement-controls").disabled=false;el("tools").disabled=false;
   el("session-summary").hidden=!sandbox;
   return {get active(){return active();},get editing(){return mode==="plot"&&Boolean(context.editing);},pick,hover,key,setAvailable,grantWorkshop(check,commit){
     context={};grant={check,commit};category.value=BUILDINGS[WORKSHOP].category;populate();selector.value=WORKSHOP;newBuilding();setAvailable(false);setMode("building");

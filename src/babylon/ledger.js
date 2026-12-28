@@ -129,10 +129,15 @@ export function bindLedger({session,calendar,renderer,inspect,selectPerson,place
   return v=>{
     current=v;
     el("open-ledger").hidden=!session.running||!v;
+    el("reserves").hidden=!session.running||!v;
     if(!v)return;
     const {unhoused,...stats}=summary(v),key=JSON.stringify([stats,unhoused]);
     if(last===key)return;
     last=key;
+    for(const [id,n] of [["food-stock",stats["Food portions"]],["heat-stock",stats["Heat reserve"]],["without-home",unhoused]]){
+      el(id).textContent=n.toLocaleString();
+      el(id).classList.toggle("low",id==="without-home"?n>0:n===0);
+    }
     const grid=el("hamlet-stats");grid.replaceChildren();
     for(const [label,value] of Object.entries(stats)){
       const cell=node("div","");

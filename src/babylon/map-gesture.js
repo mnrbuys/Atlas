@@ -53,3 +53,19 @@ export function pinchView(before,after,rect,span,limit,pan){
   pan(after.x-x+(x-before.x)*span/next,after.y-y+(y-before.y)*span/next,next);
   return next;
 }
+
+// Orthographic screen axes on the horizontal plane. The projected north
+// vector is also the direction of the compass needle on a tilted map.
+export const TILT=.93;
+export const NORTH=-Math.PI/2;
+export function northAngle(flat,bearing){
+  return flat?0:Math.atan2(Math.cos(bearing),-Math.sin(bearing)*Math.cos(TILT));
+}
+
+export function wheelZoom(event,rect,span,limit,pan){
+  // Wheel deltas can be in pixels, text lines or whole pages.
+  const unit=event.deltaMode===1?16:event.deltaMode===2?rect.height:1;
+  const delta=Math.max(-500,Math.min(500,event.deltaY*unit));
+  const focus={x:event.clientX,y:event.clientY,d:1};
+  return pinchView(focus,{...focus,d:Math.exp(-delta*.0015)},rect,span,limit,pan);
+}

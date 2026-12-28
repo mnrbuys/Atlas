@@ -21,7 +21,8 @@ Object.defineProperty(B,"Engine",{value:ShadowTestEngine});
 globalThis.window=new EventTarget();
 const reduced={matches:false};
 globalThis.matchMedia=()=>reduced;
-const canvas=Object.assign(new EventTarget(),{clientHeight:720,clientWidth:1280});
+const canvas=Object.assign(new EventTarget(),{clientHeight:720,clientWidth:1280,
+  getBoundingClientRect:()=>({left:0,top:0,width:1280,height:720})});
 const n=TERRAIN_WIDTH*165;
 const terrain={land:new Uint8Array(n).fill(1),elevation:new Uint8Array(n).fill(25),
   biome:new Uint8Array(n).fill(Biome.GRASSLAND),channel:[],downstream:[],estuary:[],lake:[]};
@@ -169,6 +170,25 @@ try{
   assert.ok(land().some(m=>m.isEnabled()));
   settle();
   console.log("Shadow reuse, local edits, picking, interrupted zoom, LOD swaps and distant jumps OK");
+  const groundAtCursor=()=>scene.pick(776,269,m=>m.name.startsWith("land:")&&m.isEnabled())?.pickedPoint;
+  for(const flat of [true,false]){
+    renderer.jump(100,100,4.5,flat);settle();
+    const before=groundAtCursor();
+    const wheel=Object.assign(new Event("wheel",{cancelable:true}),{
+      clientX:776,clientY:269,deltaMode:0,deltaY:-180
+    });
+    canvas.dispatchEvent(wheel);settle();
+    assert.ok(wheel.defaultPrevented&&renderer.getView().halfHeight<4.5);
+    const after=groundAtCursor();
+    assert.ok(before&&after&&base.Vector3.Distance(before,after)<.001,"Ground under pointer moved");
+  }
+  const view=renderer.getView();
+  renderer.turn(-1);renderer.turn();settle();
+  assert.deepEqual(renderer.getView(),view);
+  renderer.north();settle();assert.equal(renderer.getView().bearing,-Math.PI/2);
+  renderer.fit();settle();renderer.restoreView(view);settle();
+  assert.deepEqual(renderer.getView(),view);
+  console.log("Pointer zoom in both projections, rotation, north and camera recovery OK");
 }finally{
   renderer.dispose();
   assert.equal(scene.meshes.length,0);

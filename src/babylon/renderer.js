@@ -1,4 +1,4 @@
-import { mapGesture, pinchView } from "./map-gesture.js";
+import { mapGesture, pinchView, wheelZoom, TILT, NORTH } from "./map-gesture.js";
 import { MAP_WIDTH, MAP_HEIGHT } from "../config.js";
 import { clamp } from "../math.js";
 import { buildingLOD } from "./architecture.js";
@@ -311,8 +311,8 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     halfHeight=limitSpan(halfHeight);
     const target=B.Vector3.FromArray(toScene(u,v,heightAt(terrain,u,v)));
     camera.setTarget(target);
-    camera.alpha=flat?-Math.PI/2:bearing;
-    camera.beta=flat?.015:.93;
+    camera.alpha=flat?NORTH:bearing;
+    camera.beta=flat?.015:TILT;
     camera.radius=Math.max(50,halfHeight*2.1);
     // Orthographic depth precision is uniform. A country-sized far plane
     // makes millimetre-scale trim and window panes fight at street zoom.
@@ -331,15 +331,21 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     }
     updateChunks();
     if(districtVisible)rebuildDistricts();if(contoursVisible)rebuildContours();if(navigationVisible)rebuildNavigation();
-    onChange({u,v,halfHeight,flat,...stats});
+    onChange({u,v,halfHeight,flat,bearing,...stats});
     dirty=false;
   }
-  function limitSpan(span){return clamp(span,.53,Math.max(MAP_HEIGHT,MAP_WIDTH)*.8);}
+  function overviewSpan(){return Math.max(MAP_HEIGHT,MAP_WIDTH/aspect())*.60;}
+  function limitSpan(span){return clamp(span,.53,Math.max(MAP_HEIGHT*.8,overviewSpan()));}
+  function zoom(factor){halfHeight=limitSpan(halfHeight*factor);dirty=true;}
+  function turn(direction=1){
+    bearing=((flat?NORTH:bearing)+direction*Math.PI/4)%(Math.PI*2);
+    flat=false;dirty=true;
+  }
   function pan(dx,dy,span=halfHeight) {
-    const scale=2*span/Math.max(1,canvas.clientHeight),alpha=flat?-Math.PI/2:bearing;
+    const scale=2*span/Math.max(1,canvas.clientHeight),alpha=flat?NORTH:bearing;
     // Right is (-sin alpha, cos alpha) in world X/Z. Screen-up
     // faces the camera target; correct the shortened ground-plane axis.
-    const k=flat?1:Math.cos(.93);
+    const k=flat?1:Math.cos(TILT);
     u+=(-dx*-Math.sin(alpha) - dy*Math.cos(alpha)/k)*scale;
     v-=(-dx*Math.cos(alpha) - dy*Math.sin(alpha)/k)*scale;
     dirty=true;
@@ -347,7 +353,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   function jump(nextU,nextV,span=9,top=false) {
     u=nextU;v=nextV;halfHeight=span;flat=top;bearing=top?-Math.PI/2:-Math.PI/4;dirty=true;
   }
-  function fit() { jump(MAP_WIDTH/2,MAP_HEIGHT/2,Math.max(MAP_HEIGHT/2,MAP_WIDTH/(2*aspect()))*1.20,true); }
+  function fit() { jump(MAP_WIDTH/2,MAP_HEIGHT/2,overviewSpan(),true); }
   function pick(event) {
     const rect=canvas.getBoundingClientRect(),x=(event.clientX-rect.left)*engine.getRenderWidth()/rect.width,y=(event.clientY-rect.top)*engine.getRenderHeight()/rect.height;
     const hit=scene.pick(x,y,m=>m.name.startsWith("land:")&&m.isEnabled(),false,camera);
@@ -390,21 +396,25 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   listen(canvas,"lostpointercapture",cancelPointer);
   listen(canvas,"pointerleave",()=>{pointer=null;onHover(null);});
   listen(canvas,"wheel",e=>{
-    e.preventDefault();halfHeight*=Math.exp(clamp(e.deltaY,-500,500)*.0015);dirty=true;
+    e.preventDefault();
+    halfHeight=wheelZoom(e,canvas.getBoundingClientRect(),halfHeight,limitSpan,pan);
+    dirty=true;
   },{passive:false});
   listen(canvas,"keydown",e=>{
+    if(e.altKey||e.ctrlKey||e.metaKey||e.isComposing)return;
     if(onKey(e)){e.preventDefault();return;}
     const key=e.key.toLowerCase();
-    if(["w","a","s","d","arrowup","arrowdown","arrowleft","arrowright","r","+","-","q","e"].includes(key)){
+    if(["w","a","s","d","arrowup","arrowdown","arrowleft","arrowright","r","+","=","-","q","e"].includes(key)){
       e.preventDefault();keys.add(key);
       if(key==="r")fit();
-      if(key==="+"){halfHeight*=.75;dirty=true;}
-      if(key==="-"){halfHeight*=1.35;dirty=true;}
-      if(key==="q"||key==="e"){flat=false;bearing+=(key==="q"?-1:1)*Math.PI/4;dirty=true;}
+      if(key==="+"||key==="=")zoom(.75);
+      if(key==="-")zoom(1/.75);
+      if((key==="q"||key==="e")&&!e.repeat)turn(key==="q"?-1:1);
     }
   });
   listen(window,"keyup",e=>keys.delete(e.key.toLowerCase()));
   listen(canvas,"blur",()=>keys.clear());
+  listen(window,"blur",()=>keys.clear());
   listen(window,"resize",()=>{engine.resize();dirty=true;});
   function renderFrame(){
     if(disposed)return;
@@ -415,7 +425,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     let shadowsDirty=dirty||queued||atmosphere.sunMoved;
     const moved=dirty,renderNeeded=shadowsDirty||overlayDirty||atmosphere.changed||halfHeight<=100;
     if(dirty)setView();
-    else if(queued){const oldStep=activeStep;updateChunks();if(districtVisible&&oldStep!==activeStep)rebuildDistricts();if(contoursVisible)rebuildContours();if(navigationVisible&&oldStep!==activeStep)rebuildNavigation();onChange({u,v,halfHeight,flat,...stats});}
+    else if(queued){const oldStep=activeStep;updateChunks();if(districtVisible&&oldStep!==activeStep)rebuildDistricts();if(contoursVisible)rebuildContours();if(navigationVisible&&oldStep!==activeStep)rebuildNavigation();onChange({u,v,halfHeight,flat,bearing,...stats});}
     if(moved&&pointer&&!gesture.active&&placementActive)onHover(pick(pointer));
     renderOverlay();
     if(renderNeeded){
@@ -452,9 +462,9 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     updatePeople(tick){people.update(tick,{u,v,halfHeight});},
     onPerson(fn){onPerson=fn;},
     setEnvironment:atmosphere.update,
-    zoom(factor){halfHeight*=factor;dirty=true;},
+    zoom,turn,
     setFlat(value){flat=value;dirty=true;},
-    turn(){flat=false;bearing+=Math.PI/4;dirty=true;},
+    north(){bearing=NORTH;dirty=true;},
     onPick(fn){onPick=fn;},
     onHover(fn){onHover=fn;},
     onKey(fn){onKey=fn;},

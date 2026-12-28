@@ -1,3 +1,5 @@
+import { bindPanels,mapShortcuts } from "./interface.js";
+import { northAngle } from "./map-gesture.js";
 import { fieldPoly } from "../systems/field-shape.js";
 import { places } from "../world/geography.js";
 import { tileToGeo } from "../world/britain.js";
@@ -25,18 +27,22 @@ const el=id=>document.getElementById(id);
 const status=el("loading"),canvas=el("scene"),select=el("places");
 const query=new URLSearchParams(location.search);
 const names=Object.fromEntries(Object.entries(Biome).map(([name,id])=>[id,name.toLowerCase().replaceAll("_"," ")]));
-const drawers=document.querySelectorAll("#drawers button");
-function showPanel(panel){
-  document.body.dataset.panel=panel;
-  for(const b of drawers)b.setAttribute("aria-pressed",String(panel===b.dataset.panel));
+const sandbox=query.get("sandbox")==="1";
+document.body.classList.toggle("sandbox",sandbox);
+const panels=bindPanels(sandbox);
+const showPanel=panels.show;
+const guide=el("guide");
+el("help").onclick=()=>guide.showModal();
+let noticeTimer;
+function notify(message){
+  clearTimeout(noticeTimer);
+  const notice=el("notice");notice.textContent=message;notice.hidden=false;
+  noticeTimer=setTimeout(()=>notice.hidden=true,3200);
 }
-for(const b of drawers)b.onclick=()=>showPanel(document.body.dataset.panel===b.dataset.panel?"":b.dataset.panel);
-showPanel("build");
 async function start() {
   if(!globalThis.BABYLON)throw new Error("The pinned Babylon.js library could not load. Check your network or CDN access.");
   const B=globalThis.BABYLON;
   if(!B.Engine.isSupported())throw new Error("WebGL is unavailable. The original 2D game is still available.");
-  const sandbox=query.get("sandbox")==="1";
   const districtData=sandbox?null:loadSubregions();
   const calendar=new Calendar({year:Number(query.get("year")??1066),month:Number(query.get("month")??3),day:Number(query.get("day")??1),speed:Number(query.get("speed")??1)});
   const world=await createPreviewWorld(message=>status.textContent=message,{sandbox,calendar});
@@ -57,13 +63,21 @@ async function start() {
   // Opt-in and visible on narrow screens where the mesh statistics hide.
   let onPerformance;
   if(query.get("perf")==="1"){
-    const meter=document.createElement("span");
+    const meter=document.createElement("span");meter.id="performance";
     el("position").after(meter);
     onPerformance=({fps,worstMs,pending,idle})=>{
       meter.textContent=idle?"Idle":fps+" FPS · "+worstMs+" ms max CPU · "+pending+" queued";
     };
   }
-  const renderer=createBabylonRenderer(B,canvas,terrain,world,({u,v,halfHeight,flat,chunks,triangles,step})=>{
+  let lastBearing,lastProjection;
+  const renderer=createBabylonRenderer(B,canvas,terrain,world,({u,v,halfHeight,flat,bearing,chunks,triangles,step})=>{
+    if(lastBearing!==bearing||lastProjection!==flat){
+      el("needle").style.transform="rotate("+northAngle(flat,bearing)+"rad)";
+      const projection=flat?"Switch to isometric":"Switch to top-down";
+      el("projection").title=projection+" (V)";
+      el("projection").setAttribute("aria-label",projection);
+      lastBearing=bearing;lastProjection=flat;
+    }
     const [lon,lat]=tileToGeo(u,v);
     setText("position",lat.toFixed(3)+"° N · "+Math.abs(lon).toFixed(3)+"° "+(lon<0?"W":"E"));
     setText("view-stat",chunks+" chunks · "+Math.round(triangles/1000)+"k triangles · "+step+" tile sampling");
@@ -73,7 +87,15 @@ async function start() {
       el("iso-view").setAttribute("aria-pressed",String(!flat));
     }
     setText("contour-interval",contourInterval(halfHeight)+" m");
-    placement?.viewChanged(step,halfHeight);foundingStep=halfHeight>9?Infinity:step;
+    placement?.viewChanged(step,halfHeight);
+    const nextStep=halfHeight>9?Infinity:step;
+    if(session.stage==="site"&&nextStep!==foundingStep){
+      el("founding-confirm").disabled=nextStep>.5||!foundingDraft||!!foundingDraft.reason;
+      if(nextStep>.5)el("founding-status").textContent="Zoom in to the construction grid.";
+      else el("founding-status").textContent=foundingDraft?.reason||(foundingDraft?"Square selected. Confirm to welcome the settlers.":"Choose open, dry ground for the square.");
+    }
+    foundingStep=nextStep;
+    if(select.value==="atlas"&&halfHeight<MAP_HEIGHT*.55)select.value="survey";
     if(flat&&halfHeight>=MAP_HEIGHT*.55&&select.value!=="atlas") {
       select.value="atlas";
       el("inspect-title").textContent="Great Britain";
@@ -87,6 +109,20 @@ async function start() {
     const option=document.createElement("option");
     option.value=place.id;option.textContent=place.name+" — "+place.kind;select.append(option);
   }
+  let previousView=null;
+  function remember(place=select.value){
+    previousView={camera:renderer.getView(),place};
+    el("return-view").disabled=false;
+  }
+  el("return-view").onclick=()=>{
+    if(!previousView)return;
+    const back=previousView;
+    remember();placement.cancel();renderer.restoreView(back.camera);
+    surveyView("Previous view","Select a site to inspect it.");
+    select.value=back.place;
+    if(session.stage==="site"){foundingDraft=null;syncFounding();}
+    canvas.focus();
+  };
   const placeAt=id=>{
     if(id==="atlas"){fitAtlas();return;}
     const place=places.find(p=>p.id===id);
@@ -104,18 +140,31 @@ async function start() {
     el("inspect-title").textContent="Great Britain";
     el("inspect-body").textContent="Original Atlas geography. Choose a settlement or zoom in to inspect the terrain.";
   };
-  select.addEventListener("change",()=>{placement?.cancel();placeAt(select.value);if(session.stage==="site")syncFounding();});
-  el("fit").addEventListener("click",()=>{placement?.cancel();fitAtlas();if(session.stage==="site")syncFounding();});
+  select.addEventListener("change",()=>{
+    if(select.value==="survey")return;
+    remember("survey");
+    placement.cancel();placeAt(select.value);if(session.stage==="site"){foundingDraft=null;syncFounding();}
+  });
+  el("fit").addEventListener("click",()=>{remember();placement.cancel();fitAtlas();if(session.stage==="site"){foundingDraft=null;syncFounding();}});
   el("atlas-view").addEventListener("click",()=>renderer.setFlat(true));
   el("iso-view").addEventListener("click",()=>renderer.setFlat(false));
-  el("rotate").addEventListener("click",()=>renderer.turn());
+  el("camera-tools").disabled=false;
+  el("rotate").onclick=()=>renderer.turn();
+  el("rotate-left").onclick=()=>renderer.turn(-1);
+  el("north").onclick=()=>renderer.north();
+  el("projection").onclick=()=>renderer.setFlat(!renderer.getView().flat);
+  el("home").onclick=()=>{
+    remember();el("find-hamlet").click();
+    select.value="survey";
+  };
+  el("camera-tools").addEventListener("click",()=>canvas.focus({preventScroll:true}));
   el("zoom-in").addEventListener("click",()=>renderer.zoom(.72));
-  el("zoom-out").addEventListener("click",()=>renderer.zoom(1.4));
+  el("zoom-out").addEventListener("click",()=>renderer.zoom(1/.72));
   const updateCount=()=>{
     el("world-count").textContent=towns.length+" towns · "+buildings.buildings.length+" buildings · "+fields.fields.length+" plots"+(buildings.projects.size?" · "+buildings.projects.size+" queued":"");
   };
-  const inspect=(u,v)=>{
-    showPanel("map");
+  const inspect=(u,v,open=true)=>{
+    if(open)showPanel("map");
     const id=sampleAt(terrain,u,v),site=buildings.buildingAt(u,v),field=fields.fieldAt(u,v);
     const [lon,lat]=tileToGeo(u,v);
     const section=site||field?null:world.roadManager.pick(...project(u,v),4);
@@ -124,12 +173,23 @@ async function start() {
     if(!placement.active)renderer.setPreview(site||field?{kind:"selection",closed:true,site,points:fieldPoly(site??field)}:null);
     gameUI?.select(site?"building":field?"field":section?"road":null,site??field??section);
     el("inspect-body").textContent=details+(districts?[REALMS[realmAtPosition(...project(u,v))]?.name,districts.find(...project(u,v))?.name].filter(Boolean).join(" · ")+" · ":"")+Math.round(elevationAt(terrain,u,v))+" m elevation · tile "+u.toFixed(2)+", "+v.toFixed(2)+" · "+lat.toFixed(4)+"°, "+lon.toFixed(4)+"°";
+    if(open)panels.reveal("inspect-title");
   };
   placement=bindPlacementPanel(world,renderer,{
     sandbox,onChange:updateCount,
-    onStart:()=>{showPanel("build");if(select.value==="atlas")placeAt("winchester");},
+    onStart:()=>{
+      showPanel("build");
+      if(select.value==="atlas"){
+        if(session.village)el("home").click();
+        else placeAt("winchester");
+      }
+      panels.reveal("placement-controls");
+    },
     onResult:result=>{
       if(!sandbox)syncFounding();
+      const message=result.kind==="building"?BUILDINGS[result.site.type].name+(result.site.construction?" queued":" built")
+        :result.kind==="road"?"Road laid":result.kind==="undo"?"Last placement removed":"Plot assigned";
+      notify(message);
       if(result.kind==="undo"){
         el("inspect-title").textContent="Placement removed";
         el("inspect-body").textContent="The last session change was undone.";
@@ -137,7 +197,7 @@ async function start() {
         gameUI?.select(null,null);
         el("inspect-title").textContent=(ROAD_SURFACES[result.site.surface]?.label??"Road")+" road";
         el("inspect-body").textContent="Road laid · "+result.site.sectionList.length+" section(s) · "+result.site.bridges+" bridge(s).";
-      }else inspect((result.site.u0+result.site.u1)/2,(result.site.v0+result.site.v1)/2);
+      }else inspect((result.site.u0+result.site.u1)/2,(result.site.v0+result.site.v1)/2,!placement.active);
     }
   });
   function surveyView(title,details){
@@ -150,10 +210,18 @@ async function start() {
     if(sandbox)return;
     const stage=session.stage,active=stage==="site";
     el("founding-panel").hidden=stage==="done";
+    el("home").hidden=!session.running;
+    el("placement-controls").hidden=stage==="district"||stage==="site";
+    const stageIndex=["district","site","workshop","done"].indexOf(stage);
+    Array.from(el("steps").children).forEach((node,index)=>{
+      node.classList.toggle("complete",index<stageIndex);
+      if(index===stageIndex)node.setAttribute("aria-current","step");
+      else node.removeAttribute("aria-current");
+    });
     el("founding-back").hidden=!active;el("founding-confirm").hidden=!active;
     el("founding-workshop").hidden=stage!=="workshop";
     el("districts").disabled=!districts||session.running;
-    el("founding-confirm").disabled=!foundingDraft||!!foundingDraft.reason;
+    el("founding-confirm").disabled=foundingStep>.5||!foundingDraft||!!foundingDraft.reason;
     if(stage==="district"){
       el("founding-title").textContent="Choose a historic district";
       el("founding-status").textContent=districts?"Choose a district here or click one on the zoomed-out atlas, then survey open land for your first hamlet.":"Preparing Atlas's original historic districts…";
@@ -168,6 +236,7 @@ async function start() {
       el("founding-status").textContent="Eight settlers have arrived. Raise the free Builders’ Workshop within three tiles of the gravel square.";
       placement.grantWorkshop(session.grantCheck,session.grant);
     }else if(stage==="done")placement.setAvailable(true);
+    el("inspect-tool").disabled=active;
     gameUI?.update();
   }
   function foundHover(point,lock=false){
@@ -184,16 +253,30 @@ async function start() {
     if(session.stage==="district"&&districts&&renderer.getView().halfHeight>40){
       const region=districts.find(...project(u,v));
       if(region&&session.selectDistrict(region.name)){
-        el("districts").value=region.name;foundingDraft=null;renderer.setPreview(null);renderer.jump(u,v,4.5,true);surveyView(region.name,"Survey open ground for the founding square.");syncFounding();return;
+        el("districts").value=region.name;foundingDraft=null;renderer.setPreview(null);renderer.jump(u,v,4.5,true);surveyView(region.name,"Survey open ground for the founding square.");syncFounding();showPanel("build");panels.reveal("founding-panel");return;
       }
     }
-    if(foundHover([u,v],true)||placement.pick([u,v]))showPanel("build");
+    if(foundHover([u,v],true)||placement.pick([u,v])){
+      showPanel("build");
+      const target=el("draft-measure").hidden?"decision":"draft-measure";
+      panels.reveal(session.stage==="site"?"founding-status":target);
+    }
     else inspect(u,v);
   });
   renderer.onHover(point=>{if(!foundHover(point))placement.hover(point);});
   renderer.onPerson(p=>gameUI?.selectPerson(p));
-  renderer.onKey(event=>{if(session.stage==="site"&&event.key==="Escape"){foundingDraft=null;renderer.setPreview(null);syncFounding();return true;}return placement.key(event);});
+  const shortcut=mapShortcuts({calendar,session,click:id=>{
+    const button=el(id);if(!button.hidden)button.click();
+    if(!guide.open)canvas.focus({preventScroll:true});
+  },close:panels.close,refresh:()=>gameUI?.update()});
+  renderer.onKey(event=>{
+    if(session.stage==="site"&&event.key==="Escape"&&foundingDraft){
+      foundingDraft=null;renderer.setPreview(null);syncFounding();return true;
+    }
+    return placement.key(event)||shortcut(event);
+  });
   updateCount();el("controls").disabled=false;status.hidden=true;
+  canvas.focus({preventScroll:true});
   if(query.get("place")==="atlas")fitAtlas();else placeAt(query.get("place")||"winchester");
   if(query.get("place")&&!places.some(p=>p.id===query.get("place"))&&query.get("place")!=="atlas")placeAt("winchester");
   el("sandbox-note").hidden=!sandbox;
@@ -206,6 +289,7 @@ async function start() {
     for(const [id,c] of Object.entries(CONDITIONS))sky.append(new Option(c.label,id));
     if(Object.hasOwn(CONDITIONS,query.get("weather")))sky.value=query.get("weather");
     const preview=()=>{
+      setText("region-name","Sandbox · "+MONTHS[Number(month.value)-1].name);
       const strength=sky.value==="clear"?0:sky.value==="shower"?.65:1;
       renderer.setEnvironment({month:Number(month.value),monthProgress:calendar.monthProgress},
         {type:sky.value,strength},lighting.value,true);
@@ -272,7 +356,7 @@ async function start() {
   function frame(now){
     const elapsed=Math.min((now-last)/1000,1);last=now;
     // Like the original, hidden tabs and the pre-founding screen do not advance.
-    const visible=!document.hidden&&!placement.editing&&!el("ledger").open;
+    const visible=!document.hidden&&!placement.editing&&!el("ledger").open&&!guide.open;
     session.advance(elapsed,visible);
     weather.update(calendar.tick,calendar.month);
     const view=renderer.getView(),local=weather.sample(view.u,view.v);
