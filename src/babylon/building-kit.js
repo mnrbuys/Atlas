@@ -1,4 +1,4 @@
-import {hash} from "../math.js";
+import {hash,perlin} from "../math.js";
 import {toScene} from "./terrain-data.js";
 import {buildingModelSize,entranceEdge} from "../systems/BuildingManager.js";
 
@@ -26,7 +26,14 @@ export function buildingTexture(){
       case LINEN:light=212+grain*22+(x%2+y%2)*10;
     }
     const i=4*((tile>>2)*TILE*4*TILE+y*4*TILE+(tile%4)*TILE+x);
-    pixels[i]=pixels[i+1]=pixels[i+2]=Math.min(255,light);pixels[i+3]=255;
+    const porous=[RUBBLE,DAUB,BOARD,SHINGLE,REED].includes(tile);
+    const damp=porous?Math.max(0,1-y/37+perlin(x*.064,y*.058,5)*.55):0;
+    const moss=porous?Math.max(0,perlin(x*.053,y*.086,tile)*.84+.28*damp+grain*.13-.25):0;
+    const shade=light*(1-.22*damp);
+    pixels[i]=Math.min(255,shade*(1-.65*moss));
+    pixels[i+1]=Math.min(255,shade*(1-.17*moss));
+    pixels[i+2]=Math.min(255,shade*(1-.8*moss));
+    pixels[i+3]=255;
   }
   return pixels;
 }
@@ -74,6 +81,7 @@ export function kit(batch,site,height,lod){
     const up=([x,z,y])=>[x,z,y+h];
     face([a,b,up(b),up(a)],color,OAK);
   }
-  return {face,box,round,rail,point,w,d,scale,angle,turn,drop,lod,site,
+  const ground=(x,z)=>(height(...world(x,z))-base)/scale;
+  return {face,box,round,rail,point,ground,w,d,scale,angle,turn,drop,lod,site,
     near:lod>=2,fine:lod===3,seed:site.id??Math.round(u*251+v*149)};
 }

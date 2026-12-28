@@ -83,6 +83,10 @@ export function joinedRibbon(batch,height,points,width,color,offset=.012,shallow
     // Interpolate across the same cross section so banks cannot drift off the survey.
     const mid=(x,y)=>x.map((n,k)=>mix(n,y[k],.5));
     const m=mid(a,b),n=mid(c,d);
+    const dx=n[0]-m[0],dz=n[2]-m[2],length=Math.hypot(dx,dz)||1;
+    const speed=.09+Math.min(.41,Math.max(0,m[1]-n[1])/length*2.8);
+    batch.uvs??=[];
+    for(let k=0;k<8;k++)batch.uvs.push(dx*speed/length,dz*speed/length);
     batch.face([a,c,n,m],[shallows,shallows,color,color]);
     batch.face([m,n,d,b],[color,color,shallows,shallows]);
   }
@@ -134,43 +138,67 @@ export function buildRivers(terrain,bounds,world={},height=(u,v)=>heightAt(terra
     });
     for(let k=0;k<ring.length;k++){
       const nextK=(k+1)%ring.length;
+      for(let j=0;j<3;j++)batch.uvs.push(Math.cos(heading)*.09,-Math.sin(heading)*.09);
       batch.face([centre,ring[k],ring[nextK]],[channel,shades[k],shades[nextK]]);
     }
   }
   return batch;
 }
 
-function fieldGeometry(batch,props,field,height,detail,bounds) {
-  const pasture=field.pastureType, crop=field.crop;
-  const idle=field.stage==="Unplowed"||crop==="fallow";
-  const bare=["Plowing","Plowed","Sowing","Sown"].includes(field.stage),growing=field.stage==="Growing";
-  const base=pasture==="garden"?[113,130,76]:pasture?[126,143,87]:idle?[132,129,92]:bare?[135,108,76]:growing?[123,150,78]:field.stage==="Stubble"?[171,153,104]:crop==="flax"?[144,155,103]:crop==="barley"?[182,156,89]:crop==="rye"?[149,137,83]:[168,147,91];
-  const face=(x,z,w,h,color,offset)=>batch.face([[x,z],[x+w,z],[x+w,z+h],[x,z+h]].map(([a,b])=>toScene(a,b,height(a,b)+offset)),color);
-  const s=PLACEMENT_CELL_SIZE;
+function fieldGeometry(batch,props,field,height,detail,bounds,growthStep) {
+  const pasture=field.pastureType,crop=field.crop,s=PLACEMENT_CELL_SIZE;
+  const alongU=field.u1-field.u0>=field.v1-field.v0;
+  const soil=(corners,color)=>batch.face(alongU?corners:corners.reverse(),color);
+  // Rows keep the simulation's alternating direction and gaps.
+  const done=new Set();
+  if(field.pass)for(const row of field.rows??[]){
+    for(let j=0;j<Math.floor(row.done);j++)done.add(row.cells[j].join(","));
+  }
   for(const [x,z] of fieldCells(field)){
     if(!inside(bounds,x+s/2,z+s/2))continue;
+    const stage=field.pass?(done.has([x,z].join(","))?field.pass.to:field.pass.from):field.stage;
+    const idle=stage==="Unplowed"||crop==="fallow";
+    const growing=stage==="Growing",ripe=stage==="Ripe",stubble=stage==="Stubble";
+    const garden=pasture==="garden";
+    const base=garden?[113,130,76]:pasture?[126,143,87]:idle?[132,129,92]:stubble?[163,134,86]:
+      growing?[112,130,67]:ripe?crop==="flax"?[126,144,90]:[168,139,77]:[135,108,76];
     const seed=hash(Math.round(x*8),Math.round(z*8),42);
-    const color=base.map(c=>Math.round(c*(.94+seed*.1)));
-    face(x,z,s,s,color,.009);
-    if((!pasture&&!idle)||pasture==="garden"){
-      const dark=color.map(c=>Math.round(c*.76));
-      for(let j=0;j<(detail?3:1);j++){
-        const width=s/(detail?3:1);
-        face(x+width*j+width*.30,z,width*.23,s,dark,.012);
-        face(x+width*j+width*.53,z,width*.20,s,color.map(c=>Math.min(255,c+16)),.014);
+    const color=base.map(c=>Math.round(c*(.93+seed*.12)));
+    const point=(a,b,h)=>{
+      const u=x+(alongU?a:b)*s,v=z+(alongU?b:a)*s;
+      return toScene(u,v,height(u,v)+h);
+    };
+    soil([point(0,0,.009),point(1,0,.009),point(1,1,.009),point(0,1,.009)],color);
+    if(!garden&&(pasture||idle))continue;
+    const rows=detail?3:1;
+    for(let j=0;j<rows;j++){
+      const r=(j+.5)/rows;
+      soil([point(0,r-.1,.012),point(1,r-.1,.012),point(1,r,.012),point(0,r,.012)],color.map(c=>c*.72));
+      if(!detail)continue;
+      if(!garden&&!growing&&!ripe&&!stubble){
+        if(stage==="Sown")soil([point(.32,r,.014),point(.37,r,.014),point(.34,r+.04,.015)],[224,187,121]);
+        continue;
+      }
+      const growth=stubble?.12:garden?.48:ripe?1:.24+.72*growthStep/5;
+      const tint=garden?[79,121,55]:stubble?[187,150,83]:ripe?
+        crop==="flax"?[146,159,77]:crop==="rye"?[185,154,77]:[222,182,81]:[134,162,66];
+      for(let k=0;k<4;k++){
+        const a=(k+.2+seed*.6)*.25,h=.014+growth*(.043+.024*hash(k,j,seed*211));
+        const lean=.026+.062*hash(k,j,seed*477);
+        const top=point(a+lean,r+.016,h);
+        const stem=[point(a-.024,r,.012),point(a+.024,r,.012),top];
+        props.face(alongU?stem.reverse():stem,tint);
+        if(ripe||garden)props.face([point(a+lean-.025,r-.021,h-.009),point(a+lean+.045,r,h+.006),point(a+lean,r+.056,h-.01)],
+          garden?[128,162,72]:crop==="flax"?[142,158,213]:[244,209,128]);
       }
     }
   }
-  if(detail&&["cow-pasture","sheep-pasture"].includes(pasture)&&field.herd?.length){
-    const cells=fieldCells(field);
-    for(let i=0;i<Math.min(100,field.herd.length);i++){
-      const cell=cells[(i*13+field.id)%cells.length];if(!cell)continue;
-      const u=cell[0]+s*(.28+hash(i,field.id,41)*.4),v=cell[1]+s*(.28+hash(i,field.id,42)*.4);
-      if(!inside(bounds,u,v))continue;
-      const cow=pasture==="cow-pasture",y=height(u,v),color=cow?[117,86,66]:[226,217,190];
-      props.box(u,v,y+.017,cow?.052:.038,cow?.032:.025,cow?.035:.025,color);
-      props.box(u+(cow?.033:.024),v,y+.026,.017,.018,.019,cow?[101,77,57]:[78,73,61]);
-      for(const dx of [-1,1])for(const dz of [-1,1])props.box(u+dx*.016,v+dz*.011,y,.007,.007,.025,[87,73,59]);
+  if(detail&&field.produce>0&&field.pile&&inside(bounds,...field.pile)){
+    const [u,v]=field.pile;
+    for(let i=0;i<Math.min(4,Math.ceil(field.produce/3));i++){
+      const a=u+(i%2-.5)*.038,b=v+((i>>1)-.5)*.038,y=height(a,b);
+      props.cone(a,b,y+.011,.025,.073,[210,166,85]);
+      props.box(a,b,y+.041,.029,.029,.007,[107,78,43]);
     }
   }
   // Simple wooden paddock fencing, following the real plot outline.
@@ -190,19 +218,26 @@ function fieldGeometry(batch,props,field,height,detail,bounds) {
 }
 
 function tree(batch,u,v,y,biome,i,j,detail,leaves) {
-  const r=hash(i,j,15),h=.13+r*.17,seed=Math.floor(hash(i,j,21)*100000);
+  const r=hash(i,j,15),h=.09+Math.sqrt(r)*.25,seed=Math.floor(hash(i,j,21)*100000);
   const pine=biome===Biome.PINEWOOD||biome===Biome.UPLAND_BIRCH&&r<.30;
   const palette=pine?[63,101,70]:biome===Biome.BEECH_WOODLAND?[105,133,66]:biome===Biome.WET_WOODLAND?[70,119,73]:[78,119,63];
   const sunlit=hash(i,j,88),warmth=hash(i,j,87);
   const base=palette.map((c,k)=>Math.round(c*(.83+.32*sunlit)+(k===0?27:k===1?12:-9)*warmth));
-  batch.box(u,v,y,.022,.021,h*.68,[105,77,48]);
+  const birch=biome===Biome.UPLAND_BIRCH||(!pine&&hash(i,j,68)<.12);
+  const willow=biome===Biome.WET_WOODLAND&&!birch;
+  const width=h*(birch?.056:.088);
+  batch.box(u,v,y,width,width,h*.69,birch?[202,194,164]:[105,77,48]);
   if(pine){
     batch.cone(u,v,y+h*.26,h*.35,h*.72,base,detail?8:5);
     batch.cone(u,v,y+h*.58,h*.25,h*.56,base.map(x=>x+9),detail?8:5);
   }else {
     batch=leaves;
-    batch.canopy(u,v,y+h*.8,h*.46,h*.43,h*.43,base,seed,detail?8:5,detail?4:2);
-    if(detail){
+    batch.canopy(u,v,y+h*.8,h*(birch?.27:.46),h*(birch?.26:.43),h*(birch?.56:.43),base,seed,detail?8:5,detail?4:2);
+    if(willow&&detail)for(let k=0;k<6;k++){
+      const a=k*Math.PI/3;
+      batch.canopy(u+h*.34*Math.sin(a),v+h*.34*Math.cos(a),y+h*.56,h*.14,h*.14,h*.38,base,seed+k,5,2);
+    }
+    if(detail&&!birch&&!willow){
       batch.canopy(u+h*.22,v-h*.14,y+h*.77,h*.30,h*.29,h*.31,base.map(x=>x+8),seed+1,6,3);
       batch.canopy(u-h*.21,v+h*.16,y+h*.70,h*.28,h*.31,h*.30,base.map(x=>x-7),seed+2,6,3);
     }
@@ -220,7 +255,7 @@ export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>hei
       const [u,v]=center(site);if(inside(bounds,u,v))buildArchitecture(layers?.architecture??props,site,height,bounds.step,layers?.rotor,layers?.lod?.(site));
     }
     for(const field of fields.fields) {
-      if(field.u1>=bounds.u0&&field.u0<=bounds.u1&&field.v1>=bounds.v0&&field.v0<=bounds.v1)fieldGeometry(ground,props,field,height,detail,bounds);
+      if(field.u1>=bounds.u0&&field.u0<=bounds.u1&&field.v1>=bounds.v0&&field.v0<=bounds.v1)fieldGeometry(ground,props,field,height,detail,bounds,world.growth?.get(field)??2);
     }
     for(const segment of world.roadSegments) {
       const {a,b,color}=segment;if(!inside(bounds,(a[0]+b[0])/2,(a[1]+b[1])/2))continue;
@@ -229,6 +264,23 @@ export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>hei
       if(!segment.bridge){
         joinedRibbon(ground,height,points,PLACEMENT_CELL_SIZE*.63,color.map(x=>Math.round(x*.78)),.011);
         joinedRibbon(ground,height,points,PLACEMENT_CELL_SIZE*.48,color,.016);
+        if(detail&&len&&segment.surface!==1){
+          const mud=segment.surface===3;
+          const dx=(b[0]-a[0])/len,dy=(b[1]-a[1])/len;
+          for(const side of [-1,1]){
+            const path=points.map(([u,v])=>{
+              const d=side*.032+perlin(u*4,v*4,6)*.008;
+              return [u-dy*d,v+dx*d];
+            });
+            joinedRibbon(ground,height,path,i=>.005+(mud?.008:.002)*(.5+perlin(path[i][0]*5,path[i][1]*5,2)),
+              mud?[106,78,55]:[140,117,87],.018);
+          }
+          for(const [u,v] of points.slice(1)){
+            const wet=perlin(u*3,v*3,11);
+            if(mud&&wet>.16)ground.canopy(u,v,height(u,v)+.016,.038,.024,.004,[112,90,71],11,6,2);
+            else if(!mud&&wet>.1)props.canopy(u+.02,v,height(u,v)+.016,.009,.007,.005,[179,164,131],7,5,2);
+          }
+        }
       }
       if(segment.bridge){
         const [u,v]=[(a[0]+b[0])/2,(a[1]+b[1])/2],deck=Math.max(...points.map(p=>height(...p)))+.026;
@@ -257,7 +309,8 @@ export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>hei
     const id=sampleAt(terrain,u,v),biome=terrain.biome[id],wood=WOODLAND_BIOMES.has(biome);
     if(!terrain.land[id]||terrain.lake[id]||terrain.estuary[id])continue;
     const patch=perlin(u*.48,v*.48,37);
-    if(wood ? hash(i,j,3)<.19+patch*.22 : !detail||hash(i,j,5)<.945||biome===Biome.MOUNTAIN||biome===Biome.CRAG)continue;
+    const crag=biome===Biome.MOUNTAIN||biome===Biome.CRAG;
+    if(wood ? hash(i,j,3)<.21+patch*.56 : !detail||hash(i,j,5)<.85+patch*.15)continue;
     if(buildings.buildingAt(u,v)||fields.fieldAt(u,v)||world.nearRoad(u,v))continue;
     if((terrain.streamDistance?.[id]??100)<35 || (terrain.coast?.[id]??100)<35 || (terrain.lakeDistance?.[id]??100)<35){
       if(world.waterways){const [x,y]=project(u,v);if(world.waterways.waterDistance(x,y)<7)continue;}
@@ -265,11 +318,21 @@ export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>hei
     }
     const y=height(u,v);
     if(wood)tree(props,u,v,y,biome,i,j,detail,leaves);
+    else if(crag||hash(i,j,28)<.115){
+      const r=.019+hash(i,j,29)*(crag?.095:.032);
+      props.canopy(u,v,y+.005,r,r*.79,r*.62,[137,132,112],i+j,6,3);
+    }
+    else if(hash(i,j,31)<.11)ground.canopy(u,v,y,.067,.051,.006,[143,119,81],i-j,7,2);
     else if(hash(i,j,5)>.991)leaves.canopy(u,v,y+.022,.04,.038,.037,[94,121,67],i+j,6,3);
     else if(biome===Biome.GRASSLAND||biome===Biome.HAY_MEADOW){
       const straw=patch>.06?[183,165,92]:[121,147,72];
       for(let k=-1;k<=1;k++){
         const x=u+k*.014,z=v+hash(i,j,30+k)*.03;
+        if(patch<.12&&hash(i,j,74)<.27){
+          const h=y+.036+hash(i,j,k+13)*.012;
+          props.face([toScene(x-.008,z,h),toScene(x+.008,z,h),toScene(x,z+.007,h+.009)],
+            hash(i,j,66)<.46?[235,201,92]:[235,226,204]);
+        }
         props.face([toScene(x-.009,z,y+.004),toScene(x+.009,z,y+.004),
           toScene(x+k*.018,z+.01,y+.025+hash(i,j,51+k)*.027)],straw);
       }
@@ -296,7 +359,7 @@ export function snapshotRoads(roadManager) {
       const point=t=>[mix(a[0],b[0],t),mix(a[1],b[1],t)];
       const p=point(j/steps),q=point((j+1)/steps);
       const bridge=section.bridges?.some(c=>{const x=unproject(...c.start),y=unproject(...c.end);const du=y[0]-x[0],dv=y[1]-x[1],len=du*du+dv*dv;const t=len?(((p[0]+q[0])/2-x[0])*du+((p[1]+q[1])/2-x[1])*dv)/len:0;return t>=0&&t<=1&&Math.hypot((p[0]+q[0])/2-x[0]-t*du,(p[1]+q[1])/2-x[1]-t*dv)<.12;});
-      const segment={a:p,b:q,color,bridge:Boolean(bridge)};
+      const segment={a:p,b:q,color,surface:section.road.surface,bridge:Boolean(bridge)};
       roadSegments.push(segment);
       const key=(Math.floor((p[0]+q[0])/2))+","+(Math.floor((p[1]+q[1])/2));
       if(!buckets.has(key)) buckets.set(key,[]);
