@@ -104,6 +104,15 @@ function roof(k,x,z,y,w,d,rise,col,wall,tile,partial=false){
   }
 }
 
+// Anchor each light to its actual shutter, including rotated and diagonal halls.
+function windowLight(k,x,z,y,side=0){
+  if(!k.lamps)return;
+  const corners=[[-1,-1],[1,-1],[1,1],[-1,1]];
+  const tint=[255,158+Math.round(41*hash(k.seed,3,1)),69];
+  k.lamps.face(corners.map(([a,b])=>k.point(x+(side?0:a*.101),z+(side?a*.116:0),y+b*.119)),tint);
+  for(const [a,b] of corners)k.lamps.uvs.push(a,b);
+}
+
 function hall(k,x,z,w,d,y,h,rise,options={}){
   const {box,face,rail,near,fine,phase,site,wall,thatch,stone}=k;
   const {open=false,door=true,cover=thatch,tile=REED,wide=false,chapel=false}=options;
@@ -162,11 +171,13 @@ function hall(k,x,z,w,d,y,h,rise,options={}){
           const a=x+side*w*.325;
           box(a,front+.01,y+h*.43,.085,.019,.099,oak);
           box(a,front+.022,y+h*.46,.063,.01,.073,shade);
+          windowLight(k,a,front+.031,y+h*.497);
           if(fine)box(a+.056,front+.019,y+h*.43,.044,.018,.093,ash,BOARD);
         }
         for(const f of chapel?[.25,.5,.75]:w<.4?[]:[.31,.69]){
           const a=x+side*(w/2+.006),b=back+d*f;
           box(a,b,y+h*.45,.018,chapel?.053:.073,h*.3,shade);
+          windowLight(k,a+side*.013,b,y+h*.6,side);
           if(chapel)face([[a+side*.009,b-.026,y+h*.75],[a+side*.009,b+.026,y+h*.75],[a+side*.009,b,y+h*.81]],shade);
         }
       }
@@ -219,6 +230,7 @@ export function buildArchitecture(batch,site,height,step,rotor=null,lod=step<=.1
   const def=BUILDINGS[site.type];if(!def)return;
   const k=kit(batch,site,height,lod),{box,seed,drop}=k;
   const type=site.type,stone=k.stone=type.includes("stone"),phase=k.phase=constructionPhase(site);
+  if(!phase&&def.role==="Housing"&&batch?.occupied?.(site))k.lamps=batch.lamps;
   k.wall=tone(stone?[191,184,162]:[228,204,157],.92+hash(seed,7,4)*.12);
   k.thatch=tone([186,146,88],.81+hash(seed,5,3)*.28);
   // Sub-14px silhouettes need neither loose equipment nor animated meshes.

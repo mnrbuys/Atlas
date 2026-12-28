@@ -1,3 +1,4 @@
+import {skyState,addSnow,createLamplight} from "./sky.js";
 import { fieldGrowthPercent } from "../systems/FieldManager.js";
 import {buildingLOD} from "./architecture.js";
 import {constructionPhase} from "../systems/BuildingManager.js";
@@ -85,6 +86,11 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     chunks.delete(id);refreshQueue.delete(id);
   }
   const foliage=details.clone("Deciduous leaves");
+  const lamps=createLamplight(B,scene),waterTint=new B.Vector3(1,1,1);
+  const snowLayers=[[earth,1],[architecture,.92],[foliage,.85],[ground,.68],[details,.58]]
+    .map(([material,coverage])=>addSnow(B,material,coverage));
+  const inhabited=new Set();
+  let lastSky="",skyDirty=false;
   const reducedMotion=globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
   const people=createPeople(B,scene,world,(u,v)=>sampler.ground(u,v),(u,v)=>viewWorld.nearRoad(u,v));
   const signatures=new Map();let districtLines=[],districtMesh=null,districtVisible=false,districtKey="";
@@ -102,6 +108,10 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     };
     const homes=new Batch(),scale=pixelsPerTile();
     homes.uvs=[];
+    const windows=new Batch();
+    windows.uvs=[];
+    homes.lamps=windows;
+    homes.occupied=site=>site.npcTown||inhabited.has(site);
     entry.levels=new Map();
     const lod=site=>{
       const level=buildingLOD(site,scale);
@@ -110,6 +120,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     };
     const {ground:roads,props}=buildDecorationLayers(terrain,c,viewWorld,h,{leaves,rotor,architecture:homes,lod});
     const next=[];
+    if(windows.indices.length)next.push(mesh("lamps:"+c.key,windows,lamps,false));
     if(roads.indices.length)next.push(mesh("ground:"+c.key,roads,ground,false));
     if(homes.indices.length){
       const buildings=mesh("buildings:"+c.key,homes,architecture,false);
@@ -139,7 +150,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     for(const m of next)m.setEnabled(enabled);
     for(const m of entry.decor)removeMesh(m);
     entry.decor=next;
-    entry.triangles=entry.baseTriangles+movingTriangles+(roads.indices.length+homes.indices.length+props.indices.length+leaves.indices.length)/3;
+    entry.triangles=entry.baseTriangles+movingTriangles+(windows.indices.length+roads.indices.length+homes.indices.length+props.indices.length+leaves.indices.length)/3;
   }
   function buildChunk(c,enabled){
     const h=c.step<=2?sampler.ground:baseHeight;
@@ -279,8 +290,12 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   }
   function refreshSimulation(){
     const alive=new Set();
+    inhabited.clear();
+    for(const v of world.population?.villages??[]){
+      for(const p of v.residents)if(p.home)inhabited.add(p.home);
+    }
     for(const b of world.buildings.buildings){
-      alive.add(b);const key=[constructionPhase(b),b.stallCanopy].join("/");
+      alive.add(b);const key=[constructionPhase(b),b.stallCanopy,inhabited.has(b)].join("/");
       if(signatures.has(b)&&signatures.get(b)!==key)invalidate(b);
       signatures.set(b,key);
     }
@@ -394,7 +409,8 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     const dx=(keys.has("a")||keys.has("arrowleft")?1:0)-(keys.has("d")||keys.has("arrowright")?1:0);
     const dy=(keys.has("w")||keys.has("arrowup")?1:0)-(keys.has("s")||keys.has("arrowdown")?1:0);
     if(dx||dy)pan(dx*dt*canvas.clientHeight*.7,dy*dt*canvas.clientHeight*.7);
-    const moved=dirty,renderNeeded=dirty||queued||overlayDirty||halfHeight<=100;
+    const moved=dirty,renderNeeded=dirty||queued||overlayDirty||skyDirty||halfHeight<=100;
+    skyDirty=false;
     if(dirty)setView();
     else if(queued){const oldStep=activeStep;updateChunks();if(districtVisible&&oldStep!==activeStep)rebuildDistricts();if(contoursVisible)rebuildContours();if(navigationVisible&&oldStep!==activeStep)rebuildNavigation();onChange({u,v,halfHeight,flat,...stats});}
     if(moved&&pointer&&!drag&&placementActive)onHover(pick(pointer));
@@ -423,25 +439,34 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     showNavigation(value){navigationVisible=value;rebuildNavigation();dirty=true;},
     updatePeople(tick){day=tick;people.update(tick,{u,v,halfHeight});},
     onPerson(fn){onPerson=fn;},
-    setEnvironment(calendar,local){
-      const strength=local.strength??0,season=calendar.period.season,amount=calendar.seasonIntensity;
-      // Continuous seasonal colour, including the edges between months.
-      const phase=2*Math.PI*((calendar.month-1+calendar.monthProgress)-.5)/12;
-      const winter=Math.max(0,Math.cos(phase))**3;
-      const autumn=Math.max(0,-Math.sin(phase))**4;
-      const spring=Math.max(0,Math.sin(phase))**4;
-      const frost=local.type==="snow"?strength:0;
-      foliage.diffuseColor.set(1+.75*autumn+.13*spring+.18*winter,
-        1-.24*autumn+.13*spring-.24*winter,1-.43*autumn-.09*spring+.18*winter);
-      foliage.emissiveColor.set(.12*autumn+.11*winter,.05*winter,.07*winter);
-      sun.diffuse.set(1,.96-.085*autumn-.05*winter,.88-.18*autumn+.09*winter);
-      sky.diffuse.set(.86-.06*strength,.94-.04*strength,1);
-      earth.emissiveColor.set(.055*winter+.12*frost,.065*winter+.13*frost,.09*winter+.14*frost);
-      sun.intensity=.88*(1-.55*strength)*(season==="winter"?1-.14*amount:1);
-      sky.intensity=.76*(1-.16*strength);
-      if(season==="winter")earth.diffuseColor.set(1-.08*amount,1-.045*amount,1);
-      else if(season==="autumn")earth.diffuseColor.set(1,1-.13*amount,1-.22*amount);
-      else earth.diffuseColor.set(1,1,1);
+    setEnvironment(calendar,local,mode="auto"){
+      const state=skyState(calendar,local,mode,reducedMotion?.matches);
+      const {winter,autumn,spring,summer,day:light,snow,rain,twilight}=state;
+      foliage.diffuseColor.set(1+.78*autumn+.14*spring+.05*winter,
+        1-.23*autumn+.16*spring-.08*winter,1-.49*autumn-.12*spring+.018*winter);
+      foliage.emissiveColor.set(.14*autumn*light,.03*spring*light,.014*winter*light);
+      earth.diffuseColor.set(1+.075*summer-.085*winter,
+        1-.15*autumn+.05*spring-.055*winter,1-.24*autumn-.075*summer);
+      earth.specularColor.setAll(.012+.068*rain);
+      ground.specularColor.setAll(.008+.12*rain);
+      ground.diffuseColor.set(1-.17*rain,1-.18*rain,1-.13*rain);
+      architecture.specularColor.setAll(.018+.055*rain);
+      for(const layer of snowLayers)layer.amount=snow;
+      sun.direction.copyFromFloats(...state.direction).normalize();
+      sun.position.copyFrom(camera.target).subtractInPlace(sun.direction.scale(60));
+      sun.diffuse.set(...state.sun);sky.diffuse.set(...state.sky);
+      sun.intensity=state.sunlight;sky.intensity=state.skylight;
+      water.setVector3("lightTint",waterTint.copyFromFloats(...state.water));
+      water.setVector3("sunRay",sun.direction);
+      water.setFloat("sunset",twilight);
+      ocean.emissiveColor.set(...DEEP_SEA_RGB.map((c,i)=>c*state.water[i]/255));
+      scene.clearColor.set(...ocean.emissiveColor.asArray(),1);
+      lamps.setFloat("amount",state.glow);
+      // The national overview normally sleeps. Redraw only for visible
+      // lighting changes without rebuilding the map or its overlays.
+      const key=[...state.direction,...state.water,snow,autumn,spring].map(n=>Math.round(n*40)).join("/");
+      if(key!==lastSky){lastSky=key;skyDirty=true;}
+      return state.label;
     },
     zoom(factor){halfHeight*=factor;dirty=true;},
     setFlat(value){flat=value;dirty=true;},

@@ -31,6 +31,23 @@
     <div id="navigation-options" hidden><select id="navigation-river" aria-label="Navigable river"><option>Surveying routes…</option></select><p id="navigation-summary" class="spec"></p><div id="navigation-limits" class="button-row"></div></div>
     <label id="district-overlay-label" class="check" hidden><input type="checkbox" id="district-overlay" disabled> Historic district boundaries</label>
     <div class="button-row"><button id="zoom-in" aria-label="Zoom in">＋</button><button id="zoom-out" aria-label="Zoom out">−</button></div>
+    <div class="sky-controls">
+      <div><label for="lighting">Lighting</label>
+        <select id="lighting">
+          <option value="auto">Automatic</option>
+          <option value="dawn">Dawn</option>
+          <option value="day">Daylight</option>
+          <option value="dusk">Dusk</option>
+          <option value="night">Night</option>
+        </select>
+      </div>
+      <div id="season-preview" hidden><label for="scene-season">Season</label>
+        <select id="scene-season">
+          <option value="4">Spring</option><option value="7">Summer</option>
+          <option value="10">Autumn</option><option value="1">Winter</option>
+        </select>
+      </div>
+    </div>
   </fieldset>
   <section class="inspection">
     <h2 id="inspect-title">Winchester</h2>

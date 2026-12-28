@@ -23,8 +23,8 @@ try{
   // Test-only references in this browser context, never in the shipped game.
   await page.route("**/src/babylon/main.js*",async route=>{
     const response=await route.fetch();
-    const body=(await response.text()).replace("if(sandbox){renderer.setEnvironment",
-      "if(sandbox){window.fixture={renderer,calendar,world};renderer.setEnvironment");
+    const body=(await response.text()).replace("const lighting=el",
+      "window.fixture={renderer,calendar,world};const lighting=el");
     await route.fulfill({response,body});
   });
   await page.goto((process.env.ATLAS_URL||"http://localhost:8134")+"/babylon.html?sandbox=1");
@@ -45,6 +45,22 @@ try{
     console.log("Captured month",month);
   }
   assert.equal(new Set(foliage.map(c=>c.join(","))).size,4);
+  for(const [mode,season] of [["dawn","4"],["day","7"],["dusk","10"],["night","10"],["night","1"],["day","1"]]){
+    await page.selectOption("#scene-season",season);
+    await page.selectOption("#lighting",mode);
+    await page.evaluate(()=>window.fixture.renderer.renderFrame());
+    const state=await page.evaluate(()=>{
+      const scene=BABYLON.EngineStore.LastCreatedScene;
+      return {tick:window.fixture.calendar.tick,sun:scene.getLightByName("Sun").direction.x,
+        lamps:scene.meshes.filter(m=>m.name.startsWith("lamps:")&&m.isEnabled()).length};
+    });
+    assert.equal(state.tick,15);
+    if(mode==="dawn")assert.ok(state.sun<0);
+    if(mode==="dusk")assert.ok(state.sun>0);
+    if(mode==="night")assert.ok(state.lamps>0);
+    await page.screenshot({path:output+"/"+mode+"-"+season+".png"});
+    console.log("Captured",mode,season,state);
+  }
   const result=await page.evaluate(async()=>{
     const {renderer,world}=window.fixture,scene=BABYLON.EngineStore.LastCreatedScene;
     const {u,v}=renderer.getView();
