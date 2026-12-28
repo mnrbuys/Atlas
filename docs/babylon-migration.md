@@ -1,6 +1,6 @@
-# Babylon.js migration — playable 3D branch
+# Marches Atlas in 3D
 
-**Entry point: `babylon.html`.** The Babylon renderer now runs the original Atlas gameplay rather than a separate placement simulation. The existing PixiJS entry point `index.html`, original simulation modules and original save storage are preserved. This is a migration candidate, not an assertion of complete renderer parity. Keep the pull request in draft until the acceptance checks below pass on target hardware.
+Open the site root to play. The launcher preserves query parameters and fragments when opening `babylon.html`. Babylon.js uses the existing JavaScript simulation. The [archived 2D version](https://github.com/mnrbuys/Atlas/tree/backup/classic-2d) remains available for reference.
 
 ## Play
 
@@ -118,7 +118,7 @@ Developer/cloud command (not needed to play a deployed copy):
 node tools/package-babylon.mjs dist/babylon
 ```
 
-This packages the original runtime and all geographic assets, verifies the SHA-256 of the exact Babylon.js 9.40.0 engine, self-hosts it under `vendor/`, includes the upstream Apache 2.0 licence, and provides `play.html` as the 3D launcher. The developer may supply an identical downloaded copy as a second argument. Serve the output over HTTP; no CDN is needed at runtime for the packaged game. The unbuilt repository preview still uses the pinned CDN URL. Do not replace the existing deployment or merge to main until the user approves.
+This packages the original runtime and all geographic assets, verifies the SHA-256 of the exact Babylon.js 9.40.0 engine, self-hosts it under `vendor/`, includes the upstream Apache 2.0 licence, and provides `play.html` as the 3D launcher. The developer may supply an identical downloaded copy as a second argument. Serve the output over HTTP; no CDN is needed at runtime for the packaged game. The unbuilt repository preview still uses the pinned CDN URL.
 
 ## Verification
 
@@ -141,10 +141,8 @@ The following results predate Step 6. Repeat them on the combined preview, inclu
 - `node tools/check-babylon-browser.mjs` and `node tools/check-babylon-placement-browser.mjs` passed again in Chromium with SwiftShader: geographic navigation, inspection, shader compilation, invalid sites, rotated placement, construction reservation, plot/road placement and temporary undo. `node tools/check-babylon-game-browser.mjs` passed the initial live browser playthrough (99 original historical districts, founding in Hampshire, eight settlers, free workshop, first house constructed by the real workers, pause, local save and reload). An extended real-browser pass also completed, including isometric view, contour overlay, historical boundaries and 252 charted navigable routes, with no page errors.
 - To reproduce browser testing, serve the repository at `http://localhost:8134`, run the relevant script with Playwright in a cloud/developer environment, and optionally set `PLAYWRIGHT_MODULE`, `CHROME_PATH`, `ATLAS_SOFTWARE_WEBGL=1`, `BABYLON_TEST_LIBRARY` and `ATLAS_SCREENSHOTS`.
 
-## Promotion checklist / remaining limitations
+## Remaining checks and limitations
 
-- Preserve main and its published site; do not set Babylon as the repository default before validating parity.
 - Verify a complete first-year unassisted playthrough, multiple hamlets, long-term births/migration/food/heat, detailed farming, livestock and production supply chains in both renderers. Unit tests use real managers but are not exhaustive playthroughs.
 - Verify WebGL2 load time, frame time, browser memory and behavior on the user's target GPU and mobile devices. Software-browser screenshots are not hardware benchmarks.
 - Water surface/shoreline visuals remain representative rather than physical hydraulic channels; bridges, harbours, buildings, livestock and characters remain simplified procedural models. Characters do not yet recreate all ambient NPC animations, garden errands or specialised worker animations from the PixiJS renderer. Full political colouring/labels, lake-specific navigation graphics, presentation polish, tides/reflections and some original specialised inspector detail remain incomplete.
-- Before promoting, complete interoperability and UI regression testing on the separate browser preview.

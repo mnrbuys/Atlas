@@ -15,13 +15,12 @@ const data=local?await readFile(local):await (async()=>{const r=await fetch(url)
 if(hash(data)!==expected)throw new Error("Babylon engine checksum differs from the pinned build.");
 if(await stat(output).then(()=>true,()=>false))throw new Error("Output already exists. Choose a fresh directory.");
 await mkdir(output,{recursive:true});
-for(const file of ["assets","src","styles","vendor","index.html","styles.css","README.md"])await cp(join(root,file),join(output,file),{recursive:true});
+for(const file of ["assets","src","styles","vendor","index.html","README.md"])await cp(join(root,file),join(output,file),{recursive:true});
 await writeFile(join(output,"vendor","babylon-9.40.0.js"),data);
 for(const page of ["babylon.html","buildings.html"]){
   const html=await readFile(join(root,page),"utf8");
   await writeFile(join(output,page),html.replace(url,"vendor/babylon-9.40.0.js"));
 }
-// The package opens in Babylon by default, but the original game remains
-// available as index.html and retains all of its links and dependencies.
-await writeFile(join(output,"play.html"),'<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=babylon.html"><title>Marches Atlas</title></head><body><a href="babylon.html">Open Atlas 3D</a></body></html>');
-console.log("Verified and packaged Babylon.js 9.40.0 at "+output+"; serve over HTTP and open play.html.");
+// Keep the old play link working with the same camera and sandbox parameters.
+await cp(join(output,"index.html"),join(output,"play.html"));
+console.log("Verified and packaged Babylon.js 9.40.0 at "+output+". Serve over HTTP and open index.html.");

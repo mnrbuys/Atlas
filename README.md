@@ -1,10 +1,12 @@
 # Marches Atlas
 
-> **Babylon.js migration preview:** Open [babylon.html](babylon.html) on the same static HTTP server as the original game to play the 3D migration: found a hamlet, develop it using the original live simulation, and save or restore progress. For the former placement-only sandbox use `babylon.html?sandbox=1`. The original PixiJS game and its save slots remain unchanged. See [migration notes](docs/babylon-migration.md).
+**[Play Marches Atlas](index.html)** in 3D with Babylon.js. Found a hamlet, develop its economy and save your progress. [Game controls](docs/babylon-migration.md) · [Placement sandbox](babylon.html?sandbox=1)
+
+The [2D backup](https://github.com/mnrbuys/Atlas/tree/backup/classic-2d) preserves the original PixiJS game for reference. Existing 2D save slots on the same browser origin remain readable. Saving in 3D uses separate slots.
 
 [Inspect the 3D building catalogue](buildings.html) · [Construction stages and detail levels](docs/babylon-buildings.md)
 
-An interactive Great Britain map built with native JavaScript modules and PixiJS. The island occupies a bounded 4,000 × 6,400 tile world with a north-up overview that tilts into the isometric view as you zoom.
+Marches Atlas simulates settlements in Great Britain in 1066 on a 4,000 × 6,400 tile map.
 
 Serve this folder over HTTP, then open **http://localhost:8000**.
 
@@ -12,16 +14,15 @@ Serve this folder over HTTP, then open **http://localhost:8000**.
 python3 -m http.server 8000 --bind 127.0.0.1
 \`\`\`
 
-A static HTTP server is required for module imports. The project runs directly in the browser. The browser loads the included PixiJS 8.23.0 ESM build from the same host as the atlas.
+The game requires HTTP and WebGL. The source page loads Babylon.js 9.40.0 from its CDN. Run `node tools/package-babylon.mjs` to bundle the engine for self-hosting.
 
 | Location | Responsibility |
 | --- | --- |
 | \`src/config.js\` | World dimensions, zoom limits, biome identifiers, and swatches |
 | \`src/TerrainGen.js\` | Imported elevation, seeded coastline, moisture, and biome classification |
-| \`src/world/\` | Geographic coordinates, simplex noise, and drainage routing |
-| \`src/ChunkManager.js\` | Visible detail chunks, biome marks, and river drawing |
-| \`src/camera/\` | Bounded camera, overview projection, and navigation |
-| \`src/render/\` and \`src/ui/\` | PixiJS layers, labels, legend, and controls |
+| `src/world/` | Geography, terrain and drainage |
+| `src/babylon/` | 3D renderer, camera and player interface |
+| `src/systems/` | Settlement simulation and saves |
 
 The close views use textured ground, procedural woodland canopies, pebbled riverbanks, hedged fields, and drifting clouds. Select Woodland Valley or Winchester in Places to see the terrain up close. The same views open directly with ?place=woodland-valley or ?place=winchester.
 

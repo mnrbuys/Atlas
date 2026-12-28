@@ -56,7 +56,7 @@ function notify(message){
 async function start() {
   if(!globalThis.BABYLON)throw new Error("The pinned Babylon.js library could not load. Check your network or CDN access.");
   const B=globalThis.BABYLON;
-  if(!B.Engine.isSupported())throw new Error("WebGL is unavailable. The original 2D game is still available.");
+  if(!B.Engine.isSupported())throw new Error("WebGL is unavailable. Enable hardware acceleration or open Atlas in a browser with WebGL support.");
   const districtData=sandbox?null:loadSubregions();
   const calendar=new Calendar({year:Number(query.get("year")??1066),month:Number(query.get("month")??3),day:Number(query.get("day")??1),speed:Number(query.get("speed")??1)});
   const world=await createPreviewWorld(message=>status.textContent=message,{sandbox,calendar});
@@ -421,6 +421,6 @@ async function start() {
 }
 start().catch(error=>{
   console.error(error);
-  status.textContent="Unable to open the 3D preview: "+error.message;
+  status.textContent="Unable to open Marches Atlas: "+error.message;
   status.classList.add("error");
 });
