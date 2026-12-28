@@ -10,8 +10,7 @@
 <script type="module" src="src/babylon/main.js"></script>
 </head>
 <body>
-<div id="weather-effects" aria-hidden="true"></div>
-<canvas id="scene" tabindex="0" aria-label="3D map of Great Britain. Drag to pan; scroll to zoom."></canvas>
+<canvas id="scene" tabindex="0" aria-label="3D map of Great Britain. Drag to pan; scroll or pinch to zoom."></canvas>
 <header class="bar">
   <div class="brand"><span class="mark" aria-hidden="true">✥</span><div><strong>Marches Atlas</strong><small>Great Britain</small></div></div>
   <div id="clock" hidden><strong id="game-date"></strong><div class="time-buttons"><button data-speed="0" aria-label="Pause">Ⅱ</button><button data-speed="1">1×</button><button data-speed="3">3×</button><button data-speed="10">10×</button></div></div>
@@ -26,6 +25,18 @@
     <select id="places" aria-label="Visit a place"></select>
     <div class="button-row"><button id="atlas-view" aria-pressed="false">Top-down</button><button id="iso-view" aria-pressed="true">Isometric</button></div>
     <div class="button-row"><button id="fit">Fit Britain</button><button id="rotate">Rotate 45°</button></div>
+    <details>
+      <summary>Light &amp; weather</summary>
+      <label for="sunlight">Lighting</label>
+      <select id="sunlight"></select>
+      <div id="weather-preview" hidden>
+        <label for="preview-month">Preview month</label>
+        <select id="preview-month"></select>
+        <label for="preview-sky">Local weather</label>
+        <select id="preview-sky"></select>
+      </div>
+      <p id="season-note" class="note">Season and weather follow the calendar and your location.</p>
+    </details>
     <label id="contour-label" class="check" hidden><input type="checkbox" id="contour-overlay"> Elevation contours <small id="contour-interval"></small></label>
     <label id="navigation-label" class="check" hidden><input type="checkbox" id="navigation-overlay"> River navigation</label>
     <div id="navigation-options" hidden><select id="navigation-river" aria-label="Navigable river"><option>Surveying routes…</option></select><p id="navigation-summary" class="spec"></p><div id="navigation-limits" class="button-row"></div></div>
@@ -120,7 +131,8 @@
   <div id="records"></div>
 </dialog>
 <div id="loading" role="status">Loading 3D engine…</div>
-<footer class="status"><span id="position">Great Britain</span><span id="scale"></span><span id="view-stat"></span><span id="population-total" hidden></span><span class="help">Drag · scroll · WASD · R to fit</span></footer>
+<footer class="status"><span id="position">Great Britain</span><span id="scale"></span><span id="view-stat"></span><span id="population-total" hidden></span><span class="help">Drag · scroll or pinch · WASD · R to fit</span></footer>
 <noscript>Enable JavaScript to use the 3D game.</noscript>
 </body>
 </html>
+

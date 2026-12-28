@@ -1,6 +1,6 @@
 import {BUILDINGS,constructionPhase,buildingModelSize} from "../systems/BuildingManager.js";
 import {hash} from "../math.js";
-import {kit,oak,beam,shade,ash,straw,rock,mud,tone,REED,RUBBLE,DAUB,SHINGLE,BOARD,LINEN} from "./building-kit.js";
+import {kit,WINDOW_PANE,OAK,oak,beam,shade,ash,straw,rock,mud,tone,REED,RUBBLE,DAUB,SHINGLE,BOARD,LINEN} from "./building-kit.js";
 import {workyard,openSite,mill} from "./workyards.js";
 
 // Approximate projected long side in render pixels. Each site in the
@@ -87,7 +87,8 @@ function roof(k,x,z,y,w,d,rise,col,wall,tile,partial=false){
       rail(panel(s,start,h),panel(s,finish,h),.009,tone(col,.76));
     }
     if(partial)for(const t of [b*.42,b*.7,b]){
-      rail(panel(e,t,0),panel(0,t,peak),.023,ash);
+      // Exposed rafters sit under the eventual roof surface.
+      rail(panel(e,t,-.023),panel(0,t,peak-.023),.023,ash);
       rail(panel(0,t,0),panel(e,t,0),.018,oak);
     }
   }
@@ -98,7 +99,7 @@ function roof(k,x,z,y,w,d,rise,col,wall,tile,partial=false){
       if(near)rail(p(-a,t*1.01,-.03),p(a,t*1.01,-.03),.035,beam);
     }
   }
-  if(near){
+  if(near&&!partial){
     const [cx,cz,cy]=p(0,(start+finish)/2,peak-.018);
     box(cx,cz,cy,across?finish-start:.046,across?.046:finish-start,.035,tone(col,.82),tile);
   }
@@ -157,16 +158,18 @@ function hall(k,x,z,w,d,y,h,rise,options={}){
       }
     }
     if(near){
+      const home=site.type.startsWith("hovel-")||site.type.endsWith("farmhouse");
+      const pane=home&&!phase?WINDOW_PANE:OAK;
       for(const side of [-1,1]){
         if(!wide&&w>.49&&!chapel){
           const a=x+side*w*.325;
           box(a,front+.01,y+h*.43,.085,.019,.099,oak);
-          box(a,front+.022,y+h*.46,.063,.01,.073,shade);
+          box(a,front+.022,y+h*.46,.063,.01,.073,shade,pane);
           if(fine)box(a+.056,front+.019,y+h*.43,.044,.018,.093,ash,BOARD);
         }
         for(const f of chapel?[.25,.5,.75]:w<.4?[]:[.31,.69]){
           const a=x+side*(w/2+.006),b=back+d*f;
-          box(a,b,y+h*.45,.018,chapel?.053:.073,h*.3,shade);
+          box(a,b,y+h*.45,.018,chapel?.053:.073,h*.3,shade,pane);
           if(chapel)face([[a+side*.009,b-.026,y+h*.75],[a+side*.009,b+.026,y+h*.75],[a+side*.009,b,y+h*.81]],shade);
         }
       }

@@ -33,7 +33,7 @@ export const heightAt = (terrain, u, v) => elevationAt(terrain, u, v) * RELIEF_P
 
 // Orthographic views use at most 81 meshes. All neighbours in a view share
 // the same LOD, so their shared edges are sampled at exactly the same points.
-export function visibleTerrainChunks(u, v, halfWidth, halfHeight) {
+export function terrainWindow(u, v, halfWidth, halfHeight) {
   const reach = Math.hypot(halfWidth, halfHeight) * 1.45 + 4;
   let step = 2 ** Math.ceil(Math.log2(Math.max(.125, reach * 2 / (CHUNK_SEGMENTS * 6))));
   for (;;) {
@@ -43,15 +43,35 @@ export function visibleTerrainChunks(u, v, halfWidth, halfHeight) {
     const minV = Math.max(0, Math.floor((v-reach)/size));
     const maxV = Math.min(Math.ceil(MAP_HEIGHT/size)-1, Math.floor((v+reach)/size));
     if ((maxU-minU+1)*(maxV-minV+1) <= MAX_CHUNKS) {
-      const chunks = [];
-      for (let j = minV; j <= maxV; j++) for (let i = minU; i <= maxU; i++) {
-        const u0 = i*size, v0 = j*size;
-        chunks.push({key: step+"/"+i+"/"+j, step,u0,v0,u1:Math.min(u0+size, MAP_WIDTH),v1:Math.min(v0+size, MAP_HEIGHT)});
-      }
-      return chunks;
+      return {step,size,minU,maxU,minV,maxV,key:[step,minU,maxU,minV,maxV].join("/")};
     }
     step *= 2;
   }
+}
+
+export function chunksInWindow({step,size,minU,maxU,minV,maxV}) {
+  const chunks = [];
+  for (let j = minV; j <= maxV; j++) for (let i = minU; i <= maxU; i++) {
+    const u0 = i*size, v0 = j*size;
+    chunks.push({key: step+"/"+i+"/"+j, step,u0,v0,u1:Math.min(u0+size, MAP_WIDTH),v1:Math.min(v0+size, MAP_HEIGHT)});
+  }
+  return chunks;
+}
+
+export function visibleTerrainChunks(u, v, halfWidth, halfHeight) {
+  return chunksInWindow(terrainWindow(u,v,halfWidth,halfHeight));
+}
+
+// One build only. Include the samples on the far side of each edge needed
+// for normals. Extended ribbons and clipped map edges can fall off-grid.
+export function cacheTerrainGrid({u0,v0,u1,v1,step},sample) {
+  const width=Math.ceil((u1-u0)/step)+3,rows=Math.ceil((v1-v0)/step)+3;
+  const values=new Array(width*rows);
+  return (u,v)=>{
+    const x=(u-u0)/step+1,z=(v-v0)/step+1;
+    if(x<0||x>=width||z<0||z>=rows||!Number.isInteger(x)||!Number.isInteger(z))return sample(u,v);
+    return values[z*width+x]??=sample(u,v);
+  };
 }
 
 export function makeTerrainGeometry(terrain, bounds, height = (u,v)=>heightAt(terrain,u,v)) {
@@ -90,9 +110,13 @@ export function meshHeightAt(height,u,v,step) {
   const x0=Math.floor(x/step)*step,y0=Math.floor(y/step)*step;
   const x1=Math.min(x0+step,MAP_WIDTH),y1=Math.min(y0+step,MAP_HEIGHT);
   const a=(x-x0)/(x1-x0||1),b=(y-y0)/(y1-y0||1);
-  const h00=height(x0,y0),h10=height(x1,y0),h01=height(x0,y1),h11=height(x1,y1);
-  return a+b<=1 ? h00+(h10-h00)*a+(h01-h00)*b
-    : h11+(h01-h11)*(1-a)+(h10-h11)*(1-b);
+  const h10=height(x1,y0),h01=height(x0,y1);
+  if(a+b<=1){
+    const h00=height(x0,y0);
+    return h00+(h10-h00)*a+(h01-h00)*b;
+  }
+  const h11=height(x1,y1);
+  return h11+(h01-h11)*(1-a)+(h10-h11)*(1-b);
 }
 
 const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
@@ -122,7 +146,8 @@ export function makeAtlasPixels(terrain) {
       }
       pixels[i*4+k]=clamp(Math.round(value),0,255);
     }
-    pixels[i*4+3]=255;
+    // Read by the weather shader only. Keep snow off lakes and open sea.
+    pixels[i*4+3]=sea||lake?0:255;
   }
   return pixels;
 }

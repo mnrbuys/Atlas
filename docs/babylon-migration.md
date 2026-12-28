@@ -16,6 +16,14 @@ Serve the repository root over HTTP using an existing browser-hosted preview. No
 
 The earlier no-clock placement environment remains available at `babylon.html?sandbox=1`; changes there are temporary and Undo last is intentionally confined to that mode. `?place=atlas` opens the national overview. `?speed=0` starts the clock paused. Existing location navigation remains available.
 
+## Step 6 — integration and playtesting
+
+The preview combines the 53 building designs shown in [the catalogue](../buildings.html) with streamed terrain, animated residents and livestock, seasonal light and local weather. The gallery and live scene use the same building materials. Zoom changes building detail at projected widths of 14, 42 and 112 pixels, independently of terrain resolution.
+
+1. Open [Winchester in January](../babylon.html?sandbox=1&month=1&weather=snow&light=night&perf=1). Use **Light & weather** to switch between night and daylight. At close range, finished homes should have warm windows at night. Barn doors, scaffolds and stall canopies should stay dark.
+2. Switch to July and clear skies. Zoom in and out over a market. Check the roof edges, produce, shadows and field boundaries. The performance overlay reports frame times and streaming work.
+3. Open [the live game](../babylon.html) separately to check construction, production, pause and save recovery. In a working mill, movement follows production time. A paused or idle mill keeps its last angle.
+
 ## Architecture and renderer separation
 
 | Module | Role |
@@ -25,8 +33,8 @@ The earlier no-clock placement environment remains available at `babylon.html?sa
 | `src/babylon/game-session.js` | Founding flow, clock dispatch, grant checks, original SaveGame adapter, separate storage namespace |
 | `src/babylon/game-ui.js` | Player population and gameplay inspectors, original manager actions, save slots and JSON import/export |
 | `src/babylon/terrain-data.js`, `water-geometry.js`, `materials.js` | DEM, bounded LOD meshes, shorelines, standing water, detail textures, lighting and animated water |
-| `src/babylon/geometry.js`, `architecture.js` | Batches roads and bridge decks, field stages and livestock, vegetation, construction phases and original procedural building models |
-| `src/babylon/people.js` | 3D residents anchored to real model construction/farm task positions; idle errands use the same path network |
+| `src/babylon/geometry.js`, `architecture.js`, `building-kit.js`, `workyards.js` | Roads, bridges, fields, vegetation, construction phases, building textures and working mills |
+| `src/babylon/people.js`, `herds.js` | Animated livestock and 3D residents anchored to real model construction/farm task positions; idle errands use the same path network |
 | `src/babylon/renderer.js` | Babylon engine, shadows, weather/season tint, historical realm/district lines, contours, navigable river classes, terrain/character picking, camera, mesh invalidation |
 | `src/babylon/placement.js`, `placement-ui.js`, `placement-geometry.js` | Original manager validation and commits, founding grant, gardens/field amendment, visual draft overlays |
 | `src/babylon/main.js` | Browser entry point, renderer-independent session and controls |
@@ -45,10 +53,22 @@ This packages the original runtime and all geographic assets, verifies the SHA-2
 
 ## Verification
 
-- The 43 Babylon tests cover founding, construction, housing, farming, production, trade, save compatibility, seasonal survival, building geometry and terrain.
-- All 198 tests pass with `node --test`. The simulation scenarios allow for four walking steps per day, ramp-connected bridges, workshop deliveries and seasonal heating. The separate winter survival tests cover settlements with and without fuel.
-- `node tools/check-babylon-world.mjs`: original shipped world builds (8 towns, 164 buildings, 56 plots and 2,371 road sections); mesh geometry is finite.
-- The static package was generated and the engine checksum verified. The branch-only GitHub Actions workflow builds and uploads the preview artifact without publishing Pages. Its first run completed successfully.
+Run these checks from the repository root with Node 22 or later. Set `BABYLON_TEST_LIBRARY` to the absolute path of the pinned Babylon.js 9.40.0 script for the headless engine checks.
+
+```sh
+node --test
+node tools/check-babylon-world.mjs
+node tools/check-babylon-streaming.mjs
+node tools/check-babylon-actors.mjs
+node --expose-gc tools/bench-babylon.mjs
+```
+
+The integration run passed 228 tests. The world check loaded eight towns, 164 buildings, 56 plots and 2,371 road sections. The streaming check covers detail changes inside a single terrain window, independent mill production and pause, shadow reuse and interrupted zooms. Actor checks cover 8, 100 and 400 residents. NullEngine benchmarks measure CPU work and heap use. Measure frame rates on actual devices using `?perf=1`.
+
+### Browser checks
+
+The following results predate Step 6. Repeat them on the combined preview, including `node tools/check-babylon-seasons.mjs` for weather, seasonal foliage and working mills.
+
 - `node tools/check-babylon-browser.mjs` and `node tools/check-babylon-placement-browser.mjs` passed again in Chromium with SwiftShader: geographic navigation, inspection, shader compilation, invalid sites, rotated placement, construction reservation, plot/road placement and temporary undo. `node tools/check-babylon-game-browser.mjs` passed the initial live browser playthrough (99 original historical districts, founding in Hampshire, eight settlers, free workshop, first house constructed by the real workers, pause, local save and reload). An extended real-browser pass also completed, including isometric view, contour overlay, historical boundaries and 252 charted navigable routes, with no page errors.
 - To reproduce browser testing, serve the repository at `http://localhost:8134`, run the relevant script with Playwright in a cloud/developer environment, and optionally set `PLAYWRIGHT_MODULE`, `CHROME_PATH`, `ATLAS_SOFTWARE_WEBGL=1`, `BABYLON_TEST_LIBRARY` and `ATLAS_SCREENSHOTS`.
 

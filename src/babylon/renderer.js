@@ -1,9 +1,9 @@
-import {buildingLOD} from "./architecture.js";
-import {constructionPhase} from "../systems/BuildingManager.js";
+import { mapGesture, pinchView } from "./map-gesture.js";
 import { MAP_WIDTH, MAP_HEIGHT } from "../config.js";
 import { clamp } from "../math.js";
-import { makeTerrainGeometry, visibleTerrainChunks, heightAt, meshHeightAt, toScene, fromScene, DEEP_SEA_RGB } from "./terrain-data.js";
-import { Batch, buildRivers, buildDecorationLayers, snapshotRoads,joinedRibbon } from "./geometry.js";
+import { buildingLOD } from "./architecture.js";
+import { makeTerrainGeometry, terrainWindow, chunksInWindow, cacheTerrainGrid, heightAt, meshHeightAt, toScene, fromScene, DEEP_SEA_RGB } from "./terrain-data.js";
+import { Batch, BuildingBatch, FoliageBatch, indexType, buildRivers, buildDecorationLayers, snapshotRoads,joinedRibbon } from "./geometry.js";
 
 import { makeStandingSampler,buildStandingWater } from "./water-geometry.js";
 import { createAtlasMaterials } from "./materials.js";
@@ -11,11 +11,18 @@ import { affectedChunk,boundsForPoints,MAX_PLACEMENT_STEP } from "./placement.js
 import { placementGeometry } from "./placement-geometry.js";
 import { contourSegments,contourInterval } from "./map-overlays.js";
 import { createPeople } from "./people.js";
+import { constructionPhase } from "../systems/BuildingManager.js";
+import { createAtmosphere } from "./atmosphere.js";
+import { positionShadows } from "./lighting.js";
+import { frameMeter,streamSlice } from "./performance.js";
 import { unproject } from "../world/grid.js";
 
 export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},options={}) {
   const engine=options.engine??new B.Engine(canvas,true,{preserveDrawingBuffer:false,stencil:true,adaptToDeviceRatio:false});
   const scene=new B.Scene(engine);
+  // Atlas handles all picking explicitly (including the placement tool).
+  scene.skipPointerMovePicking=scene.skipPointerDownPicking=scene.skipPointerUpPicking=true;
+  const meter=options.onPerformance?frameMeter(options.onPerformance):null;
   scene.clearColor=new B.Color4(...DEEP_SEA_RGB.map(x=>x/255),1);
   scene.ambientColor=new B.Color3(.12,.15,.17);
   const camera=new B.ArcRotateCamera("Atlas camera",-Math.PI/2,.10,100,new B.Vector3(0,0,0),scene);
@@ -23,11 +30,8 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   camera.minZ=.02;camera.maxZ=30000;
   scene.activeCamera=camera;
   const sky=new B.HemisphericLight("Sky",new B.Vector3(0,1,0),scene);
-  sky.intensity=.76;sky.diffuse=new B.Color3(.86,.94,1);
-  sky.groundColor=new B.Color3(.39,.44,.39);
   const sun=new B.DirectionalLight("Sun",new B.Vector3(.68,-1.0,-.55),scene);
-  sun.intensity=.88;sun.diffuse=new B.Color3(1,.96,.87);
-  const {earth,props:details,architecture,ground,ocean,water}=createAtlasMaterials(B,scene,terrain);
+  const {earth,props:details,ground,ocean,water,architecture}=createAtlasMaterials(B,scene,terrain);
   // A continuous surrounding sea prevents a rectangular map boundary from
   // showing against a differently coloured clear background.
   const outer=B.MeshBuilder.CreateGround("Outer Atlantic",{width:24000,height:24000},scene);
@@ -36,19 +40,21 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   const baseHeight=(u,v)=>heightAt(terrain,u,v);
   let shadows=null;
   if(!options.engine && engine.getCaps().maxTextureSize>=1024){
-    const resolution=engine.getCaps().maxTextureSize>=2048&&engine.getRenderWidth()>=1100?2048:1024;
-    shadows=new B.ShadowGenerator(resolution,sun);
+    shadows=new B.ShadowGenerator(1024,sun);
     shadows.usePercentageCloserFiltering=true;shadows.filteringQuality=B.ShadowGenerator.QUALITY_LOW;
-    shadows.bias=.00011;shadows.normalBias=.002;shadows.darkness=.18;
-    sun.autoUpdateExtends=false;sun.shadowMinZ=1;sun.shadowMaxZ=120;
+    shadows.bias=.00035;shadows.normalBias=.006;shadows.darkness=.24;
+    // The only moving shadow casters are the mill rotors. Reuse the map
+    // until a caster, the seasonal sun angle or the camera frustum changes.
+    shadows.getShadowMap().refreshRate=B.RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
+    sun.autoUpdateExtends=false;sun.shadowMinZ=.5;sun.shadowMaxZ=180;
   }
-  const roadData=snapshotRoads(world.roadManager);
-  const viewWorld={...world,...roadData};
+  const viewWorld={...world,...snapshotRoads(world.roadManager)};
   const chunks=new Map(), handlers=new AbortController();
   let u=MAP_WIDTH/2,v=MAP_HEIGHT/2,halfHeight=MAP_HEIGHT*.53,bearing=-Math.PI/2;
-  let flat=true,dirty=true,queued=true,drag=null,disposed=false,keys=new Set();
+  let flat=true,dirty=true,queued=true,disposed=false,keys=new Set();
   let last=performance.now();
   let stats={chunks:0,triangles:0,step:0};
+  let windowKey="",missing=[],targetStep=null;
   let activeStep=null, refreshQueue=new Set(), onHover=()=>{}, onPick=()=>{}, onKey=()=>false;
   let pointer=null, preview=null, overlayMeshes=[], overlayDirty=false,placementActive=false;
   const overlayMaterial=(name,opacity)=>{
@@ -67,13 +73,20 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   const aspect=()=>Math.max(.25,engine.getRenderWidth()/Math.max(1,engine.getRenderHeight()));
   function mesh(name,data,material,pickable) {
     const m=new B.Mesh(name,scene),vd=new B.VertexData();
-    vd.positions=data.positions;vd.indices=data.indices;
-    if(data.uvs) vd.uvs=data.uvs;
-    if(data.colors) vd.colors=data.colors;
-    vd.normals=data.normals??[];
-    if(!data.normals) B.VertexData.ComputeNormals(vd.positions,vd.indices,vd.normals);
+    // Keep Babylon's CPU-side geometry in upload format. Dense forests
+    // can exceed 16-bit indices. Retain positions for picking and contours.
+    vd.positions=new Float32Array(data.positions);
+    const Index=indexType(data.positions.length/3);
+    vd.indices=data.indices instanceof Index?data.indices:new Index(data.indices);
+    if(data.uvs)vd.uvs=new Float32Array(data.uvs);
+    if(data.colors)vd.colors=data.colors instanceof Float32Array?data.colors:new Float32Array(data.colors);
+    if(data.normals)vd.normals=new Float32Array(data.normals);
+    else if(material instanceof B.StandardMaterial){
+      vd.normals=new Float32Array(data.positions.length);
+      B.VertexData.ComputeNormals(data.positions,vd.indices,vd.normals);
+    }
     vd.applyToMesh(m);
-    m.material=material;m.isPickable=pickable;m.receiveShadows=material===earth||material===ground||material===details||material===architecture;m.freezeWorldMatrix();
+    m.material=material;m.isPickable=pickable;m.receiveShadows=material===earth||material===ground||material===details||material===foliage||material===architecture;m.freezeWorldMatrix();
     return m;
   }
   function removeMesh(m){shadows?.removeShadowCaster(m);m.dispose();}
@@ -82,42 +95,42 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     chunks.delete(id);refreshQueue.delete(id);
   }
   const foliage=details.clone("Deciduous leaves");
+  const atmosphere=createAtmosphere(B,scene,{sun,sky,shadows,earth,ground,details,architecture,foliage,water,ocean});
   const reducedMotion=globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
-  const people=createPeople(B,scene,world,(u,v)=>sampler.ground(u,v));
-  const signatures=new Map();let districtLines=[],districtMesh=null,districtVisible=false,districtKey="";
+  const people=createPeople(B,scene,world,(u,v)=>meshHeightAt(sampler.ground,u,v,activeStep??.125));
+  const signatures=new WeakMap();let districtLines=[],districtMesh=null,districtVisible=false,districtKey="";
   let contoursVisible=false,contourMesh=null,contourKey="",navigationVisible=false,navigationRoutes=[],navigationMeshes=[],navigationKey="";
   let onPerson=()=>{};
-  const allMeshes=entry=>[...entry.base,...entry.decor];
   const pixelsPerTile=()=>engine.getRenderHeight()/(2*halfHeight);
-  function rebuildDecoration(entry,enabled=true) {
-    const c=entry.bounds,h=c.step<=2?sampler.ground:baseHeight;
-    const leaves=new Batch(),rotors=[];
+  let lastScale;
+  function rebuildDecoration(entry,enabled,h=cacheTerrainGrid(entry.bounds,sampler.ground)) {
+    const c=entry.bounds;
+    const leaves=new FoliageBatch(),structures=new BuildingBatch(),rotors=[];
     const rotor=(site,centre,axis)=>{
       const data=new Batch();
       rotors.push({site,centre,axis,data});
       return data;
     };
-    const homes=new Batch(),scale=pixelsPerTile();
-    homes.uvs=[];
+    const scale=pixelsPerTile();
     entry.levels=new Map();
     const lod=site=>{
       const level=buildingLOD(site,scale);
       entry.levels.set(site,level);
       return level;
     };
-    const {ground:roads,props}=buildDecorationLayers(terrain,c,viewWorld,h,{leaves,rotor,architecture:homes,lod});
+    const {ground:roads,props}=buildDecorationLayers(terrain,c,viewWorld,h,{leaves,rotor,architecture:structures,lod});
     const next=[];
     if(roads.indices.length)next.push(mesh("ground:"+c.key,roads,ground,false));
-    if(homes.indices.length){
-      const buildings=mesh("buildings:"+c.key,homes,architecture,false);
-      next.push(buildings);
-      shadows?.addShadowCaster(buildings);
+    if(structures.indices.length){
+      const buildings=mesh("buildings:"+c.key,structures,architecture,false);
+      next.push(buildings);shadows?.addShadowCaster(buildings);
     }
     if(props.indices.length){
       const m=mesh("settlement:"+c.key,props,details,false);next.push(m);
       shadows?.addShadowCaster(m);
     }
-    if(leaves.indices.length){
+    if(leaves.crowns.length){
+      leaves.pack();
       const crown=mesh("foliage:"+c.key,leaves,foliage,false);
       next.push(crown);shadows?.addShadowCaster(crown);
     }
@@ -136,64 +149,86 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     for(const m of next)m.setEnabled(enabled);
     for(const m of entry.decor)removeMesh(m);
     entry.decor=next;
-    entry.triangles=entry.baseTriangles+movingTriangles+(roads.indices.length+homes.indices.length+props.indices.length+leaves.indices.length)/3;
+    entry.triangles=entry.baseTriangles+movingTriangles+(roads.indices.length+props.indices.length+leaves.indices.length+structures.indices.length)/3;
   }
   function buildChunk(c,enabled){
-    const h=c.step<=2?sampler.ground:baseHeight;
+    const wetAt=cacheTerrainGrid(c,sampler.wetAt);
+    const h=cacheTerrainGrid(c,c.step<=2?(u,v)=>sampler.ground(u,v,wetAt(u,v)):baseHeight);
     const geo=makeTerrainGeometry(terrain,c,h),banks=new Batch();
     const rivers=buildRivers(terrain,c,viewWorld,h,banks);
-    const standing=buildStandingWater(c,sampler,new Batch());
+    const standing=buildStandingWater(c,{wetAt},new Batch(),geo.colors);
     const base=[mesh("land:"+c.key,geo,earth,true)];
     if(banks.indices.length)base.push(mesh("banks:"+c.key,banks,ground,false));
     if(rivers.indices.length)base.push(mesh("rivers:"+c.key,rivers,water,false));
     if(standing.indices.length)base.push(mesh("standing:"+c.key,standing,water,false));
     const entry={bounds:c,step:c.step,base,decor:[],baseTriangles:(geo.indices.length+banks.indices.length+rivers.indices.length+standing.indices.length)/3};
     for(const m of base)m.setEnabled(enabled);
-    rebuildDecoration(entry,enabled);
+    rebuildDecoration(entry,enabled,h);
     return entry;
   }
   function invalidate(bounds,roadsChanged=false) {
     if(roadsChanged)Object.assign(viewWorld,snapshotRoads(world.roadManager));
-    for(const [id,entry] of chunks)if(affectedChunk(entry.bounds,bounds))refreshQueue.add(id);
-    queued=true;
+    for(const [id,entry] of chunks)if(entry.step<=2&&affectedChunk(entry.bounds,bounds))refreshQueue.add(id);
+    if(refreshQueue.size)queued=true;
   }
   for(const manager of [world.buildings,world.fields])
     listen(manager,"footprintchange",({detail})=>invalidate(detail));
-  listen(world.buildings,"appearancechange",()=>invalidate(null));
+  for(const b of world.buildings.buildings)signatures.set(b,buildingSignature(b));
+  listen(world.buildings,"appearancechange",refreshSimulation);
   listen(world.buildings,"completed",({detail})=>invalidate(detail));
   listen(world.roadManager,"roadplaced",({detail:{prepared}})=>invalidate(boundsForPoints(prepared.points.map(p=>unproject(...p))),true));
   listen(world.roadManager,"roaddemolished",({detail:section})=>invalidate(boundsForPoints(section.points.map(p=>unproject(...p))),true));
-  function updateChunks() {
-    const want=visibleTerrainChunks(u,v,halfHeight*aspect(),halfHeight);
-    const targetStep=want[0]?.step??1,ids=new Set(want.map(c=>c.key));
-    const switching=activeStep!==null&&activeStep!==targetStep;
-    for(const [id,entry] of chunks)
-      if(!ids.has(id)&&!(switching&&entry.step===activeStep))disposeChunk(id,entry);
-    const distance=c=>Math.hypot((c.u0+c.u1)/2-u,(c.v0+c.v1)/2-v);
-    const missing=want.filter(c=>!chunks.has(c.key)).sort((a,b)=>distance(a)-distance(b));
-    // Keep terrain and waterways intact for model-side changes. Rebuild only
-    // the affected decoration batches, swap each atomically, and use the
-    // same four-chunk budget shared with the camera's streaming work.
-    const refresh=[...refreshQueue].filter(id=>chunks.has(id)).sort((a,b)=>distance(chunks.get(a).bounds)-distance(chunks.get(b).bounds));
-    let budget=4;
-    for(const id of refresh.slice(0,budget)){
-      const entry=chunks.get(id);
-      rebuildDecoration(entry,entry.step===activeStep||!switching);
-      refreshQueue.delete(id);budget--;
-    }
-    for(const c of missing.slice(0,budget))chunks.set(c.key,buildChunk(c,!switching));
-    const missingPending=missing.length>budget;
-    queued=missingPending||refreshQueue.size>0;
-    if(!missingPending){
-      for(const [id,entry] of chunks) {
-        if(!ids.has(id))disposeChunk(id,entry);
-        else for(const m of allMeshes(entry))m.setEnabled(true);
+  function activateTarget(){
+    for(const [id,entry] of chunks){
+      if(entry.step!==targetStep)disposeChunk(id,entry);
+      else{
+        for(const m of entry.base)m.setEnabled(true);
+        for(const m of entry.decor)m.setEnabled(true);
       }
-      if(activeStep!==targetStep)overlayDirty=true;
-      activeStep=targetStep;
-    }else if(!switching)activeStep=targetStep;
-    const active=[...chunks.values()].filter(entry=>entry.step===activeStep);
-    stats={chunks:active.length,triangles:active.reduce((n,x)=>n+x.triangles,0),step:activeStep??targetStep};
+    }
+    activeStep=targetStep;
+    overlayDirty=true;
+  }
+  function updateChunks() {
+    const area=terrainWindow(u,v,halfHeight*aspect(),halfHeight);
+    if(windowKey!==area.key){
+      windowKey=area.key;
+      targetStep=area.step;
+      const want=chunksInWindow(area),ids=new Set(want.map(c=>c.key));
+      // During a zoom keep just the displayed LOD and the current target.
+      // Reversing direction or crossing a boundary cancels obsolete work.
+      let covered=false;
+      for(const [id,entry] of chunks){
+        if(activeStep!==targetStep&&entry.step===activeStep){
+          const c=entry.bounds;
+          if(c.u0<=u&&u<=c.u1&&c.v0<=v&&v<=c.v1)covered=true;
+        }else if(!ids.has(id))disposeChunk(id,entry);
+      }
+      // After a distant jump the previous terrain cannot cover the new
+      // centre. Release it immediately and reveal new chunks progressively.
+      if(!covered&&activeStep!==targetStep)activateTarget();
+      const distance=c=>((c.u0+c.u1)/2-u)**2+((c.v0+c.v1)/2-v)**2;
+      missing=want.filter(c=>!chunks.has(c.key)).sort((a,b)=>distance(b)-distance(a));
+    }else if(!queued)return;
+
+    // Camera coverage takes priority over edits. A Set coalesces repeated
+    // changes to a single decoration batch while terrain stays intact.
+    streamSlice(()=>{
+      if(missing.length){
+        const c=missing.pop();
+        chunks.set(c.key,buildChunk(c,activeStep===targetStep));
+        if(!missing.length&&activeStep!==targetStep)activateTarget();
+      }else if(refreshQueue.size){
+        const id=refreshQueue.values().next().value,entry=chunks.get(id);
+        refreshQueue.delete(id);
+        rebuildDecoration(entry,entry.step===activeStep);
+      }
+      return missing.length||refreshQueue.size;
+    });
+    queued=!!(missing.length||refreshQueue.size);
+    let count=0,triangles=0;
+    for(const entry of chunks.values())if(entry.step===activeStep){count++;triangles+=entry.triangles;}
+    stats={chunks:count,triangles,step:activeStep};
   }
   function renderOverlay(){
     if(!overlayDirty)return;
@@ -235,7 +270,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     for(const entry of active){
       const surface=entry.base[0],positions=surface.getVerticesData(B.VertexBuffer.PositionKind),indices=surface.getIndices();
       if(!positions||!indices)continue;
-      for(const pair of contourSegments(Array.from(positions),Array.from(indices),metres,Math.max(.016,halfHeight*.0005)))lines.push(pair.map(p=>B.Vector3.FromArray(p)));
+      for(const pair of contourSegments(positions,indices,metres,Math.max(.016,halfHeight*.0005)))lines.push(pair.map(p=>B.Vector3.FromArray(p)));
     }
     if(lines.length){contourMesh=B.MeshBuilder.CreateLineSystem("Survey contours",{lines},scene);contourMesh.color=new B.Color3(.89,.79,.59);contourMesh.isPickable=false;}
   }
@@ -258,48 +293,50 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
       scene.setRenderingAutoClearDepthStencil(1,false);navigationMeshes.push(m);
     }
   }
+  function buildingSignature(b){return [constructionPhase(b),b.stallCanopy,b.joins].join("/");}
   function refreshSimulation(){
-    const alive=new Set();
     for(const b of world.buildings.buildings){
-      alive.add(b);const key=[constructionPhase(b),b.stallCanopy].join("/");
-      if(signatures.has(b)&&signatures.get(b)!==key)invalidate(b);
+      const key=buildingSignature(b);
+      if(signatures.get(b)!==key)invalidate(b);
       signatures.set(b,key);
     }
     for(const f of world.fields.fields){
-      alive.add(f);const key=[f.stage,f.crop,f.pastureType,f.herd?.length].join("/");
+      const key=[f.stage,f.crop,f.pastureType].join("/");
       if(signatures.has(f)&&signatures.get(f)!==key)invalidate(f);
       signatures.set(f,key);
     }
-    for(const entry of signatures.keys())if(!alive.has(entry))signatures.delete(entry);
   }
   function setView() {
     u=clamp(u,0,MAP_WIDTH);v=clamp(v,0,MAP_HEIGHT);
-    halfHeight=clamp(halfHeight,.53,Math.max(MAP_HEIGHT,MAP_WIDTH)*.8);
-    camera.setTarget(B.Vector3.FromArray(toScene(u,v,heightAt(terrain,u,v))));
+    halfHeight=limitSpan(halfHeight);
+    const target=B.Vector3.FromArray(toScene(u,v,heightAt(terrain,u,v)));
+    camera.setTarget(target);
     camera.alpha=flat?-Math.PI/2:bearing;
     camera.beta=flat?.015:.93;
     camera.radius=Math.max(50,halfHeight*2.1);
+    // Orthographic depth precision is uniform. A country-sized far plane
+    // makes millimetre-scale trim and window panes fight at street zoom.
+    camera.maxZ=camera.radius+halfHeight*4+30;
     camera.orthoLeft=-halfHeight*aspect();camera.orthoRight=halfHeight*aspect();
     camera.orthoTop=halfHeight;camera.orthoBottom=-halfHeight;
     water.setFloat("span",halfHeight);
-    if(shadows){
-      sun.shadowEnabled=halfHeight<=20;
-      const target=B.Vector3.FromArray(toScene(u,v,heightAt(terrain,u,v)));
-      sun.position=target.subtract(sun.direction.normalizeToNew().scale(60));
-      sun.shadowFrustumSize=Math.max(3,halfHeight*2.6*Math.max(1,aspect()));
-    }
-    // Projected size can cross a model threshold within one terrain LOD.
+    // A building can cross a detail threshold inside a single terrain LOD.
+    // Reuse the budgeted edit queue and leave the ground meshes in place.
     const scale=pixelsPerTile();
-    for(const [id,entry] of chunks)for(const [site,level] of entry.levels){
-      if(buildingLOD(site,scale)!==level){refreshQueue.add(id);break;}
+    if(scale!==lastScale){
+      for(const [id,entry] of chunks)for(const [site,level] of entry.levels){
+        if(buildingLOD(site,scale)!==level){refreshQueue.add(id);queued=true;break;}
+      }
+      lastScale=scale;
     }
     updateChunks();
     if(districtVisible)rebuildDistricts();if(contoursVisible)rebuildContours();if(navigationVisible)rebuildNavigation();
     onChange({u,v,halfHeight,flat,...stats});
     dirty=false;
   }
-  function pan(dx,dy) {
-    const scale=2*halfHeight/Math.max(1,canvas.clientHeight),alpha=flat?-Math.PI/2:bearing;
+  function limitSpan(span){return clamp(span,.53,Math.max(MAP_HEIGHT,MAP_WIDTH)*.8);}
+  function pan(dx,dy,span=halfHeight) {
+    const scale=2*span/Math.max(1,canvas.clientHeight),alpha=flat?-Math.PI/2:bearing;
     // Right is (-sin alpha, cos alpha) in world X/Z. Screen-up
     // faces the camera target; correct the shortened ground-plane axis.
     const k=flat?1:Math.cos(.93);
@@ -316,22 +353,25 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     const hit=scene.pick(x,y,m=>m.name.startsWith("land:")&&m.isEnabled(),false,camera);
     return hit?.hit?fromScene(hit.pickedPoint.x,hit.pickedPoint.z):null;
   }
+  const gesture=mapGesture();
+  function pinch(before,after){
+    halfHeight=pinchView(before,after,canvas.getBoundingClientRect(),halfHeight,limitSpan,pan);
+  }
   listen(canvas,"pointerdown",e=>{
-    if(e.button!==0||!e.isPrimary)return;canvas.focus();canvas.setPointerCapture(e.pointerId);
-    drag={id:e.pointerId,x:e.clientX,y:e.clientY,total:0};
+    if(!gesture.start(e))return;
+    canvas.focus();
+    canvas.setPointerCapture(e.pointerId);
+    if(e.pointerType==="touch")pointer=null;
   });
   listen(canvas,"pointermove",e=>{
-    if(!e.isPrimary)return;
+    if(gesture.active){gesture.move(e,pan,pinch);return;}
+    if(!e.isPrimary||e.pointerType==="touch")return;
     pointer={clientX:e.clientX,clientY:e.clientY};
-    if(!drag){if(placementActive)onHover(pick(pointer));return;}
-    if(drag.id!==e.pointerId)return;
-    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
-    drag.total+=Math.abs(dx)+Math.abs(dy);
-    drag.x=e.clientX;drag.y=e.clientY;pan(dx,dy);
+    if(placementActive)onHover(pick(pointer));
   });
   listen(canvas,"pointerup",e=>{
-    if(drag?.id!==e.pointerId)return;
-    const clicked=drag.total<5;drag=null;
+    const clicked=gesture.end(e);
+    if(clicked===null)return;
     pointer=e.pointerType==="touch"?null:{clientX:e.clientX,clientY:e.clientY};
     if(clicked){
       let resident=null;
@@ -343,7 +383,11 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     }
     if(pointer&&placementActive)onHover(pick(pointer));
   });
-  listen(canvas,"pointercancel",()=>{drag=null;pointer=null;onHover(null);});
+  function cancelPointer(e){
+    if(gesture.cancel(e)){pointer=null;onHover(null);}
+  }
+  listen(canvas,"pointercancel",cancelPointer);
+  listen(canvas,"lostpointercapture",cancelPointer);
   listen(canvas,"pointerleave",()=>{pointer=null;onHover(null);});
   listen(canvas,"wheel",e=>{
     e.preventDefault();halfHeight*=Math.exp(clamp(e.deltaY,-500,500)*.0015);dirty=true;
@@ -362,27 +406,36 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   listen(window,"keyup",e=>keys.delete(e.key.toLowerCase()));
   listen(canvas,"blur",()=>keys.clear());
   listen(window,"resize",()=>{engine.resize();dirty=true;});
-  const started=performance.now();
   function renderFrame(){
     if(disposed)return;
     const now=performance.now(),dt=Math.min(.05,(now-last)/1000);last=now;
     const dx=(keys.has("a")||keys.has("arrowleft")?1:0)-(keys.has("d")||keys.has("arrowright")?1:0);
     const dy=(keys.has("w")||keys.has("arrowup")?1:0)-(keys.has("s")||keys.has("arrowdown")?1:0);
     if(dx||dy)pan(dx*dt*canvas.clientHeight*.7,dy*dt*canvas.clientHeight*.7);
-    const moved=dirty,renderNeeded=dirty||queued||overlayDirty||halfHeight<=100;
+    let shadowsDirty=dirty||queued||atmosphere.sunMoved;
+    const moved=dirty,renderNeeded=shadowsDirty||overlayDirty||atmosphere.changed||halfHeight<=100;
     if(dirty)setView();
     else if(queued){const oldStep=activeStep;updateChunks();if(districtVisible&&oldStep!==activeStep)rebuildDistricts();if(contoursVisible)rebuildContours();if(navigationVisible&&oldStep!==activeStep)rebuildNavigation();onChange({u,v,halfHeight,flat,...stats});}
-    if(moved&&pointer&&!drag&&placementActive)onHover(pick(pointer));
+    if(moved&&pointer&&!gesture.active&&placementActive)onHover(pick(pointer));
     renderOverlay();
-    if(halfHeight<=100)water.setFloat("time",(now-started)/1000);
     if(renderNeeded){
+      if(moved||atmosphere.sunMoved)positionShadows(B,sun,shadows,camera.target,halfHeight,aspect());
+      atmosphere.draw(camera,halfHeight,flat,dt,reducedMotion?.matches);
       if(!reducedMotion?.matches)for(const entry of chunks.values()){
-        for(const {wheel,site,axis} of entry.rotors){
+        for(const rotor of entry.rotors){
+          const {wheel,site,axis}=rotor,days=site.activeDays??0;
+          if(rotor.lastDays===days)continue;
+          rotor.lastDays=days;shadowsDirty=true;
           const rate=site.type==="windmill"?1.6:-2.2;
-          B.Quaternion.RotationAxisToRef(axis,((site.activeDays??0)*rate)%(2*Math.PI),wheel.rotationQuaternion);
+          B.Quaternion.RotationAxisToRef(axis,(days*rate)%(2*Math.PI),wheel.rotationQuaternion);
         }
       }
+      if(shadowsDirty)shadows?.getShadowMap()?.resetRefreshCounter();
       scene.render();
+    }
+    if(meter){
+      const end=performance.now();
+      meter(end,renderNeeded,end-now,missing.length+refreshQueue.size);
     }
   }
   if(options.autoRender!==false)engine.runRenderLoop(renderFrame);
@@ -398,26 +451,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     showNavigation(value){navigationVisible=value;rebuildNavigation();dirty=true;},
     updatePeople(tick){people.update(tick,{u,v,halfHeight});},
     onPerson(fn){onPerson=fn;},
-    setEnvironment(calendar,local){
-      const strength=local.strength??0,season=calendar.period.season,amount=calendar.seasonIntensity;
-      // Continuous seasonal colour, including the edges between months.
-      const phase=2*Math.PI*((calendar.month-1+calendar.monthProgress)-.5)/12;
-      const winter=Math.max(0,Math.cos(phase))**3;
-      const autumn=Math.max(0,-Math.sin(phase))**4;
-      const spring=Math.max(0,Math.sin(phase))**4;
-      const frost=local.type==="snow"?strength:0;
-      foliage.diffuseColor.set(1+.75*autumn+.13*spring+.18*winter,
-        1-.24*autumn+.13*spring-.24*winter,1-.43*autumn-.09*spring+.18*winter);
-      foliage.emissiveColor.set(.12*autumn+.11*winter,.05*winter,.07*winter);
-      sun.diffuse.set(1,.96-.085*autumn-.05*winter,.88-.18*autumn+.09*winter);
-      sky.diffuse.set(.86-.06*strength,.94-.04*strength,1);
-      earth.emissiveColor.set(.055*winter+.12*frost,.065*winter+.13*frost,.09*winter+.14*frost);
-      sun.intensity=.88*(1-.55*strength)*(season==="winter"?1-.14*amount:1);
-      sky.intensity=.76*(1-.16*strength);
-      if(season==="winter")earth.diffuseColor.set(1-.08*amount,1-.045*amount,1);
-      else if(season==="autumn")earth.diffuseColor.set(1,1-.13*amount,1-.22*amount);
-      else earth.diffuseColor.set(1,1,1);
-    },
+    setEnvironment:atmosphere.update,
     zoom(factor){halfHeight*=factor;dirty=true;},
     setFlat(value){flat=value;dirty=true;},
     turn(){flat=false;bearing+=Math.PI/4;dirty=true;},
@@ -427,6 +461,10 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     setPreview(data){preview=data;overlayDirty=true;},
     setPlacementActive(value){placementActive=value;},
     focusPlacement(){if(halfHeight>6){halfHeight=4.5;dirty=true;}},
-    dispose(){disposed=true;handlers.abort();engine.stopRenderLoop();scene.dispose();engine.dispose();},
+    dispose(){
+      disposed=true;handlers.abort();engine.stopRenderLoop();scene.dispose();engine.dispose();
+      chunks.clear();refreshQueue.clear();missing.length=0;
+    },
   };
 }
+
