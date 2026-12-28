@@ -9,6 +9,7 @@ import { elevationAt,sampleAt } from "./terrain-data.js";
 import { bindPlacementPanel } from "./placement-ui.js";
 import { ROAD_SURFACES } from "../world/roads.js";
 import { createGameSession } from "./game-session.js";
+import {bindSurvey} from "./survey.js";
 import { bindGameplayUI } from "./game-ui.js";
 import { lightingModes } from "./sky.js";
 import { Calendar,DAYS_PER_MONTH } from "../systems/Calendar.js";
@@ -41,7 +42,7 @@ async function start() {
   const calendar=new Calendar({year:Number(query.get("year")??1066),month:Number(query.get("month")??3),day:Number(query.get("day")??1),speed:Number(query.get("speed")??1)});
   const world=await createPreviewWorld(message=>status.textContent=message,{sandbox,calendar});
   const session=createGameSession(world,{sandbox});
-  let gameUI=null,districts=null,foundingDraft=null,foundingStep=Infinity;
+  let mapUI=null,gameUI=null,districts=null,foundingDraft=null,foundingStep=Infinity;
   const weather=new Weather();
   const effects=sandbox?null:makeWeatherEffects(el("weather-effects"));
   const resizeWeather=()=>effects?.resize(canvas.clientWidth,canvas.clientHeight);
@@ -51,6 +52,7 @@ async function start() {
   await new Promise(resolve=>setTimeout(resolve,30));
   let placement=null;
   const renderer=createBabylonRenderer(B,canvas,terrain,world,({u,v,halfHeight,flat,chunks,triangles,step})=>{
+    mapUI?.draw();
     const [lon,lat]=tileToGeo(u,v);
     el("position").textContent=lat.toFixed(3)+"° N · "+Math.abs(lon).toFixed(3)+"° "+(lon<0?"W":"E");
     el("view-stat").textContent=chunks+" chunks · "+Math.round(triangles/1000)+"k triangles · "+step+" tile sampling";
@@ -99,6 +101,7 @@ async function start() {
   const updateCount=()=>{
     el("world-count").textContent=towns.length+" towns · "+buildings.buildings.length+" buildings · "+fields.fields.length+" plots"+(buildings.projects.size?" · "+buildings.projects.size+" queued":"");
   };
+  mapUI=bindSurvey(world,session,renderer);
   const inspect=(u,v)=>{
     showPanel("map");
     const id=sampleAt(terrain,u,v),site=buildings.buildingAt(u,v),field=fields.fieldAt(u,v);
@@ -109,6 +112,7 @@ async function start() {
     if(!placement.active)renderer.setPreview(site||field?{kind:"selection",closed:true,site,points:fieldPoly(site??field)}:null);
     gameUI?.select(site?"building":field?"field":section?"road":null,site??field??section);
     el("inspect-body").textContent=details+(districts?[REALMS[realmAtPosition(...project(u,v))]?.name,districts.find(...project(u,v))?.name].filter(Boolean).join(" · ")+" · ":"")+Math.round(elevationAt(terrain,u,v))+" m elevation · tile "+u.toFixed(2)+", "+v.toFixed(2)+" · "+lat.toFixed(4)+"°, "+lon.toFixed(4)+"°";
+    el("inspect-title").scrollIntoView({block:"start"});
   };
   placement=bindPlacementPanel(world,renderer,{
     sandbox,onChange:updateCount,
@@ -267,13 +271,13 @@ async function start() {
   function frame(now){
     const elapsed=Math.min((now-last)/1000,1);last=now;
     // Like the original, hidden tabs and the pre-founding screen do not advance.
-    session.advance(elapsed,!document.hidden&&!placement.editing&&!el("ledger").open);weather.update(calendar.tick,calendar.month);
+    session.advance(elapsed,!document.hidden&&!placement.editing&&!el("ledger").open&&!el("family").open);weather.update(calendar.tick,calendar.month);
     const view=renderer.getView(),local=weather.sample(view.u,view.v);
     const daylight=renderer.setEnvironment(calendar,local,lighting.value);
     renderer.updatePeople(calendar.tick);
     effects.draw(local,now,elapsed,calendar.speed>0&&!document.hidden&&!matchMedia("(prefers-reduced-motion: reduce)").matches);
     if(now-lastUpdate>=300){
-      lastUpdate=now;renderer.refreshSimulation();updateCount();gameUI.update();gameUI.autosave();
+      lastUpdate=now;renderer.refreshSimulation();updateCount();gameUI.update();mapUI.refresh();gameUI.autosave();
       el("weather-label").textContent=CONDITIONS[local.type].label+" · "+calendar.period.stage+" · "+daylight;
     }
     requestAnimationFrame(frame);

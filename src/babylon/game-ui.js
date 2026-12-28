@@ -1,3 +1,4 @@
+import {bindHouseholds,showCard} from "./households.js";
 import {bindLedger} from "./ledger.js";
 import { BUILDINGS,productionStatus,constructionPhase } from "../systems/BuildingManager.js";
 import { CROPS,PASTURE_TYPES,fieldGrowthPercent } from "../systems/FieldManager.js";
@@ -29,10 +30,12 @@ export function bindGameplayUI(world,session,renderer,placement,{inspect,showPan
   const {calendar,population,buildings,fields,roadManager}=world;
   const actions=el("inspect-actions"),details=el("inspect-live"),villagePanel=el("village-panel");
   let selected=null,kind=null,person=null,peopleKey="",controlKey="",slot=null;
-  const updateLedger=bindLedger({session,calendar,renderer,inspect,selectPerson,placement});
+  const ledger=bindLedger({world,session,calendar,renderer,inspect,selectPerson,placement});
+  const households=bindHouseholds(world,session,ledger,selectPerson);
   function select(nextKind,site){
     el("build-progress").hidden=true;
     if(!nextKind||nextKind==="person")if(!placement.active)renderer.setPreview(null);
+    showCard(nextKind,site);
     kind=nextKind;selected=site;person=null;controlKey="";
     actions.replaceChildren();details.textContent="";update();
   }
@@ -48,7 +51,7 @@ export function bindGameplayUI(world,session,renderer,placement,{inspect,showPan
     for(const b of document.querySelectorAll("[data-speed]")){b.disabled=!session.running;b.setAttribute("aria-pressed",String(Number(b.dataset.speed)===calendar.speed));}
     const village=session.village??population.villages[0],total=population.villages.reduce((n,v)=>n+v.residents.length,0);
     el("population-total").textContent=total+" villagers · "+population.villages.length+" hamlet(s)";
-    villagePanel.hidden=!session.running;updateLedger(village);
+    villagePanel.hidden=!session.running;ledger.update(village);households.update(village);
     if(village){
       el("hamlet-name").textContent=village.name;
       el("hamlet-log").textContent=village.history.slice(0,6).join("\n");
@@ -68,7 +71,7 @@ export function bindGameplayUI(world,session,renderer,placement,{inspect,showPan
       refreshControls("person"+p.id+"/"+home.sites.map(b=>b.id+":"+b.workerCount).join(",")+"/"+(p.work??p.school)?.id,()=>{
         const child=isChild(p),current=child?p.school:p.work;
         const choices=home.sites.filter(b=>{const d=BUILDINGS[b.type];return !b.construction&&(b===current||(child?home.pupils(b).length<d.seats:b.workerCount<d.workerCapacity));});
-        actions.append(choose(child?"School":"Workplace",[["","Unassigned"],...choices.map(b=>[String(b.id),BUILDINGS[b.type].name+" #"+b.id])],String(current?.id??""),id=>{
+        actions.append(button("Family tree",()=>households.openFamily(p)),choose(child?"School":"Workplace",[["","Unassigned"],...choices.map(b=>[String(b.id),BUILDINGS[b.type].name+" #"+b.id])],String(current?.id??""),id=>{
           home.assign(p,choices.find(b=>String(b.id)===id)??null);controlKey="";update();
         }),button("Find villager",()=>{const pos=p.buildTask?.position??p.farmTask?.position;renderer.jump(...(pos?unproject(...pos):Array.isArray(p.walkPosition)?p.walkPosition:home.yard(p)?.[0]??[home.u,home.v]),3,false);}));
       });return;
@@ -141,7 +144,7 @@ export function bindGameplayUI(world,session,renderer,placement,{inspect,showPan
   }
   for(const b of document.querySelectorAll("[data-speed]"))b.addEventListener("click",()=>{calendar.setSpeed(Number(b.dataset.speed));update();});
   el("people").addEventListener("change",()=>{const v=session.village??population.villages[0];const p=v?.residents.find(p=>String(p.id)===el("people").value);if(p)selectPerson(p);});
-  function selectPerson(p){showPanel("map");select("person",p);person=p;el("inspect-title").textContent=fullName(p);el("inspect-body").textContent="Villager";update();el("inspect-title").scrollIntoView({block:"nearest"});}
+  function selectPerson(p){el("people").value=String(p.id);showPanel("map");select("person",p);person=p;el("inspect-title").textContent=fullName(p);el("inspect-body").textContent="Villager";update();el("inspect-title").scrollIntoView({block:"start"});}
   el("find-hamlet").addEventListener("click",()=>{const v=session.village??population.villages[0];if(v)renderer.jump(v.u,v.v,4.5,false);});
   const storage=()=>babylonStorage();
   function entry(id=slot??("game-"+Date.now()),name=session.village?.name??"Hamlet"){

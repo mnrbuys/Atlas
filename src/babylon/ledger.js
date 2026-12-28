@@ -1,4 +1,5 @@
 import {productionRows,orderForm,used,label,space} from "./economy.js";
+import {waitingReason} from "../systems/Construction.js";
 import {BUILDINGS} from "../systems/BuildingManager.js";
 import {fullName,isChild,occupation} from "../systems/Villagers.js";
 
@@ -13,6 +14,10 @@ export function summary(v){
     Morale:v.morale,
     unhoused:people.filter(p=>!p.home).length
   };
+}
+
+export function projectsFor(world,v){
+  return [...world.buildings.projects].filter(b=>world.population.near((b.u0+b.u1)/2,(b.v0+b.v1)/2)===v);
 }
 
 export function stockRows(v){
@@ -35,7 +40,7 @@ const el=id=>document.getElementById(id);
 function node(type,text){
   const n=document.createElement(type);n.textContent=text;return n;
 }
-export function bindLedger({session,calendar,renderer,inspect,selectPerson,placement}){
+export function bindLedger({world,session,calendar,renderer,inspect,selectPerson,placement}){
   const dialog=el("ledger"),filter=el("filter-ledger"),records=el("records");
   let current,page="stocks",last="",located=null;
   function show(next,item=null){
@@ -65,9 +70,36 @@ export function bindLedger({session,calendar,renderer,inspect,selectPerson,place
         const button=node("button",label);
         button.setAttribute("aria-label",label+" "+name);button.onclick=action;line.append(button);
       }
-      records.append(line);
+      records.append(line);return line;
     };
-    if(page==="production"){
+    if(page==="queues"){
+      const projects=projectsFor(world,v);
+      const shops=productionRows(v);
+      records.append(node("h3","Construction · "+projects.length));
+      if(!projects.length)records.append(node("small","No construction queued."));
+      for(const [i,b] of projects.entries()){
+        const n=b.construction.crew.size;
+        const status=n?n+" on crew":waitingReason(world.population,b);
+        row((i+1)+". "+label(b),Math.floor(b.completion)+"% · "+status,()=>locate(b));
+      }
+      records.append(node("h3","Production · "+shops.length));
+      if(!shops.length)records.append(node("small","No workshops with production recipes."));
+      for(const {b,chain,status,missing} of shops){
+        const line=row(label(b),[chain,status,missing.length?"Short by "+missing.join(" and "):""].filter(Boolean).join(" · "),()=>locate(b));
+        if(!line)continue;
+        const progress=node("progress","");
+        progress.max=BUILDINGS[b.type].recipe.days;progress.value=b.progress;
+        progress.setAttribute("aria-label",label(b)+" cycle");
+        line.firstChild.append(progress);
+        const pause=node("button",b.productionPaused?"Resume":"Pause");
+        pause.onclick=()=>{
+          const y=records.scrollTop;
+          world.buildings.setProductionPaused(b,!b.productionPaused);render();records.scrollTop=y;
+        };
+        line.append(pause);
+      }
+      if(q&&!records.querySelector("strong"))records.append(node("p","No matching work."));
+    }else if(page==="production"){
       const lines=productionRows(v);
       for(const {b,chain,status,missing,blocked} of lines){
         const reason=missing.length?"Short by "+missing.join(" and "):"";
@@ -117,16 +149,18 @@ export function bindLedger({session,calendar,renderer,inspect,selectPerson,place
     if(!records.childElementCount)records.append(node("p",q?"No matching records.":"No records yet."));
     records.scrollTop=0;
   }
-  el("open-ledger").onclick=()=>{
+  function open(page){
     if(!current)return;
     el("ledger-title").textContent=current.name;
     el("ledger-date").textContent=calendar.day+" "+calendar.period.name+" "+calendar.year+" · Time paused";
-    show("stocks");dialog.showModal();filter.focus();
-  };
+    show(page);dialog.showModal();filter.focus();
+  }
+  el("open-ledger").onclick=()=>open("stocks");
+  el("view-queues").onclick=()=>open("queues");
   el("close-ledger").onclick=()=>dialog.close();
   filter.oninput=render;
   for(const b of dialog.querySelectorAll("[data-page]"))b.onclick=()=>show(b.dataset.page);
-  return v=>{
+  function update(v){
     current=v;
     el("open-ledger").hidden=!session.running||!v;
     if(!v)return;
@@ -141,5 +175,6 @@ export function bindLedger({session,calendar,renderer,inspect,selectPerson,place
     const warning=el("housing-warning");
     warning.hidden=!unhoused;
     warning.textContent=unhoused+" unhoused · Families need beds together";
-  };
+  }
+  return {update,open};
 }
