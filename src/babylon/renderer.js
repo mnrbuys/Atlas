@@ -1,3 +1,4 @@
+import { fieldGrowthPercent } from "../systems/FieldManager.js";
 import {buildingLOD} from "./architecture.js";
 import {constructionPhase} from "../systems/BuildingManager.js";
 import { MAP_WIDTH, MAP_HEIGHT } from "../config.js";
@@ -43,12 +44,14 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     sun.autoUpdateExtends=false;sun.shadowMinZ=1;sun.shadowMaxZ=120;
   }
   const roadData=snapshotRoads(world.roadManager);
-  const viewWorld={...world,...roadData};
+  const viewWorld={...world,...roadData,growth:new WeakMap()};
+  let day=0;
   const chunks=new Map(), handlers=new AbortController();
   let u=MAP_WIDTH/2,v=MAP_HEIGHT/2,halfHeight=MAP_HEIGHT*.53,bearing=-Math.PI/2;
   let flat=true,dirty=true,queued=true,drag=null,disposed=false,keys=new Set();
   let last=performance.now();
   let stats={chunks:0,triangles:0,step:0};
+  let relocated=false;
   let activeStep=null, refreshQueue=new Set(), onHover=()=>{}, onPick=()=>{}, onKey=()=>false;
   let pointer=null, preview=null, overlayMeshes=[], overlayDirty=false,placementActive=false;
   const overlayMaterial=(name,opacity)=>{
@@ -83,7 +86,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   }
   const foliage=details.clone("Deciduous leaves");
   const reducedMotion=globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
-  const people=createPeople(B,scene,world,(u,v)=>sampler.ground(u,v));
+  const people=createPeople(B,scene,world,(u,v)=>sampler.ground(u,v),(u,v)=>viewWorld.nearRoad(u,v));
   const signatures=new Map();let districtLines=[],districtMesh=null,districtVisible=false,districtKey="";
   let contoursVisible=false,contourMesh=null,contourKey="",navigationVisible=false,navigationRoutes=[],navigationMeshes=[],navigationKey="";
   let onPerson=()=>{};
@@ -140,14 +143,18 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   }
   function buildChunk(c,enabled){
     const h=c.step<=2?sampler.ground:baseHeight;
-    const geo=makeTerrainGeometry(terrain,c,h),banks=new Batch();
+    const geo=makeTerrainGeometry(terrain,c,h),banks=new Batch(),shore=new Batch();
     const rivers=buildRivers(terrain,c,viewWorld,h,banks);
-    const standing=buildStandingWater(c,sampler,new Batch());
+    const standing=buildStandingWater(c,sampler,new Batch(),shore);
     const base=[mesh("land:"+c.key,geo,earth,true)];
+    if(shore.indices.length){
+      const coast=mesh("shore:"+c.key,shore,ground,false);
+      coast.hasVertexAlpha=true;base.push(coast);
+    }
     if(banks.indices.length)base.push(mesh("banks:"+c.key,banks,ground,false));
     if(rivers.indices.length)base.push(mesh("rivers:"+c.key,rivers,water,false));
     if(standing.indices.length)base.push(mesh("standing:"+c.key,standing,water,false));
-    const entry={bounds:c,step:c.step,base,decor:[],baseTriangles:(geo.indices.length+banks.indices.length+rivers.indices.length+standing.indices.length)/3};
+    const entry={bounds:c,step:c.step,base,decor:[],baseTriangles:(geo.indices.length+banks.indices.length+shore.indices.length+rivers.indices.length+standing.indices.length)/3};
     for(const m of base)m.setEnabled(enabled);
     rebuildDecoration(entry,enabled);
     return entry;
@@ -166,6 +173,12 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   function updateChunks() {
     const want=visibleTerrainChunks(u,v,halfHeight*aspect(),halfHeight);
     const targetStep=want[0]?.step??1,ids=new Set(want.map(c=>c.key));
+    // A far jump cannot reuse the previous view as a backdrop. Draw the
+    // destination's visible core immediately, then stream in its margins.
+    if(relocated){
+      for(const [id,entry] of chunks)if(!ids.has(id))disposeChunk(id,entry);
+      activeStep=null;
+    }
     const switching=activeStep!==null&&activeStep!==targetStep;
     for(const [id,entry] of chunks)
       if(!ids.has(id)&&!(switching&&entry.step===activeStep))disposeChunk(id,entry);
@@ -176,6 +189,12 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     // same four-chunk budget shared with the camera's streaming work.
     const refresh=[...refreshQueue].filter(id=>chunks.has(id)).sort((a,b)=>distance(chunks.get(a).bounds)-distance(chunks.get(b).bounds));
     let budget=4;
+    if(relocated){
+      const extent=halfHeight*Math.hypot(aspect(),flat?1:1/Math.cos(.93));
+      const inSight=c=>distance(c)<=extent+(c.u1-c.u0)*.72;
+      budget=Math.max(budget,missing.filter(inSight).length+refresh.length);
+      relocated=false;
+    }
     for(const id of refresh.slice(0,budget)){
       const entry=chunks.get(id);
       rebuildDecoration(entry,entry.step===activeStep||!switching);
@@ -266,7 +285,11 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
       signatures.set(b,key);
     }
     for(const f of world.fields.fields){
-      alive.add(f);const key=[f.stage,f.crop,f.pastureType,f.herd?.length].join("/");
+      alive.add(f);
+      const growth=Math.floor(fieldGrowthPercent(f,day)/20);
+      viewWorld.growth.set(f,growth);
+      const progress=f.pass?Math.floor(f.pass.done/Math.max(1,Math.ceil(f.pass.total/32))):growth;
+      const key=[f.stage,f.crop,f.pastureType,progress,Math.min(4,Math.ceil((f.produce??0)/3))].join("/");
       if(signatures.has(f)&&signatures.get(f)!==key)invalidate(f);
       signatures.set(f,key);
     }
@@ -282,6 +305,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     camera.orthoLeft=-halfHeight*aspect();camera.orthoRight=halfHeight*aspect();
     camera.orthoTop=halfHeight;camera.orthoBottom=-halfHeight;
     water.setFloat("span",halfHeight);
+    water.setVector3("eye",new B.Vector3(Math.cos(camera.alpha)*Math.sin(camera.beta),Math.cos(camera.beta),Math.sin(camera.alpha)*Math.sin(camera.beta)));
     if(shadows){
       sun.shadowEnabled=halfHeight<=20;
       const target=B.Vector3.FromArray(toScene(u,v,heightAt(terrain,u,v)));
@@ -308,6 +332,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     dirty=true;
   }
   function jump(nextU,nextV,span=9,top=false) {
+    relocated ||= Math.hypot(nextU-u,nextV-v)>span*3||halfHeight>span*6;
     u=nextU;v=nextV;halfHeight=span;flat=top;bearing=top?-Math.PI/2:-Math.PI/4;dirty=true;
   }
   function fit() { jump(MAP_WIDTH/2,MAP_HEIGHT/2,Math.max(MAP_HEIGHT/2,MAP_WIDTH/(2*aspect()))*1.20,true); }
@@ -374,7 +399,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     else if(queued){const oldStep=activeStep;updateChunks();if(districtVisible&&oldStep!==activeStep)rebuildDistricts();if(contoursVisible)rebuildContours();if(navigationVisible&&oldStep!==activeStep)rebuildNavigation();onChange({u,v,halfHeight,flat,...stats});}
     if(moved&&pointer&&!drag&&placementActive)onHover(pick(pointer));
     renderOverlay();
-    if(halfHeight<=100)water.setFloat("time",(now-started)/1000);
+    if(halfHeight<=100)water.setFloat("time",reducedMotion?.matches?0:(now-started)/1000);
     if(renderNeeded){
       if(!reducedMotion?.matches)for(const entry of chunks.values()){
         for(const {wheel,site,axis} of entry.rotors){
@@ -396,7 +421,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     showContours(value){contoursVisible=value;rebuildContours();dirty=true;},
     setNavigation(routes){navigationRoutes=routes;rebuildNavigation();dirty=true;},
     showNavigation(value){navigationVisible=value;rebuildNavigation();dirty=true;},
-    updatePeople(tick){people.update(tick,{u,v,halfHeight});},
+    updatePeople(tick){day=tick;people.update(tick,{u,v,halfHeight});},
     onPerson(fn){onPerson=fn;},
     setEnvironment(calendar,local){
       const strength=local.strength??0,season=calendar.period.season,amount=calendar.seasonIntensity;

@@ -1,5 +1,5 @@
 import { TERRAIN_WIDTH, TERRAIN_HEIGHT, TERRAIN_TILE_SPAN, MAP_WIDTH, MAP_HEIGHT } from "../config.js";
-import { clamp, mix } from "../math.js";
+import { clamp, mix, hash, perlin } from "../math.js";
 import { project } from "../world/grid.js";
 import { heightAt, toScene, RELIEF_PER_METRE, sampleAt } from "./terrain-data.js";
 
@@ -41,7 +41,7 @@ export function makeStandingSampler(terrain,shoreline) {
     const [x,y]=project(u,v);
     const seaEdge=shoreline?.sampleWorld(x,y,coast).distance ?? (terrain.land[id]?1:-1);
     const lakeEdge=shoreline?.freshwaterWorld(x,y) ?? (terrain.lake?.[id]?-1:1);
-    if(seaEdge<=lakeEdge)return {edge:seaEdge,y:0,sea:true};
+    if(seaEdge<=lakeEdge)return {edge:seaEdge,y:0,sea:true,rock:coast.rock??0,marsh:coast.marsh??0,width:coast.width??.6};
     const sx=Math.floor(u/TERRAIN_TILE_SPAN),sy=Math.floor(v/TERRAIN_TILE_SPAN);
     let level=levels.get(id),best=Infinity;
     if(level===undefined)for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
@@ -57,7 +57,11 @@ export function makeStandingSampler(terrain,shoreline) {
   const ground=(u,v)=>{
     const base=heightAt(terrain,u,v),w=wetAt(u,v);
     if(w.edge<=0)return Math.min(base,w.y-.022-Math.min(.12,-w.edge*.05));
-    if(w.edge<.45)return Math.max(w.y+.008,mix(w.y+.008,base,clamp(w.edge/.45,0,1)));
+    if(w.edge<.45){
+      const rise=clamp(w.edge/.45,0,1);
+      const cliff=w.sea?(w.rock??0)*Math.min(1,w.edge/.09)*(1-rise):0;
+      return Math.max(w.y+.008,mix(w.y+.008,base,rise+cliff)+cliff*.137);
+    }
     return base;
   };
   return {wetAt,ground};
@@ -80,7 +84,7 @@ export function clipWetTriangle(triangle) {
   return out;
 }
 
-export function buildStandingWater(bounds,sampler,batch) {
+export function buildStandingWater(bounds,sampler,batch,shore=null) {
   if(bounds.step>2)return batch;
   const {u0,v0,u1,v1,step}=bounds;
   const nx=Math.ceil((u1-u0)/step),nz=Math.ceil((v1-v0)/step);
@@ -92,7 +96,33 @@ export function buildStandingWater(bounds,sampler,batch) {
   for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){
     const a=j*(nx+1)+i,b=a+nx+1;
     for(const ids of [[a,a+1,b],[b,a+1,b+1]]) {
-      const points=clipWetTriangle(ids.map(id=>grid[id]));
+      const triangle=ids.map(id=>grid[id]);
+      if(shore&&step<=.5&&triangle.some(p=>p.sea&&p.edge>=0&&p.edge<(p.width??.6))){
+        const land=clipWetTriangle(triangle.map(p=>({...p,edge:-p.edge})));
+        if(land.length>=3){
+          const colors=land.map(p=>{
+            const t=clamp(-p.edge/.48,0,1);
+            const sand=[154+t*53,134+t*48,100+t*34];
+            const fade=clamp((-p.edge-.27)/.34,0,1);
+            return sand.map((c,i)=>mix(mix(mix(c,[149,141,121][i],p.rock??0),[107,120,71][i],p.marsh??0),[127,139,83][i],fade));
+          });
+          const first=shore.colors.length;
+          shore.face(land.map(p=>toScene(p.u,p.v,sampler.ground(p.u,p.v)+.004)),colors);
+          // Blend into the underlying habitat texture before the outermost
+          // triangles end. Keep the wet edge opaque to hide the lowered bed.
+          land.forEach((p,k)=>{
+            const noise=perlin(p.u*3,p.v*3,98);
+            const reach=(p.width??.6)*(.87+.21*noise);
+            shore.colors[first+4*k+3]=clamp((reach+p.edge)/.29,0,1);
+          });
+        }
+        const p=triangle[0];
+        if(ids[0]===a&&p.sea&&p.edge>=0&&p.edge<.19&&p.rock>.36&&hash(p.u*8,p.v*8,19)<.19){
+          const seed=hash(p.u*8,p.v*8,81),r=.026+.071*seed;
+          shore.canopy(p.u,p.v,sampler.ground(p.u,p.v),r,r*.85,r*(.54+.53*p.rock),[144,138,119],seed*100,7,3);
+        }
+      }
+      const points=clipWetTriangle(triangle);
       if(points.length<3)continue;
       const wet=ids.map(id=>grid[id]).find(p=>p.edge<=0);
       // Flat sea and connected lake surfaces. At the shore, the edge is
@@ -103,6 +133,8 @@ export function buildStandingWater(bounds,sampler,batch) {
       const shallow=wet.sea?[99,142,136]:[91,132,119];
       const deep=wet.sea?[46,93,107]:[58,105,105];
       const colors=points.map(p=>deep.map((c,k)=>mix(shallow[k],c,clamp(-p.edge/1.5,0,1))));
+      batch.uvs??=[];
+      for(const p of points)batch.uvs.push(Math.max(0,-p.edge),wet.sea?-4:-3);
       batch.face(points.map(p=>toScene(p.u,p.v,y)),colors);
     }
   }

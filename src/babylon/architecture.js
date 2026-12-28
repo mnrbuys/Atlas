@@ -246,13 +246,27 @@ export function buildArchitecture(batch,site,height,step,rotor=null,lod=step<=.1
     return;
   }
   if(def.category!=="harbour"){
-    // Clipped earth apron with a darker exposed edge on sloping land.
+    // Hold a level core under the sill. The skirt follows the ground on
+    // each side, so a downhill door never sits on a vertical earth wall.
     const apron=def.appearance==="pasture"?[127,145,83]:tone(mud,.93+hash(seed,3,5)*.14);
-    const corners=[[-.419,-.47],[.403,-.47],[.475,-.405],[.475,.391],[.421,.47],[-.411,.47],[-.475,.383],[-.475,-.402]];
-    k.face(corners.map(([a,b])=>[a,b,0]),apron);
-    for(let i=0;i<corners.length;i++){
-      const a=corners[i],b=corners[(i+1)%corners.length];
-      k.face([[...a,-drop],[...b,-drop],[...b,0],[...a,0]],tone(apron,.82),DAUB);
+    const n=k.near?16:8;
+    const edge=Array.from({length:n},(_,i)=>{
+      const angle=i*2*Math.PI/n,x=Math.cos(angle),z=Math.sin(angle);
+      const radius=Math.pow(x**6+z**6,-1/6);
+      const r=(.464+.052*hash(seed,i,12))*radius;
+      const a=x*r,b=z*r;
+      return {inner:[x*radius*.422,z*radius*.422,0],outer:[a,b,k.ground(a,b)-.004],
+        verge:tone([116,127,73],.83+.29*hash(seed,i,17))};
+    });
+    k.face(edge.map(p=>p.inner),apron);
+    for(let i=0;i<n;i++){
+      const a=edge[i],b=edge[(i+1)%n];
+      k.face([a.inner,a.outer,b.outer,b.inner],[apron,a.verge,b.verge,apron]);
+    }
+    if(k.near&&!phase&&def.appearance!=="pasture"){
+      const path=tone(mud,.88);
+      k.face([[-.063,.21,.006],[.072,.21,.006],[.081,.418,.006],[-.089,.418,.006]],path);
+      k.face([[-.089,.418,.006],[.081,.418,.006],[.092,.54,k.ground(.092,.54)+.014],[-.075,.54,k.ground(-.075,.54)+.014]],path);
     }
   }
   if(phase)works(k);
@@ -309,4 +323,12 @@ export function buildArchitecture(batch,site,height,step,rotor=null,lod=step<=.1
   }
   if(wind||wheel)mill(k,rotor,batch,edge);
   workyard(k,roof);
+}
+
+// Use the hall plan for both the roof and the source of hearth smoke.
+export function hearth(type){
+  const plan=plans[type.replace("-stone","")];
+  if(!plan)return null;
+  const vent=["tavern","brew-house","smokehouse","malthouse","blacksmith"].includes(type);
+  return [0,plan[4],plan[2]+plan[3]+(vent?.19:.028)];
 }
