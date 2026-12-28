@@ -126,7 +126,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     const h=c.step<=2?sampler.ground:baseHeight;
     const geo=makeTerrainGeometry(terrain,c,h),banks=new Batch();
     const rivers=buildRivers(terrain,c,viewWorld,h,banks);
-    const standing=buildStandingWater(c,sampler,new Batch());
+    const standing=buildStandingWater(c,sampler,new Batch(),geo.colors);
     const base=[mesh("land:"+c.key,geo,earth,true)];
     if(banks.indices.length)base.push(mesh("banks:"+c.key,banks,ground,false));
     if(rivers.indices.length)base.push(mesh("rivers:"+c.key,rivers,water,false));
@@ -361,7 +361,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     else if(queued){const oldStep=activeStep;updateChunks();if(districtVisible&&oldStep!==activeStep)rebuildDistricts();if(contoursVisible)rebuildContours();if(navigationVisible&&oldStep!==activeStep)rebuildNavigation();onChange({u,v,halfHeight,flat,...stats});}
     if(moved&&pointer&&!gesture.active&&placementActive)onHover(pick(pointer));
     renderOverlay();
-    if(halfHeight<=100)water.setFloat("time",(now-started)/1000);
+    if(halfHeight<=100&&!reducedMotion?.matches)water.setFloat("time",(now-started)/1000);
     if(renderNeeded){
       if(!reducedMotion?.matches)for(const entry of chunks.values()){
         for(const {wheel,site,axis} of entry.rotors){
@@ -417,3 +417,4 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     dispose(){disposed=true;handlers.abort();engine.stopRenderLoop();scene.dispose();engine.dispose();},
   };
 }
+

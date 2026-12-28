@@ -377,6 +377,8 @@ export function makeWaterways(terrain, shoreline) {
     waterDistance,
     sampleSurface,
     centerline: index => byIndex.get(index)?.points,
+    // Expose the same smoothed bank palette used by the map painter.
+    bankStyle: index => byIndex.get(index)?.pigment,
     mainUpstream: index => upstream[index],
     distance,
     channelDistance,
