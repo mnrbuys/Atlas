@@ -1,3 +1,4 @@
+import { shadeCrown, leafSprays } from "./foliage.js";
 import { buildHabitat } from "./habitat.js";
 import { MAP_HEIGHT, TERRAIN_WIDTH, TERRAIN_TILE_SPAN, TILE_HEIGHT } from "../config.js";
 import { hash, mix, perlin } from "../math.js";
@@ -53,11 +54,14 @@ export class Batch {
   canopy(u,v,y,rx,rz,ry,col,seed=0,segments=7,rings=3,shade=0,capOnly=false) {
     // Reuse ring coordinates while keeping separate vertices per face
     // for the faceted lighting and individual colour variation.
+    const phase=hash(seed,12)*Math.PI*2;
     const ring=j=>{
       const phi=Math.PI*j/rings,points=[];
       for(let i=0;i<segments;i++){
-        const a=Math.PI*2*i/segments,r=Math.sin(phi)*(1+(hash(i,j,seed)-.5)*.18);
-        points.push(toScene(u+Math.cos(a)*rx*r,v+Math.sin(a)*rz*r,y+Math.cos(phi)*ry));
+        const a=phase+Math.PI*2*(i+.16*(j%2))/segments;
+        const r=Math.sin(phi)*(1+(hash(i,j,seed)-.5)*.32);
+        const rise=!capOnly&&j>0&&j<rings?(hash(i,j,seed+8)-.5)*.26:0;
+        points.push(toScene(u+Math.cos(a)*rx*r,v+Math.sin(a)*rz*r,y+(Math.cos(phi)+rise)*ry));
       }
       points.push(points[0]);
       return points;
@@ -86,8 +90,10 @@ export class FoliageBatch extends Batch {
   crowns=[];
   vertices=0;
   triangles=0;
-  canopy(u,v,y,rx,rz,ry,col,seed=0,segments=7,rings=3,shade=0,capOnly=false){
-    this.crowns.push([u,v,y,rx,rz,ry,col,seed,segments,rings,shade,capOnly]);
+  canopy(u,v,y,rx,rz,ry,col,seed=0,segments=7,rings=3,shade=0,capOnly=false,sprays=0){
+    this.crowns.push([u,v,y,rx,rz,ry,col,seed,segments,rings,shade,capOnly,sprays]);
+    this.vertices+=4*sprays;
+    this.triangles+=2*sprays;
     // The distant crown rests on the terrain. Its buried underside
     // contributes nothing to either the map or the shadow pass.
     if(capOnly){
@@ -104,7 +110,14 @@ export class FoliageBatch extends Batch {
     this.colors=new Float32Array(this.vertices*4);
     this.indices=new (indexType(this.vertices))(this.triangles*3);
     this.vertex=0;this.index=0;
-    for(const args of this.crowns)super.canopy(...args);
+    this.normals=new Float32Array(this.vertices*3);
+    this.uvs=new Float32Array(this.vertices*2);
+    for(const args of this.crowns){
+      const first=this.vertex;
+      super.canopy(...args);
+      shadeCrown(this,first,...args);
+      if(args[12])leafSprays(this,args[12],...args);
+    }
     this.crowns.length=0;
   }
   face(points,c){
@@ -193,21 +206,65 @@ function bankVerge(banks,surface,a,b,side){
   }
 }
 
-// Cross sections share the survey miters with the wet channel. Vary the
-// sediment on either side without changing the width used for navigation.
-function riverStrip(batch,banks,surface,sections,line,pigment,step) {
+// Fit the visible banks through the survey knots. The miter normal at
+// each knot gives the same tangent on both sides of a chunk boundary.
+// Limit changes in the two offsets so width extrema cannot overshoot.
+export function riverBends(sections,step){
+  if(step>.5||sections.length<3)return sections;
+  const result=[sections[0]];
+  const slope=(x,y)=>x*y<=0?0:2*x*y/(x+y);
+  for(let j=1;j<sections.length;j++){
+    const a=sections[j-1],b=sections[j],before=sections[j-2]??a,after=sections[j+1]??b;
+    const length=Math.hypot(b.u-a.u,b.v-a.v);
+    const count=Math.min(step<=.125?6:step<=.25?4:2,Math.ceil(length/(step*.43)));
+    const tangent=s=>length/(Math.hypot(s.du,s.dv)||1);
+    for(let k=1;k<count;k++){
+      const t=k/count,r=1-t;
+      const curve=(x,y,m,n)=>mix(x,y,t*t*(3-2*t))+r*t*(r*m-t*n);
+      const offset=key=>{
+        const delta=b[key]-a[key];
+        return curve(a[key],b[key],slope(a[key]-before[key],delta),slope(delta,after[key]-b[key]));
+      };
+      result.push({
+        u:curve(a.u,b.u,a.dv*tangent(a),b.dv*tangent(b)),
+        v:curve(a.v,b.v,-a.du*tangent(a),-b.du*tangent(b)),
+        du:offset("du"),dv:offset("dv"),half:offset("half"),
+        bank:mix(a.bank,b.bank,t),speed:mix(a.speed,b.speed,t),distance:mix(a.distance,b.distance,t)
+      });
+    }
+    result.push(b);
+  }
+  return result;
+}
+
+function surveyedSection(p){
+  const [u,v]=unproject(p.x,p.y);
+  const [x,z]=unproject(p.x+p.nx*p.width,p.y+p.ny*p.width);
+  return {u,v,half:Math.max(.019,Math.hypot(x-u,z-v))};
+}
+
+function riverStrip(batch,banks,surface,sections,line,pigment,step,incoming,outgoing) {
   let length=0;
   for(let j=0;j<sections.length;j++){
-    const s=sections[j],prev=sections[j-1];
-    if(prev)length+=Math.hypot(s.u-prev.u,s.v-prev.v);
+    const s=sections[j],prev=sections[j-1]??incoming??s,next=sections[j+1]??outgoing??s;
+    if(j>0)length+=Math.hypot(s.u-prev.u,s.v-prev.v);
     s.distance=length;
+    s.bank=line?.[j]?.bank??1;
+    // Smooth velocity over the original survey spacing. Changing the
+    // number of visible slices must not change the downstream speed.
+    const span=Math.hypot(next.u-prev.u,next.v-prev.v)||1;
+    const drop=Math.max(0,surface(prev.u,prev.v)-surface(next.u,next.v))/span;
+    s.speed=currentSpeed(drop,prev.half,next.half);
   }
+  const bends=riverBends(sections,step);
   // Complete a whole number of wave cycles at each reach boundary.
   const frequency=Math.max(1,Math.round(length*3))/Math.max(.001,length);
   const channel=[42,76,74],edge=[93,116,86];
   let previous;
-  for(const [j,{u,v,du,dv,half,distance}] of sections.entries()){
-    const bank=line?.[j]?.bank??1,phase=distance*frequency;
+  for(const {u,v,du,dv,half,distance,bank,speed} of bends){
+    const phase=distance*frequency;
+    const f=speed/(Math.hypot(du,dv)||1);
+    const flow=[dv*f,du*f];
     const mid=toScene(u,v,surface(u,v)+.024);
     const sides=[-1,1].map(sign=>{
       const x=u+du*sign,z=v+dv*sign,y=surface(x,z);
@@ -225,13 +282,9 @@ function riverStrip(batch,banks,surface,sections,line,pigment,step) {
         // Reverse the right strip for upward-facing ground normals.
         const quad=(items)=>side?items.reverse():items;
         if(banks&&(bank||previous.bank))banks.face(quad([a.outer,b.outer,b.lip,a.lip]),quad([a.dry,b.dry,b.wet,a.wet]));
-        const dx=mid[0]-previous.mid[0],dz=mid[2]-previous.mid[2],length=Math.hypot(dx,dz)||1;
-        const drop=Math.max(0,previous.mid[1]-mid[1])/length;
-        const speed=currentSpeed(drop,previous.half,half);
         // A wide bend can cross several DEM triangles. Sample intermediate
         // points on both sections to stop hillside triangles piercing the bed.
         const count=step<=.25?8:step<=.5?3:1;
-        const flow=[dx*speed/length,dz*speed/length];
         let left=previous.mid,right=mid,lc=channel,rc=channel;
         for(let k=1;k<=count;k++){
           const f=k/count;
@@ -244,7 +297,8 @@ function riverStrip(batch,banks,surface,sections,line,pigment,step) {
           const ca=channel.map((c,n)=>mix(c,a.shoal[n],f)),cb=channel.map((c,n)=>mix(c,b.shoal[n],f));
           const outer=across*f-2,inner=across*(k-1)/count-2;
           waterFace(batch,quad([l,r,right,left]),quad([ca,cb,rc,lc]),
-            quad([[previous.phase,outer],[phase,outer],[phase,inner],[previous.phase,inner]]),flow);
+            quad([[previous.phase,outer],[phase,outer],[phase,inner],[previous.phase,inner]]),
+            quad([previous.flow,flow,flow,previous.flow]));
           left=l;right=r;lc=ca;rc=cb;
         }
       }
@@ -252,7 +306,7 @@ function riverStrip(batch,banks,surface,sections,line,pigment,step) {
         for(let side=0;side<2;side++)bankVerge(banks,surface,previous.sides[side],sides[side],side);
       }
     }
-    previous={sides,mid,phase,bank,half,u,v};
+    previous={sides,mid,phase,bank,half,u,v,flow};
   }
   return {channel,edge,phase:previous.phase};
 }
@@ -277,10 +331,9 @@ export function buildRivers(terrain,bounds,world={},height=(u,v)=>heightAt(terra
     const line=world.waterways?.centerline(i);
     let points,width;
     if(line?.length>1){
-      points=line.map(p=>unproject(p.x,p.y));
-      // Convert the actual projected normal displacement to the 3D grid.
-      const widths=line.map((p,j)=>{const a=points[j],b=unproject(p.x+p.nx*p.width,p.y+p.ny*p.width);return Math.max(.019,Math.hypot(a[0]-b[0],a[1]-b[1]));});
-      width=j=>widths[j];
+      const survey=line.map(surveyedSection);
+      points=survey.map(p=>[p.u,p.v]);
+      width=j=>survey[j].half;
     }else{
       points=curvePoints(terrain.channelCurve(i));
       const w=Math.max(.027,riverHalfWidth(terrain.flow[i])*TERRAIN_TILE_SPAN/TILE_HEIGHT);
@@ -290,17 +343,15 @@ export function buildRivers(terrain,bounds,world={},height=(u,v)=>heightAt(terra
     const pigment=world.waterways?.bankStyle?.(i)??[149,135,98];
     // Both chunks compute the same miter and width at a main-stem join.
     const upstream=world.waterways?.mainUpstream?.(i);
-    const prior=upstream>=0?world.waterways.centerline(upstream)?.at(-2):null;
+    const prior=upstream!=null&&upstream>=0?world.waterways.centerline(upstream)?.at(-2):null;
     const outgoing=world.waterways?.mainUpstream?.(next)===i?world.waterways.centerline(next):null;
-    const before=prior&&unproject(prior.x,prior.y);
-    const after=outgoing?.[1]&&unproject(outgoing[1].x,outgoing[1].y);
-    const sections=ribbonSections(points,width,before,after);
+    const before=prior&&surveyedSection(prior),after=outgoing?.[1]&&surveyedSection(outgoing[1]);
+    const sections=ribbonSections(points,width,before&&[before.u,before.v],after&&[after.u,after.v]);
     if(after){
-      const p=outgoing[0],q=unproject(p.x,p.y),r=unproject(p.x+p.nx*p.width,p.y+p.ny*p.width);
-      const end=sections.at(-1),half=Math.max(.019,Math.hypot(q[0]-r[0],q[1]-r[1]));
+      const end=sections.at(-1),{half}=surveyedSection(outgoing[0]);
       end.du*=half/end.half;end.dv*=half/end.half;end.half=half;
     }
-    const {channel,edge,phase}=riverStrip(batch,banks,surface,sections,line,pigment,bounds.step);
+    const {channel,edge,phase}=riverStrip(batch,banks,surface,sections,line,pigment,bounds.step,before,after);
     if(upstream===-1&&line?.[0]?.bank>.5){
       // Round off the headwater rather than ending it in a square cut.
       const {u,v,du,dv,half}=sections[0];

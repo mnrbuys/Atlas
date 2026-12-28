@@ -14,6 +14,13 @@ const base=(await import(pathToFileURL(lib))).default??globalThis.BABYLON;
 // This checks render passes, not shader output or GPU timings.
 let engine;
 class ShadowTestEngine extends base.NullEngine{
+  // NullEngine has no GPU upload to finish. Mark in-memory pixels ready
+  // so the alpha-tested foliage can participate in the cached shadow pass.
+  createRawTexture(...args){
+    const texture=super.createRawTexture(...args);
+    if(args[0])texture.isReady=true;
+    return texture;
+  }
   constructor(){super({renderWidth:1280,renderHeight:720});engine=this;this.getCaps().maxTextureSize=4096;}
 }
 const B=Object.create(base);

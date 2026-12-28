@@ -30,24 +30,53 @@ function tree(props,leaves,u,v,y,biome,i,j,detail,patch,silhouettes,spread,accen
   silhouettes?.push({u,v,y,h:h*1.23,rx:width,rz:width*.91,type:pine?76:153});
   if(pine){
     // Keep the needles out of the deciduous seasonal material.
-    props.cone(u,v,y+h*.19,h*.35*spread,h*.69,scale(base,.78),detail?8:5);
-    if(detail)props.cone(u,v,y+h*.43,h*.30,h*.59,base,7);
-    props.cone(u,v,y+h*.65,h*.21*spread,h*.57,scale(base,1.18),detail?7:5);
+    if(!detail){
+      props.cone(u,v,y+h*.19,width,h*.69,scale(base,.78),5);
+      props.cone(u,v,y+h*.65,width*.60,h*.57,scale(base,1.18),5);
+      return;
+    }
+    // Overlapping whorls with uneven hanging tips, narrower at the leader.
+    for(let tier=0;tier<5;tier++){
+      const radius=width*(1-tier*.164),phase=hash(seed,tier)*6.283;
+      const root=y+h*(.21+tier*.175);
+      const tip=toScene(u,v,root+h*(.45-tier*.034));
+      const needles=Array.from({length:12},(_,n)=>{
+        const a=phase+n*Math.PI/6;
+        const r=radius*((n%2?.48:.78)+hash(n,tier,seed)*.28);
+        return toScene(u+r*Math.cos(a),v+r*Math.sin(a),root+(n%2?.085:-.035)*h);
+      });
+      for(let n=0;n<12;n++){
+        const light=.73+tier*.084+hash(seed,n,tier)*.18;
+        props.face([needles[n],needles[(n+1)%12],tip],
+          [scale(base,light*.86),scale(base,light*.92),scale(base,light*1.21)]);
+      }
+    }
     return;
   }
   const angle=hash(i,j,72)*Math.PI*2;
+  if(detail){
+    // Fork the trunk into spreading limbs below the canopy.
+    for(let k=0;k<3;k++){
+      const a=angle+2.4*k,dx=Math.cos(a),dz=Math.sin(a),w=trunk*.46;
+      const lo=y+h*(.29+.13*hash(seed,k)),hi=y+h*(.61+.13*hash(seed,k,2));
+      const tip=toScene(u+dx*width*.66,v+dz*width*.66,hi);
+      const bark=birch?[145,139,119]:[84,67,46];
+      props.face([toScene(u-dz*w,v+dx*w,lo),toScene(u+dz*w,v-dx*w,lo),tip],bark);
+      props.face([toScene(u,v,lo-w),toScene(u,v,lo+w),tip],bark);
+    }
+  }
   const dx=Math.cos(angle)*width,dz=Math.sin(angle)*width;
   if(accent){
     // Smaller sunlit tufts above the main crown vary the skyline, without
     // relocating the tree or changing the footprint used by reflections.
-    for(let t=0;t<3;t++){
-      const a=angle+t*2.094,r=width*(.39+.21*hash(i,j,83+t));
+    for(let t=0;t<2;t++){
+      const a=angle+t*2.74,r=width*(.39+.21*hash(i,j,83+t));
       const radius=width*(.34+.19*hash(i,j,89+t));
       leaves.canopy(u+r*Math.cos(a),v+r*Math.sin(a),y+h*(1.01+.08*hash(i,j,98+t)),
-        radius,radius*.91,h*.20,scale(base,1.06+.12*hash(i,j,64+t)),seed+10+t,5,3,.24);
+        radius,radius*.91,h*.20,scale(base,1.03+.10*hash(i,j,64+t)),seed+10+t,5,3,.24,false,2);
     }
   }
-  leaves.canopy(u+dx*.1,v+dz*.1,y+h*.81,width,width*.91,h*(birch?.57:.44),base,seed,detail?8:5,detail?4:2,.32);
+  leaves.canopy(u+dx*.1,v+dz*.1,y+h*.81,width,width*.91,h*(birch?.57:.44),base,seed,detail?8:5,detail?4:2,.26,false,detail?(accent?10:7):0);
   if(willow&&detail){
     for(let k=0;k<6;k++){
       const a=k*Math.PI/3;
@@ -55,8 +84,8 @@ function tree(props,leaves,u,v,y,biome,i,j,detail,patch,silhouettes,spread,accen
     }
   }else if(detail){
     // Staggered side lobes break the identical orientation of adjacent crowns.
-    leaves.canopy(u+dx*.56,v+dz*.56,y+h*.73,width*.66,width*.58,h*.33,scale(base,1.09),seed+1,6,3,.27);
-    if(age>.33)leaves.canopy(u-dx*.52,v-dz*.52,y+h*.67,width*.64,width*.72,h*.31,scale(base,.89),seed+2,6,3,.29);
+    leaves.canopy(u+dx*.56,v+dz*.56,y+h*.73,width*.66,width*.58,h*.33,scale(base,1.09),seed+1,6,3,.27,false,3);
+    if(age>.33)leaves.canopy(u-dx*.52,v-dz*.52,y+h*.67,width*.64,width*.72,h*.31,scale(base,.89),seed+2,6,3,.29,false,3);
   }
 }
 

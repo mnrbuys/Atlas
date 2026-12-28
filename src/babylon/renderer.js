@@ -1,3 +1,4 @@
+import {leafPixels, LEAF_SIZE} from "./foliage.js";
 import {createLamplight} from "./sky.js";
 import {fieldGrowthPercent} from "../systems/FieldManager.js";
 import { createNature } from "./nature.js";
@@ -113,6 +114,14 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     chunks.delete(id);refreshQueue.delete(id);
   }
   const foliage=details.clone("Deciduous leaves");
+  const leavesMap=B.RawTexture.CreateRGBATexture(leafPixels(),LEAF_SIZE*2,LEAF_SIZE,scene,true,false,B.Texture.TRILINEAR_SAMPLINGMODE);
+  leavesMap.hasAlpha=true;
+  leavesMap.wrapU=leavesMap.wrapV=B.Texture.CLAMP_ADDRESSMODE;
+  foliage.diffuseTexture=leavesMap;
+  foliage.transparencyMode=B.Material.MATERIAL_ALPHATEST;
+  foliage.useAlphaFromDiffuseTexture=true;
+  foliage.twoSidedLighting=false;
+  foliage.alphaCutOff=.46;
   const atmosphere=createAtmosphere(B,scene,{sun,sky,shadows,earth,ground,details,architecture,foliage,water,ocean});
   const reflections=createReflections(B,scene,water);
   const nature=createNature(B,scene,terrain,world,mesh);
