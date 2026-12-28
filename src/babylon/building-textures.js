@@ -10,7 +10,11 @@ export const Surface=Object.freeze({
   BOARD:4, LINEN:5, SLATE:6, PLAIN:7
 });
 
+// Window panes share the plain white swatch. A fixed, distinct UV lets
+// the lighting shader identify them without another draw or vertex stream.
+export const WINDOW_PANE=-1;
 export function buildingUV(tile,u,v){
+  if(tile===WINDOW_PANE)return [.8125,.75];
   const span=SIZE-2*PAD-1;
   return [((tile%4)*SIZE+PAD+.5+u*span)/ATLAS_WIDTH,
     (Math.floor(tile/4)*SIZE+PAD+.5+v*span)/ATLAS_HEIGHT];

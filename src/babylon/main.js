@@ -10,8 +10,9 @@ import { bindPlacementPanel } from "./placement-ui.js";
 import { ROAD_SURFACES } from "../world/roads.js";
 import { createGameSession } from "./game-session.js";
 import { bindGameplayUI } from "./game-ui.js";
-import { Calendar } from "../systems/Calendar.js";
-import { Weather,CONDITIONS,makeWeatherEffects } from "../systems/Weather.js";
+import { Calendar,MONTHS } from "../systems/Calendar.js";
+import { LIGHTS } from "./lighting.js";
+import { Weather,CONDITIONS } from "../systems/Weather.js";
 import { contourInterval } from "./map-overlays.js";
 import { surveyRivers,classes } from "../world/river-navigation.js";
 import { riverNameAnchors } from "../world/river-names.js";
@@ -42,9 +43,9 @@ async function start() {
   const session=createGameSession(world,{sandbox});
   let gameUI=null,districts=null,foundingDraft=null,foundingStep=Infinity;
   const weather=new Weather();
-  const effects=sandbox?null:makeWeatherEffects(el("weather-effects"));
-  const resizeWeather=()=>effects?.resize(canvas.clientWidth,canvas.clientHeight);
-  window.addEventListener("resize",resizeWeather);resizeWeather();
+  const lighting=el("sunlight");
+  for(const [id,label] of Object.entries(LIGHTS))lighting.append(new Option(label,id));
+  if(Object.hasOwn(LIGHTS,query.get("light")))lighting.value=query.get("light");
   const {terrain,towns,buildings,fields}=world;
   status.textContent="Preparing 3D meshes…";
   await new Promise(resolve=>setTimeout(resolve,30));
@@ -196,7 +197,23 @@ async function start() {
   if(query.get("place")==="atlas")fitAtlas();else placeAt(query.get("place")||"winchester");
   if(query.get("place")&&!places.some(p=>p.id===query.get("place"))&&query.get("place")!=="atlas")placeAt("winchester");
   el("sandbox-note").hidden=!sandbox;
-  if(sandbox){renderer.setEnvironment(calendar,{strength:0});return;}
+  if(sandbox){
+    // Inspect every combination without mutating the settlement clock.
+    const month=el("preview-month"),sky=el("preview-sky");
+    el("weather-preview").hidden=false;el("season-note").hidden=true;
+    for(const [i,m] of MONTHS.entries())month.append(new Option(m.name,String(i+1)));
+    month.value=String(calendar.month);
+    for(const [id,c] of Object.entries(CONDITIONS))sky.append(new Option(c.label,id));
+    if(Object.hasOwn(CONDITIONS,query.get("weather")))sky.value=query.get("weather");
+    const preview=()=>{
+      const strength=sky.value==="clear"?0:sky.value==="shower"?.65:1;
+      renderer.setEnvironment({month:Number(month.value),monthProgress:calendar.monthProgress},
+        {type:sky.value,strength},lighting.value,true);
+    };
+    for(const control of [month,sky,lighting])control.addEventListener("change",preview);
+    preview();
+    return;
+  }
   for(const id of ["clock","founding-panel","save-panel","population-total","weather-label","district-overlay-label","contour-label","navigation-label"])el(id).hidden=false;
   syncFounding();
   gameUI=bindGameplayUI(world,session,renderer,placement,{inspect,showPanel,onChange:()=>{surveyView(session.village?.name??"Loaded game","Restored Atlas settlement.");syncFounding();renderer.refreshSimulation();}});
@@ -251,15 +268,16 @@ async function start() {
       if(!session.running)syncFounding();
     }catch(error){console.warn(error);el("founding-status").textContent="Historic districts could not load. Reload to retry, or load an existing game.";}
   },100);
-  const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)");
   let last=performance.now(),lastUpdate=0;
   function frame(now){
     const elapsed=Math.min((now-last)/1000,1);last=now;
     // Like the original, hidden tabs and the pre-founding screen do not advance.
-    session.advance(elapsed,!document.hidden&&!placement.editing&&!el("ledger").open);weather.update(calendar.tick,calendar.month);
+    const visible=!document.hidden&&!placement.editing&&!el("ledger").open;
+    session.advance(elapsed,visible);
+    weather.update(calendar.tick,calendar.month);
     const view=renderer.getView(),local=weather.sample(view.u,view.v);
-    renderer.setEnvironment(calendar,local);renderer.updatePeople(calendar.tick);
-    effects.draw(local,now,elapsed,calendar.speed>0&&!document.hidden&&!reducedMotion.matches);
+    renderer.setEnvironment(calendar,local,lighting.value,visible&&calendar.speed>0);
+    renderer.updatePeople(calendar.tick);
     if(now-lastUpdate>=300){
       lastUpdate=now;renderer.refreshSimulation();updateCount();gameUI.update();gameUI.autosave();
       el("weather-label").textContent=CONDITIONS[local.type].label+" · "+calendar.period.stage;

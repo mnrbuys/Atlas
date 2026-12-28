@@ -146,7 +146,8 @@ export function makeAtlasPixels(terrain) {
       }
       pixels[i*4+k]=clamp(Math.round(value),0,255);
     }
-    pixels[i*4+3]=255;
+    // Read by the weather shader only. Keep snow off lakes and open sea.
+    pixels[i*4+3]=sea||lake?0:255;
   }
   return pixels;
 }

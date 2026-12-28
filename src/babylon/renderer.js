@@ -11,6 +11,8 @@ import { placementGeometry } from "./placement-geometry.js";
 import { contourSegments,contourInterval } from "./map-overlays.js";
 import { createPeople } from "./people.js";
 import { constructionPhase } from "../systems/BuildingManager.js";
+import { createAtmosphere } from "./atmosphere.js";
+import { positionShadows } from "./lighting.js";
 import { frameMeter,streamSlice } from "./performance.js";
 import { unproject } from "../world/grid.js";
 
@@ -27,10 +29,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   camera.minZ=.02;camera.maxZ=30000;
   scene.activeCamera=camera;
   const sky=new B.HemisphericLight("Sky",new B.Vector3(0,1,0),scene);
-  sky.intensity=.76;sky.diffuse=new B.Color3(.86,.94,1);
-  sky.groundColor=new B.Color3(.39,.44,.39);
   const sun=new B.DirectionalLight("Sun",new B.Vector3(.68,-1.0,-.55),scene);
-  sun.intensity=.88;sun.diffuse=new B.Color3(1,.96,.87);
   const {earth,props:details,ground,ocean,water,architecture}=createAtlasMaterials(B,scene,terrain);
   // A continuous surrounding sea prevents a rectangular map boundary from
   // showing against a differently coloured clear background.
@@ -44,7 +43,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     shadows.usePercentageCloserFiltering=true;shadows.filteringQuality=B.ShadowGenerator.QUALITY_LOW;
     shadows.bias=.00035;shadows.normalBias=.006;shadows.darkness=.24;
     // The only moving shadow casters are the mill rotors. Reuse the map
-    // until a caster or the camera-centred light frustum changes.
+    // until a caster, the seasonal sun angle or the camera frustum changes.
     shadows.getShadowMap().refreshRate=B.RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
     sun.autoUpdateExtends=false;sun.shadowMinZ=.5;sun.shadowMaxZ=180;
   }
@@ -86,7 +85,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
       B.VertexData.ComputeNormals(data.positions,vd.indices,vd.normals);
     }
     vd.applyToMesh(m);
-    m.material=material;m.isPickable=pickable;m.receiveShadows=material===earth||material===ground||material===details||material===architecture;m.freezeWorldMatrix();
+    m.material=material;m.isPickable=pickable;m.receiveShadows=material===earth||material===ground||material===details||material===foliage||material===architecture;m.freezeWorldMatrix();
     return m;
   }
   function removeMesh(m){shadows?.removeShadowCaster(m);m.dispose();}
@@ -95,6 +94,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     chunks.delete(id);refreshQueue.delete(id);
   }
   const foliage=details.clone("Deciduous leaves");
+  const atmosphere=createAtmosphere(B,scene,{sun,sky,shadows,earth,ground,details,architecture,foliage,water,ocean});
   const reducedMotion=globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
   const people=createPeople(B,scene,world,(u,v)=>meshHeightAt(sampler.ground,u,v,activeStep??.125));
   const signatures=new WeakMap();let districtLines=[],districtMesh=null,districtVisible=false,districtKey="";
@@ -304,14 +304,12 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     camera.alpha=flat?-Math.PI/2:bearing;
     camera.beta=flat?.015:.93;
     camera.radius=Math.max(50,halfHeight*2.1);
+    // Orthographic depth precision is uniform. A country-sized far plane
+    // makes millimetre-scale trim and window panes fight at street zoom.
+    camera.maxZ=camera.radius+halfHeight*4+30;
     camera.orthoLeft=-halfHeight*aspect();camera.orthoRight=halfHeight*aspect();
     camera.orthoTop=halfHeight;camera.orthoBottom=-halfHeight;
     water.setFloat("span",halfHeight);
-    if(shadows){
-      sun.shadowEnabled=halfHeight<=20;
-      sun.position=target.subtract(sun.direction.normalizeToNew().scale(60));
-      sun.shadowFrustumSize=Math.max(8,halfHeight*2.6*Math.max(1,aspect()));
-    }
     updateChunks();
     if(districtVisible)rebuildDistricts();if(contoursVisible)rebuildContours();if(navigationVisible)rebuildNavigation();
     onChange({u,v,halfHeight,flat,...stats});
@@ -389,21 +387,21 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   listen(window,"keyup",e=>keys.delete(e.key.toLowerCase()));
   listen(canvas,"blur",()=>keys.clear());
   listen(window,"resize",()=>{engine.resize();dirty=true;});
-  const started=performance.now();
   function renderFrame(){
     if(disposed)return;
     const now=performance.now(),dt=Math.min(.05,(now-last)/1000);last=now;
     const dx=(keys.has("a")||keys.has("arrowleft")?1:0)-(keys.has("d")||keys.has("arrowright")?1:0);
     const dy=(keys.has("w")||keys.has("arrowup")?1:0)-(keys.has("s")||keys.has("arrowdown")?1:0);
     if(dx||dy)pan(dx*dt*canvas.clientHeight*.7,dy*dt*canvas.clientHeight*.7);
-    let shadowsDirty=dirty||queued;
-    const moved=dirty,renderNeeded=shadowsDirty||overlayDirty||halfHeight<=100;
+    let shadowsDirty=dirty||queued||atmosphere.sunMoved;
+    const moved=dirty,renderNeeded=shadowsDirty||overlayDirty||atmosphere.changed||halfHeight<=100;
     if(dirty)setView();
     else if(queued){const oldStep=activeStep;updateChunks();if(districtVisible&&oldStep!==activeStep)rebuildDistricts();if(contoursVisible)rebuildContours();if(navigationVisible&&oldStep!==activeStep)rebuildNavigation();onChange({u,v,halfHeight,flat,...stats});}
     if(moved&&pointer&&!gesture.active&&placementActive)onHover(pick(pointer));
     renderOverlay();
-    if(halfHeight<=100&&!reducedMotion?.matches)water.setFloat("time",(now-started)/1000);
     if(renderNeeded){
+      if(moved||atmosphere.sunMoved)positionShadows(B,sun,shadows,camera.target,halfHeight,aspect());
+      atmosphere.draw(camera,halfHeight,flat,dt,reducedMotion?.matches);
       if(!reducedMotion?.matches)for(const entry of chunks.values()){
         for(const rotor of entry.rotors){
           const {wheel,site,axis}=rotor,days=site.activeDays??0;
@@ -434,26 +432,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     showNavigation(value){navigationVisible=value;rebuildNavigation();dirty=true;},
     updatePeople(tick){people.update(tick,{u,v,halfHeight});},
     onPerson(fn){onPerson=fn;},
-    setEnvironment(calendar,local){
-      const strength=local.strength??0,season=calendar.period.season,amount=calendar.seasonIntensity;
-      // Continuous seasonal colour, including the edges between months.
-      const phase=2*Math.PI*((calendar.month-1+calendar.monthProgress)-.5)/12;
-      const winter=Math.max(0,Math.cos(phase))**3;
-      const autumn=Math.max(0,-Math.sin(phase))**4;
-      const spring=Math.max(0,Math.sin(phase))**4;
-      const frost=local.type==="snow"?strength:0;
-      foliage.diffuseColor.set(1+.75*autumn+.13*spring+.18*winter,
-        1-.24*autumn+.13*spring-.24*winter,1-.43*autumn-.09*spring+.18*winter);
-      foliage.emissiveColor.set(.12*autumn+.11*winter,.05*winter,.07*winter);
-      sun.diffuse.set(1,.96-.085*autumn-.05*winter,.88-.18*autumn+.09*winter);
-      sky.diffuse.set(.86-.06*strength,.94-.04*strength,1);
-      earth.emissiveColor.set(.055*winter+.12*frost,.065*winter+.13*frost,.09*winter+.14*frost);
-      sun.intensity=.88*(1-.55*strength)*(season==="winter"?1-.14*amount:1);
-      sky.intensity=.76*(1-.16*strength);
-      if(season==="winter")earth.diffuseColor.set(1-.08*amount,1-.045*amount,1);
-      else if(season==="autumn")earth.diffuseColor.set(1,1-.13*amount,1-.22*amount);
-      else earth.diffuseColor.set(1,1,1);
-    },
+    setEnvironment:atmosphere.update,
     zoom(factor){halfHeight*=factor;dirty=true;},
     setFlat(value){flat=value;dirty=true;},
     turn(){flat=false;bearing+=Math.PI/4;dirty=true;},

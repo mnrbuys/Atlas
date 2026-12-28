@@ -1,6 +1,6 @@
 import { BUILDINGS, entranceEdge, buildingCells, constructionPhase } from "../systems/BuildingManager.js";
 import { hash } from "../math.js";
-import { Surface } from "./building-textures.js";
+import { Surface,WINDOW_PANE } from "./building-textures.js";
 import { PLACEMENT_CELL_SIZE as CELL } from "../world/grid.js";
 import { toScene } from "./terrain-data.js";
 
@@ -82,7 +82,7 @@ function timberWalls(batch,frame,w,d,y,h,doorSide,color,stone,detail,barn,church
       for(const t of windows){
         const r=barn?.06:windows.length>1?.077:.117;
         panel(t-r-.025,t+r+.025,.37,.78,wood,.003);
-        panel(t-r,t+r,.42,.73,barn?DARK:[45,54,55],.004);
+        panel(t-r,t+r,.42,.73,barn?DARK:[45,54,55],.004,barn?Surface.PLAIN:WINDOW_PANE);
         if(detail){
           panel(t-.014,t+.014,.42,.73,[160,126,83],.005);
           panel(t-r-.04,t+r+.04,.36,.41,[138,102,66],.006);

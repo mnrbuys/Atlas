@@ -1,3 +1,4 @@
+import { atmosphereGLSL } from "./weather-material.js";
 import { makeBuildingPixels, ATLAS_WIDTH, ATLAS_HEIGHT } from "./building-textures.js";
 import { MAP_WIDTH,MAP_HEIGHT,TERRAIN_WIDTH,TERRAIN_HEIGHT } from "../config.js";
 import { makeAtlasPixels,makeDetailPixels,DEEP_SEA_RGB } from "./terrain-data.js";
@@ -22,6 +23,11 @@ varying vec2 vWater;
 varying vec4 vColor;
 uniform float time;
 uniform float span;
+uniform vec4 atlasSky;
+uniform vec4 atlasMist;
+uniform vec4 atlasView;
+uniform vec4 waterLight;
+${atmosphereGLSL}
 void main(void){
   vec2 p=vPosition.xz;
   float detail=1.-smoothstep(5.,35.,span);
@@ -55,13 +61,17 @@ void main(void){
     float visible=1.-smoothstep(.5,2.6,fwidth(wave));
     color=mix(color,vec3(.87,.94,.88),clamp(foam*(.22+lace*.78)*vWater.y*detail*visible,0.,1.));
   }
-  gl_FragColor=vec4(color,1.);
+  // Cloud cover dulls the specular streaks while wind roughens the water.
+  color*=waterLight.rgb;
+  color+=detail*waterLight.w*(.029*sin(fine*1.7+time*2.4)*b-.015);
+  gl_FragColor=vec4(atlasAir(color,vPosition),1.);
 }`;
 
 export function createAtlasMaterials(B,scene,terrain) {
   const texture=B.RawTexture.CreateRGBATexture(makeAtlasPixels(terrain),TERRAIN_WIDTH,TERRAIN_HEIGHT,scene,true,false,B.Texture.TRILINEAR_SAMPLINGMODE);
   texture.wrapU=texture.wrapV=B.Texture.CLAMP_ADDRESSMODE;
   texture.anisotropicFilteringLevel=4;
+  texture.hasAlpha=false;
   const earth=new B.StandardMaterial("Atlas terrain",scene);
   earth.diffuseTexture=texture;
   earth.specularColor=new B.Color3(.012,.012,.012);
@@ -92,7 +102,7 @@ export function createAtlasMaterials(B,scene,terrain) {
   ocean.emissiveColor=B.Color3.FromArray(DEEP_SEA_RGB.map(x=>x/255));
   ocean.specularColor=B.Color3.Black();
   const water=new B.ShaderMaterial("Atlas moving water",scene,{vertexSource:waterVertex,fragmentSource:waterFragment},{
-    attributes:["position","color","uv"],uniforms:["worldViewProjection","time","span"]
+    attributes:["position","color","uv"],uniforms:["worldViewProjection","time","span","atlasSky","atlasView","atlasMist","waterLight"]
   });
   water.backFaceCulling=false;water.setFloat("time",0);water.setFloat("span",20);
   return {earth,props,ground,ocean,water,architecture};

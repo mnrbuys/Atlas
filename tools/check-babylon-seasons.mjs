@@ -23,8 +23,8 @@ try{
   // Test-only references in this browser context, never in the shipped game.
   await page.route("**/src/babylon/main.js*",async route=>{
     const response=await route.fetch();
-    const body=(await response.text()).replace("if(sandbox){renderer.setEnvironment",
-      "if(sandbox){window.fixture={renderer,calendar,world};renderer.setEnvironment");
+    const body=(await response.text()).replace("if(sandbox){",
+      "if(sandbox){window.fixture={renderer,calendar,world};");
     await route.fulfill({response,body});
   });
   await page.goto((process.env.ATLAS_URL||"http://localhost:8134")+"/babylon.html?sandbox=1");
@@ -32,14 +32,16 @@ try{
   await page.locator("#rotate").click();
   await page.waitForTimeout(2400);
   const foliage=[];
-  for(const month of [4,7,10,1]){
-    foliage.push(await page.evaluate(m=>{
-      const {calendar,renderer}=window.fixture;
-      calendar.restore((m-1)*30+15,0);
-      renderer.setEnvironment(calendar,{strength:0});
+  await page.locator("#controls summary").click();
+  for(const [month,light,weather] of [[4,"morning","shower"],[7,"daylight","clear"],[10,"evening","clear"],[1,"night","snow"]]){
+    await page.selectOption("#preview-month",String(month));
+    await page.selectOption("#sunlight",light);
+    await page.selectOption("#preview-sky",weather);
+    await page.waitForFunction(rain=>Boolean(BABYLON.EngineStore.LastCreatedScene.getMeshByName("Local precipitation")?.isEnabled())===rain,weather!=="clear");
+    foliage.push(await page.evaluate(()=>{
       const scene=BABYLON.EngineStore.LastCreatedScene;
       return scene.getMaterialByName("Deciduous leaves").diffuseColor.asArray();
-    },month));
+    }));
     await page.waitForTimeout(500);
     await page.screenshot({path:output+"/month-"+month+".png"});
     console.log("Captured month",month);
