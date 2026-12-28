@@ -1,4 +1,4 @@
-import { BIOME_PALETTES, Biome, MAP_WIDTH, MAP_HEIGHT, TERRAIN_WIDTH, TERRAIN_HEIGHT, TERRAIN_TILE_SPAN, TERRAIN_RELIEF_SCALE, MAP_SCALE } from "../config.js";
+import { Biome, MAP_WIDTH, MAP_HEIGHT, TERRAIN_WIDTH, TERRAIN_HEIGHT, TERRAIN_TILE_SPAN, TERRAIN_RELIEF_SCALE, MAP_SCALE } from "../config.js";
 import { clamp, mix, hash, perlin } from "../math.js";
 
 export const WORLD_METRES_PER_TILE = 111200 / (83.95690458 * MAP_SCALE);
@@ -96,9 +96,9 @@ export function makeTerrainGeometry(terrain, bounds, height = (u,v)=>heightAt(te
     uvs.push(u/MAP_WIDTH,v/MAP_HEIGHT);
     const id=sampleAt(terrain,u,v);
     const land=terrain.land[id]&&!terrain.lake?.[id]&&!terrain.estuary?.[id];
-    const tone=land?clamp(.93+perlin(u*.70,v*.70,189)*.16+perlin(u*2.9,v*2.9,193)*.07,.79,1):1;
+    const tone=land?clamp(.97+perlin(u*.70,v*.70,189)*.06,.91,1):1;
     // Broad, world-anchored changes from damp hollows to sun-dried grass.
-    const dry=land?perlin(u*.26,v*.26,131)*.19+perlin(u*1.4,v*1.4,47)*.065:0;
+    const dry=land?perlin(u*.26,v*.26,131)*.074:0;
     colors.push(clamp(tone+dry,0,1),clamp(tone+dry*.24,0,1),clamp(tone-dry*.65,0,1),1);
     if (i<nx && j<nz) {
       const a=j*(nx+1)+i, b=a+nx+1;
@@ -128,11 +128,24 @@ export function meshHeightAt(height,u,v,step) {
 }
 
 const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
+// Diffuse colours for lit surfaces. The classic map keeps its cartographic palette.
+const groundColour={
+  [Biome.SALT_MARSH]:[112,119,83], [Biome.MARSH]:[86,104,67],
+  [Biome.FEN]:[98,116,75], [Biome.GRASSLAND]:[106,128,76],
+  [Biome.HAY_MEADOW]:[142,145,87], [Biome.OAK_WOODLAND]:[81,100,61],
+  [Biome.BEECH_WOODLAND]:[90,105,65], [Biome.ROYAL_FOREST]:[71,88,57],
+  [Biome.CHALK_DOWNS]:[141,149,98], [Biome.GORSE_HEATH]:[122,117,68],
+  [Biome.HEATHER_MOOR]:[116,102,80], [Biome.BLANKET_BOG]:[95,89,65],
+  [Biome.MOUNTAIN]:[118,116,100], [Biome.CRAG]:[110,109,103],
+  [Biome.LIMESTONE_PAVEMENT]:[147,145,127], [Biome.PINEWOOD]:[62,81,60],
+  [Biome.UPLAND_BIRCH]:[93,104,66], [Biome.MONTANE_GRASS]:[129,126,82],
+  [Biome.WET_WOODLAND]:[73,91,60]
+};
 export function makeAtlasPixels(terrain) {
   const pixels = new Uint8Array(TERRAIN_WIDTH*TERRAIN_HEIGHT*4);
   for (let i=0; i<terrain.land.length; i++) {
     const biome=terrain.biome[i];
-    const base=BIOME_PALETTES[biome]?.color ?? BIOME_PALETTES[Biome.GRASSLAND].color;
+    const base=groundColour[biome] ?? groundColour[Biome.GRASSLAND];
     const u=i % TERRAIN_WIDTH,v=Math.floor(i/TERRAIN_WIDTH);
     const variation=(hash(u,v,23)-.5)*9;
     const sea=!terrain.land[i] || biome<=Biome.ESTUARY;
@@ -140,16 +153,18 @@ export function makeAtlasPixels(terrain) {
     // Continuous depth cues replace the hard coastal shelf contour.
     const depth=smooth((terrain.seaDepth?.[i]??500)/190);
     const nearBank=smooth(1-(terrain.coast?.[i]??100)/21);
-    const relief=clamp(terrain.hillshade?.[i]??0,-.6,.6)*.62;
+    const relief=clamp(terrain.hillshade?.[i]??0,-.6,.6)*.15;
+    const wet=smooth(((terrain.moisture?.[i]??.5)-.35)/.45);
+    const waterDistance=Math.min(terrain.streamDistance?.[i]??100,terrain.lakeDistance?.[i]??100);
+    const damp=wet*.15+smooth(1-waterDistance/45)*.13;
     for(let k=0;k<3;k++) {
       let value=base[k];
       if(sea) value=mix([102,145,137][k],DEEP_SEA_RGB[k],depth);
       else if(lake) value=mix([85,127,116][k],[47,88,98][k],smooth(-(terrain.lakeDistance?.[i]??-40)/80));
       else {
-        // Neutralise the most saturated swatches and bake geographic
-        // hillshade at atlas scale; close meshes add directional lighting.
-        const grey=(base[0]+base[1]+base[2])/3;
-        value=mix(value,grey,.12)*(1+relief)+variation;
+        // The sun supplies directional shading. Keep only a little relief
+        // in the baked colour for distant views where the mesh is coarse.
+        value=mix(value,[56,80,59][k],damp)*(1+relief)+variation;
         value=mix(value,[156,141,108][k],nearBank*.30);
       }
       pixels[i*4+k]=clamp(Math.round(value),0,255);
@@ -160,23 +175,53 @@ export function makeAtlasPixels(terrain) {
   return pixels;
 }
 
-// Seamless granular detail with broken mineral veins. Detail is a presentation texture,
-// independent of biome IDs, terrain queries, and the construction lattice.
-export function makeDetailPixels(size=128) {
+// One repeating material shared by the entire landscape. The channels
+// store grass fibres, ground cover, jointed stone and soil grit respectively.
+export const DETAIL_SIZE=512;
+export function makeDetailPixels(size=DETAIL_SIZE) {
   const pixels=new Uint8Array(size*size*4);
-  const smoothNoise=(x,y,period,salt)=>{
-    const u=x/size*period,v=y/size*period;
-    const a=Math.floor(u),b=Math.floor(v),fx=smooth(u-a),fy=smooth(v-b);
-    const h=(i,j)=>hash((i+period)%period,(j+period)%period,salt);
-    return mix(mix(h(a,b),h(a+1,b),fx),mix(h(a,b+1),h(a+1,b+1),fx),fy);
+  const noise=(x,y,n,salt)=>{
+    const u=x*n,v=y*n,a=Math.floor(u),b=Math.floor(v);
+    const fx=smooth(u-a),fy=smooth(v-b);
+    const h=(i,j)=>hash((i+n)%n,(j+n)%n,salt);
+    return mix(mix(h(a,b),h(a+1,b),fx),mix(h(a,b+1),h(a+1,b+1),fx),fy)-.5;
+  };
+  // Distance to a cell boundary gives recessed joints between rock faces.
+  const stone=(x,y)=>{
+    const a=Math.floor(x),b=Math.floor(y);
+    let first=9,second=9,face=0;
+    for(let j=b-1;j<=b+1;j++)for(let i=a-1;i<=a+1;i++){
+      const u=(i+13)%13,v=(j+19)%19;
+      const dx=x-i-.2-.6*hash(u,v,83),dy=y-j-.2-.6*hash(u,v,84);
+      const d=dx*dx+dy*dy;
+      if(d<first){second=first;first=d;face=hash(u,v,85);}
+      else if(d<second)second=d;
+    }
+    return 55*(face-.5)-86*(1-smooth((second-first)*8));
   };
   for(let y=0;y<size;y++)for(let x=0;x<size;x++){
-    const seam=Math.abs(smoothNoise(x,y,5,4)-.5);
-    const mineral=(1-smooth(seam/.075))*smoothNoise(x,y,16,44);
-    const tone=clamp(Math.round(131-23*mineral+(smoothNoise(x,y,8,7)-.5)*48
-      +(smoothNoise(x,y,31,17)-.5)*30+(hash(x,y,91)-.5)*20),0,255);
-    const i=(y*size+x)*4;
-    pixels[i]=tone;pixels[i+1]=pixels[i+2]=pixels[i+3]=128;
+    const u=x/size,v=y/size,i=4*(y*size+x);
+    const grain=hash(x,y,91)-.5;
+    const small=noise(u,v,93,46),mid=noise(u,v,41,17);
+    const warp=noise(u,v,9,8)*.066+mid*.012+small*.005;
+    const broad=noise(u+warp,v-warp,5,4);
+    const cover=broad*.52+noise(u,v,13,44)*.29+mid*.19+small*.12;
+    pixels[i]=Math.round(128+grain*96+small*60+mid*60);
+    // G and A also pass through Babylon's neutral detail normal decoder.
+    pixels[i+1]=clamp(Math.round(128+cover*221),40,215);
+    pixels[i+2]=clamp(Math.round(143+stone((u+warp)*13,(v-warp)*19)+mid*61+small*41+grain*54),0,255);
+    pixels[i+3]=clamp(Math.round(128+grain*119+small*68+mid*39),40,215);
+  }
+  // Short, tapered fibres with wrapped endpoints so no tile edge is visible.
+  for(let j=0;j<size*size/7;j++){
+    const x=hash(j,1)*size,y=hash(j,2)*size;
+    const angle=hash(j,3)*Math.PI,length=2+hash(j,4)*5;
+    const tone=(hash(j,5)-.5)*160;
+    for(let k=0;k<length;k++){
+      const u=Math.floor(size+x+k*Math.cos(angle))%size,v=Math.floor(y+k*Math.sin(angle))%size;
+      const i=4*(v*size+u);
+      pixels[i]=clamp(Math.round(pixels[i]+tone*(1-k/length)),0,255);
+    }
   }
   return pixels;
 }

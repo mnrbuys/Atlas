@@ -168,6 +168,31 @@ export function currentSpeed(drop,upstream,half){
   return .09+Math.min(.41,Math.max(0,drop)*2.8+Math.min(.17,squeeze*.65));
 }
 
+// A broken grassy shoulder beyond the wet silt. Subdivide only the
+// outside strip at village scale, keeping both survey joins.
+function bankVerge(banks,surface,a,b,side){
+  const spans=Math.max(1,Math.min(20,Math.ceil(Math.hypot(b.x-a.x,b.z-a.z)/.085)));
+  let last;
+  for(let n=0;n<=spans;n++){
+    const t=n/spans;
+    const inner=a.outer.map((v,i)=>mix(v,b.outer[i],t));
+    const x=mix(a.x,b.x,t),z=mix(a.z,b.z,t);
+    const mound=perlin(x*5.6,z*5.6,139);
+    const reach=Math.max(.15,1.4+mound*3.2);
+    const [sx,,sz]=toScene(x,z);
+    const u=x+(inner[0]-sx)*(1+reach);
+    const v=z+(sz-inner[2])*(1+reach);
+    const outer=toScene(u,v,surface(u,v)+.004);
+    const dry=a.dry.map((v,i)=>mix(v,b.dry[i],t));
+    const turf=[97,112,66].map(c=>c*(1+mound*.33));
+    if(last){
+      const quad=items=>side?items.reverse():items;
+      banks.face(quad([last.outer,outer,inner,last.inner]),quad([last.turf,turf,dry,last.dry]));
+    }
+    last={inner,outer,turf,dry};
+  }
+}
+
 // Cross sections share the survey miters with the wet channel. Vary the
 // sediment on either side without changing the width used for navigation.
 function riverStrip(batch,banks,surface,sections,line,pigment,step) {
@@ -179,7 +204,7 @@ function riverStrip(batch,banks,surface,sections,line,pigment,step) {
   }
   // Complete a whole number of wave cycles at each reach boundary.
   const frequency=Math.max(1,Math.round(length*3))/Math.max(.001,length);
-  const channel=[39,85,99],edge=[92,136,119];
+  const channel=[42,76,74],edge=[93,116,86];
   let previous;
   for(const [j,{u,v,du,dv,half,distance}] of sections.entries()){
     const bank=line?.[j]?.bank??1,phase=distance*frequency;
@@ -187,12 +212,12 @@ function riverStrip(batch,banks,surface,sections,line,pigment,step) {
     const sides=[-1,1].map(sign=>{
       const x=u+du*sign,z=v+dv*sign,y=surface(x,z);
       const patch=perlin(x*3.1,z*3.1,71);
-      const margin=bank*(.047+half*.15)*(1+patch);
+      const margin=bank*(.032+half*.10)*Math.max(.25,1+1.6*patch);
       const a=x+du*sign*margin/half,b=z+dv*sign*margin/half;
-      const dry=pigment.map(c=>c*(.97+patch*.24));
+      const dry=pigment.map((c,k)=>mix(c,[99,108,62][k],.39+patch*.38));
       return {x,z,water:toScene(x,z,y+.024),lip:toScene(x,z,y+.009),
         outer:banks?toScene(a,b,surface(a,b)+.009):null,
-        dry,wet:dry.map(c=>c*.58),shoal:edge.map((c,k)=>mix(c,dry[k],.28*bank))};
+        dry,wet:dry.map(c=>c*.68),shoal:edge.map((c,k)=>mix(c,dry[k],.28*bank))};
     });
     if(previous){
       for(let side=0;side<2;side++){
@@ -222,6 +247,9 @@ function riverStrip(batch,banks,surface,sections,line,pigment,step) {
             quad([[previous.phase,outer],[phase,outer],[phase,inner],[previous.phase,inner]]),flow);
           left=l;right=r;lc=ca;rc=cb;
         }
+      }
+      if(banks&&step<=.5&&(bank||previous.bank)){
+        for(let side=0;side<2;side++)bankVerge(banks,surface,previous.sides[side],sides[side],side);
       }
     }
     previous={sides,mid,phase,bank,half,u,v};

@@ -11,10 +11,10 @@ function tree(props,leaves,u,v,y,biome,i,j,detail,patch,silhouettes,spread,accen
   const pine=biome===Biome.PINEWOOD||biome===Biome.UPLAND_BIRCH&&hash(i,j,67)<.30;
   const birch=!pine&&(biome===Biome.UPLAND_BIRCH||hash(i,j,68)<.12);
   const willow=biome===Biome.WET_WOODLAND&&!birch;
-  const palette=pine?[53,91,70]:birch?[123,148,76]:biome===Biome.BEECH_WOODLAND?[110,133,59]:
-    biome===Biome.WET_WOODLAND?[61,109,77]:[74,111,56];
+  const palette=pine?[57,78,58]:birch?[106,120,70]:biome===Biome.BEECH_WOODLAND?[100,115,64]:
+    biome===Biome.WET_WOODLAND?[66,91,62]:[78,99,55];
   const warmth=hash(i,j,87),light=.84+.27*hash(i,j,88)+patch*.25;
-  const base=palette.map((c,k)=>Math.round(c*light+[21,10,-7][k]*warmth));
+  const base=palette.map((c,k)=>Math.round(c*light+[16,10,0][k]*warmth));
   const age=hash(i,j,15),h=(.14+age*.19)*(1+patch*.31);
   const trunk=.009+age*.018;
   if(cluster||distant){

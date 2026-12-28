@@ -11,28 +11,28 @@ export function meadowCell(biome,i,j,step){
 // uv.x is the height above the root. uv.y is negative for grass, or
 // the flowering threshold shared by all petals on a stem.
 export function tuft(batch,u,v,y,i,j,patch,biome,close){
-  const straw=patch>.08,light=straw?[204,181,94]:[159,181,85];
+  const straw=patch>.08,light=straw?[174,155,93]:[142,155,86];
   const base=straw?[112,106,49]:[74,100,40];
-  const h=.046+.048*hash(i,j,325),angle=hash(i,j,326)*6.283;
+  const h=.026+.031*hash(i,j,325),angle=hash(i,j,326)*6.283;
   const count=close?5:3;
   for(let k=0;k<count;k++){
     const a=angle+k*2.4,x=Math.cos(a),z=Math.sin(a);
     const dx=u+x*.018,dz=v+z*.018,r=h*(.55+.45*hash(i,j,327+k));
-    batch.face([toScene(dx-z*.012,dz+x*.012,y-.005),toScene(dx+z*.012,dz-x*.012,y-.005),
-      toScene(dx+.037*x,dz+.037*z,y+r)],[base,base,light]);
+    batch.face([toScene(dx-z*.007,dz+x*.007,y-.005),toScene(dx+z*.007,dz-x*.007,y-.005),
+      toScene(dx+.024*x,dz+.024*z,y+r)],[base,base,light]);
     batch.uvs.push(0,-1,0,-1,r,-1);
   }
   if(hash(i,j,333)>(biome===Biome.HAY_MEADOW?.41:.23)+patch*.24)return;
-  const petals=[[255,245,211],[253,191,44],[182,154,246],[222,76,51]];
+  const petals=[[228,220,189],[202,168,75],[168,153,161],[183,135,89]];
   const color=petals[Math.floor(hash(i,j,334)*petals.length)],threshold=hash(i,j,335);
-  const top=h+.023;
+  const top=h+.012;
   batch.face([toScene(u-.006,v,y),toScene(u+.006,v,y),toScene(u,v,y+top)],base);
   batch.uvs.push(0,threshold,0,threshold,top,threshold);
   // Upturned petals keep a visible profile at oblique and overhead angles.
-  const at=(a)=>toScene(u+Math.cos(a)*.026,v+Math.sin(a)*.026,y+top+.006);
+  const at=(a)=>toScene(u+Math.cos(a)*.012,v+Math.sin(a)*.012,y+top+.006);
   for(let k=0;k<4;k++){
     const a=angle+k*Math.PI/2;
-    batch.face([toScene(u,v,y+top),at(a),at(a+1.25)],[[245,157,39],color,color]);
+    batch.face([toScene(u,v,y+top),at(a),at(a+1.25)],[[176,136,62],color,color]);
     batch.uvs.push(top,threshold,top+.006,threshold,top+.006,threshold);
   }
 }
