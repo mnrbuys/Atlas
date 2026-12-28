@@ -12,16 +12,29 @@
 <body>
 <div id="weather-effects" aria-hidden="true"></div>
 <canvas id="scene" tabindex="0" aria-label="3D map of Great Britain. Drag to pan; scroll to zoom."></canvas>
+<canvas id="survey-layer" hidden aria-hidden="true"></canvas>
 <header class="bar">
   <div class="brand"><span class="mark" aria-hidden="true">✥</span><div><strong>Marches Atlas</strong><small>Great Britain</small></div></div>
   <div id="clock" hidden><strong id="game-date"></strong><div class="time-buttons"><button data-speed="0" aria-label="Pause">Ⅱ</button><button data-speed="1">1×</button><button data-speed="3">3×</button><button data-speed="10">10×</button></div></div>
   <button id="open-ledger" hidden>Settlement ledger</button>
   <a class="return" href="index.html">Classic 2D</a>
 </header>
+<nav id="reserves" hidden aria-label="Settlement resources"></nav>
+<div id="notices" role="status"></div>
 <nav id="drawers" aria-label="Panels"><button data-panel="map">Map &amp; inspection</button><button data-panel="build">Settlement &amp; build</button></nav>
 <main class="panel">
   <fieldset id="controls" disabled>
     <legend>Navigate Atlas</legend>
+    <details id="survey" open>
+      <summary>Minimap &amp; overlays</summary>
+      <canvas id="minimap" width="480" height="244" tabindex="0" aria-label="North-up minimap. Click or use arrow keys to move."></canvas>
+      <div class="button-row"><button id="region" aria-pressed="true">Local</button><button id="island" aria-pressed="false">Britain</button></div>
+      <select id="layer" aria-label="Settlement overlay">
+        <option value="">No overlay</option><option value="soil">Field fertility</option><option value="stock">Resources</option>
+        <option value="owner">Ownership</option><option value="access">Accessibility</option>
+      </select>
+      <small id="layer-key"></small><small id="layer-empty" hidden></small>
+    </details>
     <label for="places">Visit a place</label>
     <select id="places" aria-label="Visit a place"></select>
     <div class="button-row"><button id="atlas-view" aria-pressed="false">Top-down</button><button id="iso-view" aria-pressed="true">Isometric</button></div>
@@ -51,6 +64,7 @@
   </fieldset>
   <section class="inspection">
     <h2 id="inspect-title">Winchester</h2>
+    <div id="site-card" hidden></div>
     <p id="inspect-body">Select a site on the terrain to inspect it.</p>
     <progress id="build-progress" hidden max="100" aria-label="Construction progress"></progress>
     <p id="inspect-live"></p><div id="inspect-actions"></div>
@@ -84,6 +98,7 @@
         <select id="build-category"></select>
         <label for="build-type">Building</label>
         <select id="build-type"></select>
+        <div id="plates" role="group" aria-label="Choose a model"></div>
         <p id="building-facts"></p>
         <div class="button-row"><button id="build-turn">Rotate building</button><span id="build-heading" class="readout">0°</span></div>
         <p id="build-spec" class="spec"></p>
@@ -116,8 +131,11 @@
     </div>
   </fieldset>
   <section id="village-panel" hidden class="inspection">
-    <h2 id="hamlet-name">Hamlet</h2><div id="hamlet-stats"></div><p id="housing-warning" hidden></p>
-    <label for="people">Population</label><select id="people"></select>
+    <h2 id="hamlet-name">Hamlet</h2>
+    <details open><summary>Households &amp; supplies</summary><div id="hamlet-stats"></div><p id="housing-warning" hidden></p>
+    <button class="wide" id="view-queues">Work queues</button></details>
+    <details open><summary>Villagers &amp; families</summary><label for="people">Population</label><select id="people"></select>
+    <button class="wide" id="view-family">Family tree</button></details>
     <button id="find-hamlet" class="wide">Return to hamlet</button>
     <details><summary>Settlement log</summary><p id="hamlet-log"></p></details>
   </section>
@@ -130,9 +148,13 @@
     <p id="save-status" role="status"></p></details>
   </section>
 </aside>
+<dialog id="family" aria-labelledby="family-title">
+  <div class="ledger-head"><div><h2 id="family-title"></h2><small>Family tree · Select a relative to follow their line</small></div><button id="close-family">Close</button></div>
+  <div id="kin"></div><button id="visit-person" class="wide">Inspect villager</button>
+</dialog>
 <dialog id="ledger" aria-labelledby="ledger-title">
   <div class="ledger-head"><div><h2 id="ledger-title">Settlement ledger</h2><small id="ledger-date"></small></div><button id="close-ledger">Close</button></div>
-  <div id="ledger-tabs" class="button-row"><button data-page="stocks">Resources</button><button data-page="production">Production</button><button data-page="storage">Storage</button><button data-page="trade">Trade</button><button data-page="sites">Buildings</button><button data-page="people">Residents</button></div>
+  <div id="ledger-tabs" class="button-row"><button data-page="stocks">Resources</button><button data-page="queues">Queues</button><button data-page="production">Production</button><button data-page="storage">Storage</button><button data-page="trade">Trade</button><button data-page="sites">Buildings</button><button data-page="people">Residents</button></div>
   <input type="search" id="filter-ledger" aria-label="Filter ledger" placeholder="Filter records…">
   <div id="records"></div>
 </dialog>

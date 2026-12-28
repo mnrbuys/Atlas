@@ -152,3 +152,63 @@ dialog small{display:block;color:#bdcabc;line-height:1.5}
 .sky-controls>div{flex:1;min-width:0}
 .sky-controls select{padding:7px 6px;font-size:13px}
 .sky-controls label{margin:0 0 4px}
+
+/* Settlement interface */
+#reserves{position:fixed;z-index:3;inset:88px auto auto 50%;transform:translateX(-50%);display:flex;background:#14241ff5;border:1px solid #bca47199;border-radius:8px;overflow:auto;max-width:calc(100vw - 24px);box-shadow:0 5px 18px #101a1544}
+#reserves button{font-size:12px;display:flex;align-items:center;gap:8px;padding:6px 14px;background:transparent;border:0;border-radius:0;border-right:1px solid #ffffff22;color:#d5ddcd}
+#reserves button:hover{background:#425349}
+#reserves strong{color:var(--gold);font-size:15px;font-variant-numeric:tabular-nums}
+#notices{position:fixed;z-index:3;left:50%;transform:translateX(-50%);bottom:68px;display:grid;gap:4px;max-width:calc(100vw - 20px);pointer-events:none}
+#notices button{background:#142922f5;color:var(--gold);border-color:#ab9264;pointer-events:auto}
+@media(min-width:901px) and (max-width:1310px){
+  .settled .panel,.settled .construction-panel{top:132px;max-height:calc(100dvh - 198px)}
+}
+#survey-layer{position:fixed;inset:0;pointer-events:none;z-index:1}
+#survey{border-block:1px solid var(--line);padding:9px 0;margin-bottom:12px}
+summary{cursor:pointer;color:var(--gold);font-weight:600;font-size:13px}
+#minimap{display:block;width:100%;margin-top:10px;border:1px solid #ac996a;border-radius:4px;cursor:crosshair}
+#layer{margin-top:6px}
+#layer-key{display:flex;flex-wrap:wrap;gap:3px 10px;font-size:11px}
+#layer-key span{margin-top:4px}
+#plates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;max-height:222px;overflow:auto;margin:8px 0;scrollbar-width:thin}
+#plates button{display:flex;flex-direction:column;align-items:stretch;justify-content:start;padding:4px 4px 7px;line-height:1.25;font-size:12px;min-width:0;gap:4px}
+#plates canvas,#matches canvas,#site-card canvas{width:100%;display:block;border-radius:3px;background:radial-gradient(ellipse at center,#f9e8bc,#b49b70)}
+#matches button{display:flex;gap:8px;align-items:center;text-align:left}
+#matches canvas{width:62px}
+#inspect-title{scroll-margin-top:12px}
+#site-card{display:flex;gap:9px;align-items:center;background:#14231e;border:1px solid #756c50;border-radius:5px;margin:8px 0;padding:6px;font-size:13px}
+#site-card canvas{width:46%}
+#site-card small{display:block;color:#ccd9cb;line-height:1.5}
+#village-panel summary{margin-bottom:7px}
+#ledger-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}
+#records progress{display:block;width:min(150px,100%);accent-color:var(--gold);height:9px;margin-top:5px}
+#records>div>div{flex:1;min-width:0;overflow-wrap:anywhere}
+#records h3,#kin h3{font:700 19px Cormorant,Georgia,serif;color:var(--gold);margin:12px 0 4px}
+#family{width:min(800px,95vw)}
+#kin{overflow:auto;max-height:60dvh;margin:12px 0}
+#kin section{text-align:center;position:relative}
+#kin section+section:before{content:"";display:block;width:1px;height:16px;background:#b99b60;margin:5px auto -6px}
+#kin button{display:inline-flex;flex-direction:column;min-height:102px;gap:3px;width:125px;vertical-align:top;margin:3px;padding:6px 3px}
+#kin button span{font-weight:600;display:block;overflow-wrap:anywhere}
+#kin button[aria-pressed=true] small{color:#334635}
+#site-card .portrait,#kin .portrait{width:50px;height:50px;object-fit:cover;object-position:50% 8%;border-radius:50%;border:1px solid #ac9056;background:#f0d8a4}
+@media(max-width:900px){
+  #reserves{inset:96px 6px auto;transform:none;max-width:none}
+  #reserves button{flex:1;flex-direction:column;gap:0;font-size:10px;padding:2px 4px}
+  #reserves strong{font-size:12px}
+  .settled #drawers{top:140px}
+  .settled .panel,.settled .construction-panel{max-height:calc(100dvh - 232px)}
+  #notices{bottom:auto;top:180px;width:max-content}
+  #notices button{padding:5px;min-height:26px}
+  #kin button{width:calc(50% - 8px);max-width:125px}
+  #kin button span{font-size:12px}
+  #ledger-tabs button{padding:3px;font-size:11px}
+  #records>div{flex-wrap:wrap;gap:5px}
+  #records>div>div{flex-basis:100%}
+}
+@media(max-width:900px) and (min-width:701px),(max-width:700px) and (max-height:559px){
+  .settled .panel,.settled .construction-panel{top:180px}
+}
+@media(max-width:700px) and (min-height:560px){
+  .settled .panel,.settled .construction-panel{max-height:min(46dvh,calc(100dvh - 232px))}
+}

@@ -42,6 +42,23 @@ try{
   await page.locator("#placement-confirm").click();
   assert.ok(await page.locator("#founding-panel").isHidden());
   await snap("founded-hamlet");
+  assert.equal(await page.locator("#reserves strong").first().textContent(),"720");
+  assert.ok(await page.locator("#site-card canvas").isVisible());
+  await page.locator("#view-family").click();
+  assert.ok(await page.locator("#kin canvas").count()>1);
+  await snap("family");
+  await page.locator("#kin button").first().click();
+  await page.locator("#close-family").click();
+  for(const layer of ["owner","access","soil","stock",""]){
+    await page.locator("#layer").selectOption(layer);
+    await page.waitForFunction(active=>document.querySelector("#survey-layer").hidden!==active,Boolean(layer));
+    if(layer==="access")await snap("access");
+  }
+  await page.locator("#island").click();
+  await page.locator("#region").click();
+  await page.locator("#minimap").press("ArrowLeft");
+  await page.locator("#find-hamlet").click();
+  await page.locator("#atlas-view").click();
   assert.ok(await page.locator("#inspect-actions button").filter({hasText:/^Inspect /}).count()>0);
   await page.locator("#open-ledger").click();
   assert.match(await page.locator("#records").textContent(),/720 total/);
@@ -64,6 +81,8 @@ try{
   await page.locator("#build-search").fill("bread");
   await page.locator("#matches button").filter({hasText:"Bakery"}).click();
   assert.match(await page.locator("#building-facts").textContent(),/Flour.*Bread/);
+  await page.locator("#plates button").filter({hasText:"Bakery"}).first().click();
+  assert.equal(await page.locator("#plates [aria-pressed=true]").getAttribute("value"),await page.locator("#build-type").inputValue());
   await snap("catalog");
   await page.locator("#build-category").selectOption("housing");await page.locator("#build-type").selectOption("hovel-2x2");
   const house=await findValid("#placement-confirm",[[720,540],[810,530],[640,530],[720,370],[640,370],...nearby]);console.log("House",house);
@@ -71,6 +90,10 @@ try{
   assert.match(await page.locator("#world-count").textContent(),/1 queued/);
   await page.locator("#inspect-tool").click();await page.mouse.click(...house);
   assert.ok(await page.locator("#build-progress").isVisible());
+  await page.locator("#view-queues").click();
+  assert.match(await page.locator("#records").textContent(),/Construction · 1/);
+  await snap("queues");
+  await page.locator("#close-ledger").click();
   await page.locator('[data-speed="10"]').click();
   await page.waitForFunction(()=>!document.querySelector("#world-count").textContent.includes("queued"),{},{timeout:120000});
   await page.locator('[data-speed="0"]').click();

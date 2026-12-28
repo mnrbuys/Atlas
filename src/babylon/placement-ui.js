@@ -1,3 +1,4 @@
+import {thumbnail} from "./illustrations.js";
 import { PLACEMENT_CELL_SIZE as CELL } from "../world/grid.js";
 import { BUILD_CATEGORIES,BUILDINGS,placementHint } from "../systems/BuildingManager.js";
 import { WORKSHOP } from "../systems/Construction.js";
@@ -51,12 +52,13 @@ export function bindPlacementPanel(world,renderer,{onChange=()=>{},onStart=()=>{
         if(grant)return;
         category.value=b.category;populate();selector.value=b.id;newBuilding();selector.focus();
       });
-      matches.append(item);
+      item.prepend(thumbnail(b.id));matches.append(item);
     }
     if(!matches.childElementCount)matches.textContent="No buildings found.";
   });
   function updateSpec(){
     const entry=BUILDINGS[selector.value];if(!entry)return;
+    for(const tile of el("plates").children)tile.setAttribute("aria-pressed",String(tile.value===entry.id));
     const goods=items=>Object.entries(items).map(([name,n])=>n+" "+name).join(" + ");
     const recipe=entry.recipe;
     el("building-facts").textContent=[
@@ -75,6 +77,13 @@ export function bindPlacementPanel(world,renderer,{onChange=()=>{},onStart=()=>{
   function populate(){
     selector.replaceChildren();
     for(const entry of Object.values(BUILDINGS))if(entry.category===category.value&&entry.appearance!=="pasture")option(selector,entry.id,entry.name);
+    const grid=el("plates");grid.replaceChildren();
+    for(const option of selector.options){
+      const tile=document.createElement("button");
+      tile.type="button";tile.value=option.value;tile.append(thumbnail(option.value),option.textContent);
+      tile.onclick=()=>{if(!grant){selector.value=tile.value;newBuilding();}};
+      grid.append(tile);
+    }
     newBuilding();
   }
   function updateHistory(){
@@ -258,7 +267,7 @@ export function bindPlacementPanel(world,renderer,{onChange=()=>{},onStart=()=>{
   function setAvailable(value){
     available=value;
     for(const button of document.querySelectorAll(".tool-tabs button"))button.disabled=button.dataset.mode!=="inspect"&&(!value&&!(grant&&button.dataset.mode==="building"));
-    el("catalog").hidden=category.disabled=selector.disabled=Boolean(grant);
+    el("plates").hidden=el("catalog").hidden=category.disabled=selector.disabled=Boolean(grant);
     if(!value&&!grant)setMode("inspect");
   }
   populate();updateHistory();el("placement-controls").disabled=false;
