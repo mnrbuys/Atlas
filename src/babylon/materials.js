@@ -1,3 +1,4 @@
+import {buildingTexture} from "./building-kit.js";
 import { MAP_WIDTH,MAP_HEIGHT,TERRAIN_WIDTH,TERRAIN_HEIGHT } from "../config.js";
 import { makeAtlasPixels,makeDetailPixels,DEEP_SEA_RGB } from "./terrain-data.js";
 
@@ -52,6 +53,7 @@ export function createAtlasMaterials(B,scene,terrain) {
   props.diffuseColor=new B.Color3(1,1,1);
   props.specularColor=new B.Color3(.025,.025,.025);
   props.backFaceCulling=false;
+  const architecture=createBuildingMaterial(B,scene);
   const ground=new B.StandardMaterial("Road and field geometry",scene);
   ground.diffuseColor=new B.Color3(1,1,1);ground.specularColor=new B.Color3(.008,.008,.008);
   ground.backFaceCulling=false;
@@ -64,5 +66,15 @@ export function createAtlasMaterials(B,scene,terrain) {
     attributes:["position","color"],uniforms:["worldViewProjection","time","span"]
   });
   water.backFaceCulling=false;water.setFloat("time",0);water.setFloat("span",20);
-  return {earth,props,ground,ocean,water};
+  return {earth,props,architecture,ground,ocean,water};
+}
+
+export function createBuildingMaterial(B,scene){
+  const architecture=new B.StandardMaterial("English settlement surfaces",scene);
+  architecture.backFaceCulling=false;
+  architecture.twoSidedLighting=true;
+  architecture.specularColor=B.Color3.Black();
+  architecture.diffuseTexture=B.RawTexture.CreateRGBATexture(buildingTexture(),512,256,scene,true,false,B.Texture.TRILINEAR_SAMPLINGMODE);
+  architecture.diffuseTexture.anisotropicFilteringLevel=4;
+  return architecture;
 }
