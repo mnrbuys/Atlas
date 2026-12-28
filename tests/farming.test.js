@@ -1,4 +1,5 @@
 import test from "node:test";
+import { provisionHeat } from "./settlement-fixtures.js";
 import assert from "node:assert/strict";
 import { BuildingManager, BUILDINGS } from "../src/systems/BuildingManager.js";
 import { FieldManager } from "../src/systems/FieldManager.js";
@@ -6,7 +7,7 @@ import { Villagers } from "../src/systems/Villagers.js";
 import { farmRows } from "../src/systems/FarmWork.js";
 import { fieldCells } from "../src/systems/field-shape.js";
 import { project, unproject } from "../src/world/grid.js";
-import { makeFootpaths } from "../src/systems/Footpaths.js";
+import { makeFootpaths, WALK_SPEED } from "../src/systems/Footpaths.js";
 import { harvestCount } from "../src/render/harvest-art.js";
 
 function setup() {
@@ -23,6 +24,8 @@ function setup() {
   sites[5].inventory.output.Bread = 6;
   const sim = new Villagers(land,[{name:"Winchester",sites}]);
   const [v] = sim.villages;
+  // Keep all three households heated through the second winter.
+  provisionHeat(v,land.tick,600,3);
   const farm = land.create("small-farmhouse",7,0);
   const [worker] = v.workers(farm);
   const field = fields.create({u0:7,v0:1,u1:8,v1:2});
@@ -99,9 +102,9 @@ test("field inventory survives a missing or full granary and later delivery cons
   assert.equal(field.crop,"barley");
   const bin = land.create("small-granary",9,1);
   bin.inventory.output.Flax = BUILDINGS[bin.type].capacity-1;
-  sim.advance(300.18);
+  sim.advance(300+1.5/WALK_SPEED);
   assert.equal(worker.farmTask.action,"Carrying");
-  sim.advance(300.30);
+  sim.advance(300+2.5/WALK_SPEED);
   assert.ok(worker.farmTask.unloading > 0);
   assert.equal(field.produce,amount);
   assert.equal(bin.inventory.output.Barley,undefined);
@@ -150,7 +153,7 @@ test("farmers bypass unreachable storage and retry an interrupted delivery",()=>
   const open = land.create("granary",10,1);
   const route = fields.path;
   fields.path = (from,to)=>to===blocked ? [] : route(from,to);
-  sim.advance(245.18);
+  sim.advance(245+1.5/WALK_SPEED);
   assert.equal(worker.farmTask.bin,open);
   assert.equal(worker.farmTask.action,"Carrying");
   land.demolish(open);
@@ -235,7 +238,7 @@ test("amending a harvested field retains waiting produce and reroutes pickup",()
   sim.advance(245);
   const grain = field.produce;
   const bin = land.create("small-granary",9,1);
-  sim.advance(245.18);
+  sim.advance(245+1.5/WALK_SPEED);
   assert.equal(worker.farmTask.action,"Carrying");
   assert.ok(fields.amend(field,{u0:7,v0:1,u1:7.5,v1:1.5}));
   assert.equal(worker.farmTask,null);
@@ -309,20 +312,22 @@ test("a farmer carrying grain detours around new construction without restarting
   fields.path = makeFootpaths(land,new EventTarget(),{distance:()=>9},{distance:()=>10},
     ()=>true);
   const bin = land.create("granary",12,1);
-  sim.advance(247);
+  // Wait for pickup on the real gated path, then obstruct the delivery leg.
+  for(let day=246;day<=255 && worker.farmTask?.action!=="Carrying";day++) sim.advance(day);
+  const pickup=land.tick;
   const task = worker.farmTask;
   assert.equal(task.action,"Carrying");
   const {position,path,travel} = task;
   const [u,v] = unproject(...path[Math.floor(path.length/2)]);
   const obstruction = land.create("bakery",Math.floor(u*8)/8,Math.floor(v*8)/8);
   assert.ok(obstruction);
-  sim.advance(247.001);
+  sim.advance(pickup+.001);
   assert.equal(worker.farmTask,task);
   assert.ok(task.travel > travel && task.travel < travel+.01);
   assert.ok(Math.hypot(task.position[0]-position[0],task.position[1]-position[1]) < .1);
   assert.notDeepEqual(task.path,path);
   for (const point of task.path) assert.notEqual(land.buildingAt(...unproject(...point)),obstruction);
-  sim.advance(280);
+  sim.advance(300);
   assert.equal(bin.inventory.output.Barley,harvest);
   assert.equal(field.produce,0);
 });

@@ -95,16 +95,31 @@ test("a road can bridge a river but cannot use its mouth to span coastal water",
   }
 });
 
-test("pedestrians avoid a wet inlet between dry cells unless a bridge crosses it", () => {
+test("a painted deck without a connected ramp cannot open a wet inlet", () => {
   const buildings = Object.assign(new EventTarget(), {buildingAt: () => null});
-  const events = new EventTarget();
-  let deck = false;
-  const paths = makeFootpaths(buildings, events, {bridgeAt: () => deck},
+  const paths = makeFootpaths(buildings, new EventTarget(), {bridgeAt: () => true},
     water({coast: x => Math.abs(x - 8) - 4}), () => true);
   assert.deepEqual(paths([0, 0], [.5, 0]), []);
-  deck = true;
-  events.dispatchEvent(new Event("roadplaced"));
-  assert.ok(paths([0, 0], [.5, 0]).length > 0);
+});
+
+test("pedestrians cross a river only along a built bridge and its ramps", () => {
+  const buildings = Object.assign(new EventTarget(), {buildingAt: () => null});
+  // Stay within this finite test reach so walkers cannot go around its ends.
+  const waterways = water({river:true}), landAt = x => Math.abs(x)<36;
+  const roads = makeRoadPainter([], waterways, landAt);
+  const manager = new RoadManager();
+  manager.configure({existing:[],waterways,landAt,prepare:roads.prepare,obstacle:()=>""});
+  const paths = makeFootpaths(buildings,manager,roads,waterways,landAt);
+  const banks = [unproject(0,-70),unproject(0,70)];
+  assert.deepEqual(paths(...banks),[]);
+  const crossing = manager.place(banks,Road.GRAVEL,false);
+  assert.equal(crossing.reason,"");
+  const route = paths(...banks);
+  assert.ok(route.some(([x,y])=>waterways.waterDistance(x,y)<0));
+  assert.ok(route.every(([x])=>x===0), "cross on the bridge centreline");
+  assert.deepEqual(paths(banks[1],banks[0]),[...route].reverse());
+  for(const section of crossing.road.sectionList)manager.demolish(section);
+  assert.deepEqual(paths(...banks),[]);
 });
 
 test("a finished quay is a walkway across water, but not while it is being built", () => {
