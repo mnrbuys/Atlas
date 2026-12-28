@@ -10,7 +10,8 @@ import { bindPlacementPanel } from "./placement-ui.js";
 import { ROAD_SURFACES } from "../world/roads.js";
 import { createGameSession } from "./game-session.js";
 import { bindGameplayUI } from "./game-ui.js";
-import { Calendar } from "../systems/Calendar.js";
+import { lightingModes } from "./sky.js";
+import { Calendar,DAYS_PER_MONTH } from "../systems/Calendar.js";
 import { Weather,CONDITIONS,makeWeatherEffects } from "../systems/Weather.js";
 import { contourInterval } from "./map-overlays.js";
 import { surveyRivers,classes } from "../world/river-navigation.js";
@@ -181,7 +182,33 @@ async function start() {
   if(query.get("place")==="atlas")fitAtlas();else placeAt(query.get("place")||"winchester");
   if(query.get("place")&&!places.some(p=>p.id===query.get("place"))&&query.get("place")!=="atlas")placeAt("winchester");
   el("sandbox-note").hidden=!sandbox;
-  if(sandbox){renderer.setEnvironment(calendar,{strength:0});return;}
+  const lighting=el("lighting"),preset=query.get("lighting");
+  if(lightingModes.includes(preset))lighting.value=preset;
+  if(sandbox){
+    // Preview seasons on a separate calendar. The actual settlement stays paused.
+    if(lighting.value==="auto")lighting.value="day";
+    lighting.options[0].remove();
+    const season=el("scene-season"),preview=new Calendar();
+    el("season-preview").hidden=false;
+    const months={spring:4,summer:7,autumn:10,winter:1};
+    const selected=query.get("season");
+    let previewing=Object.hasOwn(months,selected);
+    season.value=String(months[previewing?selected:calendar.period.season]);
+    const apply=()=>{
+      if(previewing)preview.restore((Number(season.value)-.5)*DAYS_PER_MONTH,0);
+      const winter=previewing&&season.value==="1";
+      renderer.setEnvironment(previewing?preview:calendar,winter?{type:"snow",strength:.72}:{strength:0},lighting.value);
+    };
+    season.addEventListener("change",()=>{
+      previewing=true;
+      apply();
+    });
+    lighting.addEventListener("change",apply);
+    apply();return;
+  }
+  const reduced=matchMedia("(prefers-reduced-motion: reduce)");
+  const labelAuto=()=>lighting.options[0].textContent=reduced.matches?"Auto · daylight":"Automatic";
+  labelAuto();reduced.addEventListener("change",labelAuto);
   for(const id of ["clock","founding-panel","save-panel","population-total","weather-label","district-overlay-label","contour-label","navigation-label"])el(id).hidden=false;
   syncFounding();
   gameUI=bindGameplayUI(world,session,renderer,placement,{inspect,showPanel,onChange:()=>{surveyView(session.village?.name??"Loaded game","Restored Atlas settlement.");syncFounding();renderer.refreshSimulation();}});
@@ -242,11 +269,12 @@ async function start() {
     // Like the original, hidden tabs and the pre-founding screen do not advance.
     session.advance(elapsed,!document.hidden&&!placement.editing&&!el("ledger").open);weather.update(calendar.tick,calendar.month);
     const view=renderer.getView(),local=weather.sample(view.u,view.v);
-    renderer.setEnvironment(calendar,local);renderer.updatePeople(calendar.tick);
+    const daylight=renderer.setEnvironment(calendar,local,lighting.value);
+    renderer.updatePeople(calendar.tick);
     effects.draw(local,now,elapsed,calendar.speed>0&&!document.hidden&&!matchMedia("(prefers-reduced-motion: reduce)").matches);
     if(now-lastUpdate>=300){
       lastUpdate=now;renderer.refreshSimulation();updateCount();gameUI.update();gameUI.autosave();
-      el("weather-label").textContent=CONDITIONS[local.type].label+" · "+calendar.period.stage;
+      el("weather-label").textContent=CONDITIONS[local.type].label+" · "+calendar.period.stage+" · "+daylight;
     }
     requestAnimationFrame(frame);
   }

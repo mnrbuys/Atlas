@@ -1,3 +1,4 @@
+import { surfaceNoise } from "./sky.js";
 import {buildingTexture} from "./building-kit.js";
 import { MAP_WIDTH,MAP_HEIGHT,TERRAIN_WIDTH,TERRAIN_HEIGHT } from "../config.js";
 import { makeAtlasPixels,makeDetailPixels,DEEP_SEA_RGB } from "./terrain-data.js";
@@ -23,17 +24,10 @@ varying vec2 vFlow;
 uniform float time;
 uniform float span;
 uniform vec3 eye;
-float lattice(vec2 p){
-  vec3 v=fract(p.xyx*vec3(.1031,.1030,.0973));
-  v+=dot(v,v.yzx+33.33);
-  return fract((v.x+v.y)*v.z);
-}
-float noise2d(vec2 p){
-  vec2 a=floor(p),s=fract(p);
-  s=s*s*(3.-2.*s);
-  return mix(mix(lattice(a),lattice(a+vec2(1,0)),s.x),
-             mix(lattice(a+vec2(0,1)),lattice(a+vec2(1,1)),s.x),s.y);
-}
+uniform vec3 sunRay;
+uniform vec3 lightTint;
+uniform float sunset;
+${surfaceNoise}
 float ripple(vec2 p){
   p+=vec2(.16,-.07)*(noise2d(p*4.)-.5);
   float a=p.x*24.+p.y*15.+sin(p.y*9.+p.x*3.)*2.;
@@ -56,14 +50,16 @@ void main(void){
   vec3 reflected=reflect(-eye,normal);
   float fresnel=.035+.6*pow(1.-max(0.,dot(eye,normal)),3.);
   vec3 sky=mix(vec3(.92,.88,.77),vec3(.44,.65,.84),clamp(reflected.y,0.,1.));
-  float glint=pow(max(0.,dot(reflected,normalize(vec3(-.68,1.,.55)))),45.);
+  float glint=pow(max(0.,dot(reflected,-sunRay)),45.);
   vec3 color=mix(vColor.rgb*(1.+.095*w*detail),sky,fresnel*detail)+vec3(.115,.108,.085)*glint*detail*(.54+chop);
   float foam=rapid*smoothstep(.24,.84,w);
   if(!channel&&vFlow.y< -3.5){
     float crest=sin(26.*vFlow.x+time*2.35+w*1.2+chop*2.);
     foam=(1.-smoothstep(.025,.41,vFlow.x))*smoothstep(.39,.93,crest);
   }
-  gl_FragColor=vec4(mix(color,vec3(.85,.91,.86),.77*foam*detail),1.);
+  color=mix(color,vec3(.85,.91,.86),.77*foam*detail)*lightTint;
+  color+=vec3(.17,.078,.033)*sunset*detail*smoothstep(.14,1.04,w+chop);
+  gl_FragColor=vec4(color,1.);
 }`;
 
 export function createAtlasMaterials(B,scene,terrain) {
@@ -95,9 +91,12 @@ export function createAtlasMaterials(B,scene,terrain) {
   ocean.emissiveColor=B.Color3.FromArray(DEEP_SEA_RGB.map(x=>x/255));
   ocean.specularColor=B.Color3.Black();
   const water=new B.ShaderMaterial("Atlas moving water",scene,{vertexSource:waterVertex,fragmentSource:waterFragment},{
-    attributes:["position","color","uv"],uniforms:["worldViewProjection","time","span","eye"]
+    attributes:["position","color","uv"],uniforms:["worldViewProjection","time","span","eye","lightTint","sunRay","sunset"]
   });
   water.backFaceCulling=false;water.setFloat("time",0);water.setFloat("span",20);
+  water.setVector3("lightTint",new B.Vector3(1,1,1));
+  water.setVector3("sunRay",new B.Vector3(.68,-1,-.55).normalize());
+  water.setFloat("sunset",0);
   return {earth,props,architecture,ground,ocean,water};
 }
 

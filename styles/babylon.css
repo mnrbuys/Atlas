@@ -147,3 +147,8 @@ dialog small{display:block;color:#bdcabc;line-height:1.5}
 .stock-order label{min-width:0;margin:0}
 .receipt{padding:6px 0 10px;color:#b8e3ac}
 @media(max-width:560px){.stock-order{grid-template-columns:1fr}#ledger-tabs button{font-size:11px;padding:4px}}
+
+.sky-controls{display:flex;gap:8px;margin-top:12px}
+.sky-controls>div{flex:1;min-width:0}
+.sky-controls select{padding:7px 6px;font-size:13px}
+.sky-controls label{margin:0 0 4px}

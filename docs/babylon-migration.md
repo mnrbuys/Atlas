@@ -16,6 +16,14 @@ Serve the repository root over HTTP using an existing browser-hosted preview. No
 
 The earlier no-clock placement environment remains available at `babylon.html?sandbox=1`; changes there are temporary and Undo last is intentionally confined to that mode. `?place=atlas` opens the national overview. `?speed=0` starts the clock paused. Existing location navigation remains available.
 
+## Lighting and seasons
+
+Under **Navigate Atlas**, select **Lighting** to switch between automatic light, dawn, daylight, dusk and night. One visual cycle takes 90 game days (4½ minutes at 1× or 27 seconds at 10×). The cycle follows the calendar tick, including pause and reload. A fixed lighting choice lasts for the current page session. Reduced motion holds automatic lighting at daylight.
+
+Local weather affects light, wet surfaces and snow. Snow cover reflects the season and current weather. Occupied homes and houses in the original towns show warm windows at close range after dusk. These effects leave production, fuel use and work schedules unchanged.
+
+In the [paused sandbox](../babylon.html?sandbox=1), use **Season** and **Lighting** independently. Try [autumn at dusk](../babylon.html?sandbox=1&season=autumn&lighting=dusk) or [a snowy night](../babylon.html?sandbox=1&season=winter&lighting=night). The season selector changes a preview calendar only.
+
 ## Architecture and renderer separation
 
 | Module | Role |
@@ -27,6 +35,7 @@ The earlier no-clock placement environment remains available at `babylon.html?sa
 | `src/babylon/terrain-data.js`, `water-geometry.js`, `materials.js` | DEM, bounded LOD meshes, shorelines, standing water, detail textures, lighting and animated water |
 | `src/babylon/geometry.js`, `architecture.js` | Batches roads and bridge decks, field stages and livestock, vegetation, construction phases and original procedural building models |
 | `src/babylon/people.js` | 3D residents anchored to real model construction/farm task positions; idle errands use the same path network |
+| `src/babylon/sky.js` | Solar direction, light colours, snow shading and window light |
 | `src/babylon/renderer.js` | Babylon engine, shadows, weather/season tint, historical realm/district lines, contours, navigable river classes, terrain/character picking, camera, mesh invalidation |
 | `src/babylon/placement.js`, `placement-ui.js`, `placement-geometry.js` | Original manager validation and commits, founding grant, gardens/field amendment, visual draft overlays |
 | `src/babylon/main.js` | Browser entry point, renderer-independent session and controls |
@@ -45,8 +54,8 @@ This packages the original runtime and all geographic assets, verifies the SHA-2
 
 ## Verification
 
-- The 43 Babylon tests cover founding, construction, housing, farming, production, trade, save compatibility, seasonal survival, building geometry and terrain.
-- All 198 tests pass with `node --test`. The simulation scenarios allow for four walking steps per day, ramp-connected bridges, workshop deliveries and seasonal heating. The separate winter survival tests cover settlements with and without fuel.
+- The Babylon tests cover founding, construction, housing, farming, production, trade, save compatibility, seasonal survival, building geometry and terrain.
+- All 206 tests pass with `node --test`. The simulation scenarios allow for four walking steps per day, ramp-connected bridges, workshop deliveries and seasonal heating. The separate winter survival tests cover settlements with and without fuel.
 - `node tools/check-babylon-world.mjs`: original shipped world builds (8 towns, 164 buildings, 56 plots and 2,371 road sections); mesh geometry is finite.
 - The static package was generated and the engine checksum verified. The branch-only GitHub Actions workflow builds and uploads the preview artifact without publishing Pages. Its first run completed successfully.
 - `node tools/check-babylon-browser.mjs` and `node tools/check-babylon-placement-browser.mjs` passed again in Chromium with SwiftShader: geographic navigation, inspection, shader compilation, invalid sites, rotated placement, construction reservation, plot/road placement and temporary undo. `node tools/check-babylon-game-browser.mjs` passed the initial live browser playthrough (99 original historical districts, founding in Hampshire, eight settlers, free workshop, first house constructed by the real workers, pause, local save and reload). An extended real-browser pass also completed, including isometric view, contour overlay, historical boundaries and 252 charted navigable routes, with no page errors.
