@@ -1,3 +1,4 @@
+import { bindAmbience } from "./ambience.js";
 import { bindPanels,mapShortcuts } from "./interface.js";
 import { northAngle } from "./map-gesture.js";
 import { fieldPoly } from "../systems/field-shape.js";
@@ -101,7 +102,10 @@ async function start() {
       el("inspect-title").textContent="Great Britain";
       el("inspect-body").textContent="Original Atlas geography. Choose a settlement or zoom in to inspect the terrain.";
     }
-  },{onPerformance});
+  },{onPerformance,ambience:bindAmbience(el("ambience"),el("ambience-volume"),world)});
+  const nature=el("show-nature");
+  renderer.showNature(nature.checked);
+  nature.addEventListener("change",()=>renderer.showNature(nature.checked));
   const overview=document.createElement("option");
   overview.value="atlas";overview.textContent="Great Britain — atlas overview";select.append(overview);
   const survey=document.createElement("option");survey.value="survey";survey.textContent="Current survey view";select.append(survey);

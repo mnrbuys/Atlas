@@ -352,7 +352,7 @@ export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>hei
       }
     }
   }
-  buildHabitat(terrain,bounds,world,height,props,leaves);
+  buildHabitat(terrain,bounds,world,height,props,leaves,layers?.meadow);
   return {ground,props};
 }
 

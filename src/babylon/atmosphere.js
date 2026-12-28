@@ -49,6 +49,8 @@ export function createAtmosphere(B,scene,{sun,sky,shadows,earth,ground,details,a
   update({month:3,monthProgress:0});
   return {
     update,
+    get time(){return time;},
+    get state(){return state;},
     get changed(){return changed;},
     get sunMoved(){return sunMoved;},
     draw(camera,span,flat,dt,reduced){

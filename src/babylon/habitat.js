@@ -1,3 +1,4 @@
+import { meadowCell, tuft } from "./meadow.js";
 import { Biome, MAP_WIDTH, MAP_HEIGHT, WOODLAND_BIOMES } from "../config.js";
 import { hash, perlin } from "../math.js";
 import { project } from "../world/grid.js";
@@ -67,7 +68,7 @@ function representative(i,j,skip){
   return [i,j];
 }
 
-export function buildHabitat(terrain,bounds,world,height,props,leaves) {
+export function buildHabitat(terrain,bounds,world,height,props,leaves,meadow) {
   const {buildings,fields,waterways}=world;
   const detail=bounds.step<=.25,skip=detail?1:bounds.step<=.5?2:bounds.step<=1?4:8;
   const cell=.25,stride=cell*skip,water={};
@@ -81,7 +82,8 @@ export function buildHabitat(terrain,bounds,world,height,props,leaves) {
       if(!land&&(!detail||terrain.seaDepth?.[id]>15||terrain.lakeDistance?.[id]<-15))continue;
       const near=(terrain.streamDistance?.[id]??100)<35||(terrain.coast?.[id]??100)<35||
         (terrain.lakeDistance?.[id]??100)<35||terrain.pond?.[id];
-      const grass=detail&&hash(i,j,5)>.945&&biome!==Biome.MOUNTAIN&&biome!==Biome.CRAG;
+      const tuftHere=meadow&&meadowCell(biome,i,j,bounds.step);
+      const grass=tuftHere||detail&&hash(i,j,5)>.945&&biome!==Biome.MOUNTAIN&&biome!==Biome.CRAG;
       if(!(land&&(wood||grass))&&!(detail&&near&&waterways?.sampleSurface))continue;
       if(near&&waterways){
         const [x,y]=project(u,v);
@@ -100,7 +102,8 @@ export function buildHabitat(terrain,bounds,world,height,props,leaves) {
       if(gap&&(!detail||hash(i,j,12)>.37))continue;
       if(buildings.buildingAt(u,v)||fields.fieldAt(u,v)||world.nearRoad(u,v))continue;
       const y=height(u,v);
-      if(wood&&!gap)tree(props,leaves,u,v,y,biome,i,j,detail,patch);
+      if(tuftHere)tuft(meadow,u,v,y,i,j,patch,biome,bounds.step<=.125);
+      else if(wood&&!gap)tree(props,leaves,u,v,y,biome,i,j,detail,patch);
       else if(gap||hash(i,j,5)>.991){
         const r=gap?.046+.047*hash(i,j,132):.04;
         leaves.canopy(u,v,y+r*.57,r,r*.91,r*.79,[89,116,57],i+j,6,3,.35);

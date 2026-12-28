@@ -290,6 +290,15 @@ export function buildArchitecture(batch,site,height,step,rotor=null,lod=step<=.1
     tile:stall?LINEN:wind||stone?SHINGLE:REED
   });
   if(phase)return;
+  if(batch.hearth){
+    const source=(a,b,c)=>batch.hearth(site,k.point(a,b,c),k.scale);
+    if(def.category==="housing"){
+      const across=w*k.w>d*k.d;
+      source(across?x-.11:x,across?centre:centre-.11,y+h+rise+.016);
+    }
+    if(["tavern","brew-house","smokehouse"].includes(type))source(0,z,y+h+rise+.092);
+    k.oven=source;
+  }
   if(lod>0){
     // The roof opening sits above the hearth or drying floor. No tall
     // domestic brick chimney stacks or glazed Tudor dormers.

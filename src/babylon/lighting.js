@@ -38,6 +38,7 @@ export function lightingAt(month,progress,weather={},light="daylight"){
     lamps:night?1:evening?.63:0,
     leaves:[1+.12*spring+.23*autumn,1+.09*spring-.085*autumn,1-.17*spring-.22*autumn],
     earth:[1+.05*spring-.07*winter,1-.14*autumn,1-.22*autumn-.09*spring],
+    bloom:clamp(1.2-1.55*cold-autumn,0,1)*(1-snow),
     winter,autumn,snow,wet,storm
   };
 }

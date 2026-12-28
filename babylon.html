@@ -63,6 +63,11 @@
       </div>
       <p id="season-note" class="note">Season and weather follow the calendar and your location.</p>
     </details>
+    <label class="check"><input type="checkbox" id="show-nature" checked> Meadows, wildlife &amp; smoke</label>
+    <div class="sound-controls">
+      <button id="ambience" type="button" aria-pressed="false">Sound off</button>
+      <input id="ambience-volume" type="range" aria-label="Ambient volume" min="0" max="100" value="50" disabled>
+    </div>
     <label id="contour-label" class="check" hidden><input type="checkbox" id="contour-overlay"> Elevation contours <small id="contour-interval"></small></label>
     <label id="navigation-label" class="check" hidden><input type="checkbox" id="navigation-overlay"> River navigation</label>
     <div id="navigation-options" hidden><select id="navigation-river" aria-label="Navigable river"><option>Surveying routes…</option></select><p id="navigation-summary" class="spec"></p><div id="navigation-limits" class="button-row"></div></div>

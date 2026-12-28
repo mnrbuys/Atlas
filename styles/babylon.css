@@ -290,3 +290,7 @@ body[data-panel="build"] .panel,body[data-panel="map"] .construction-panel,body[
   #needle{transition:transform .15s ease-out}
   #dock button{transition:background-color .12s ease-out}
 }
+.sound-controls{display:flex;align-items:center;gap:12px;margin-top:8px}
+.sound-controls button{min-width:98px}
+.sound-controls input{min-width:0;flex:1;height:36px;accent-color:var(--gold);cursor:pointer}
+.sound-controls input:disabled{opacity:.45;cursor:default}

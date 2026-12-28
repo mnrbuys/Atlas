@@ -16,6 +16,19 @@ Serve the repository root over HTTP using an existing browser-hosted preview. No
 
 The earlier no-clock placement environment remains available at `babylon.html?sandbox=1`; changes there are temporary and Undo last is intentionally confined to that mode. `?place=atlas` opens the national overview. `?speed=0` starts the clock paused. Existing location navigation remains available.
 
+## Step 8 — environmental detail and immersion
+
+Open **Map** to toggle **Meadows, wildlife & smoke**. Select **Sound off** to start the ambient mix and adjust the volume beside it. Sound starts off each time the page opens. The browser fetches and decodes three bundled MP3 loops on first use. Returning to a hidden tab resumes the mix only if you left it enabled.
+
+- Grass and wildflowers share the habitat checks for dry ground, roads, plots and building footprints. Their positions stay fixed as the camera moves. Wind follows the clouds. Blossoms recede in autumn and grass shortens in snow.
+- Rooks circle inland. Gulls appear around coasts, estuaries and lakes. Flights stop at night, in strong storms and in heavy snow.
+- Completed homes with residents and working ovens emit drifting smoke. Historic town hearths also burn in the sandbox. Production advances heat workshops, then the smoke fades after a short idle period.
+- Birdsong follows daylight and weather. Running water follows the camera’s distance from the nearest channel. Showers and storms add rain. The mix fades to silence as you zoom out.
+
+Meadows use one non-pickable batch per detailed chunk. A single flock mesh covers nine nearby cells, and one transparent mesh carries up to 16 plumes. Pausing holds the animation clock. The system reduced-motion preference stops the breeze and hides the birds and smoke. The display and sound settings do not change simulation rules or saves.
+
+Try `babylon.html?sandbox=1&month=5&light=morning&weather=clear`. Follow the river in Winchester, then switch to a January night with snow in **Light & weather**. In a live game, try building over a meadow and pausing production at a bakery. For device checks, confirm that muting, backgrounding and returning to the page work in the target browser. Automated audio tests use a Web Audio test double.
+
 ## Step 7 — interface, camera and gameplay
 
 The command bar keeps camera and placement controls on the map. **Map** opens places and inspection. **Hamlet** opens founding, tool options, the population and saved games. Wide layouts can show both panels. At 900 CSS pixels or less, one panel opens at a time. Choose the same panel again to close it. Select **?** to see controls and pause the live game while reading.
@@ -81,7 +94,7 @@ node tools/check-babylon-actors.mjs
 node --expose-gc tools/bench-babylon.mjs
 ```
 
-The Step 7 run passed 232 tests. Camera checks exercise wheel zoom in both projections, north, rotation and recovery after an overview. The world check loaded eight towns, 164 buildings, 56 plots and 2,371 road sections. The streaming check covers detail changes inside a single terrain window, independent mill production and pause, shadow reuse and interrupted zooms. Actor checks cover 8, 100 and 400 residents. NullEngine benchmarks measure CPU work and heap use. Measure frame rates on actual devices using `?perf=1`.
+The Step 8 run passed 239 tests. Camera checks exercise wheel zoom in both projections, north, rotation and recovery after an overview. The world check loaded eight towns, 164 buildings, 56 plots and 2,371 road sections. The streaming check covers detail changes inside a single terrain window, independent mill production and pause, shadow reuse and interrupted zooms. Actor checks cover 8, 100 and 400 residents. NullEngine benchmarks measure CPU work and heap use. Measure frame rates on actual devices using `?perf=1`.
 
 ### Browser checks
 

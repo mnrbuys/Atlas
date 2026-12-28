@@ -34,6 +34,7 @@ function pile(k,x,z,w,col,n=3){
   for(let i=0;i<n;i++)k.box(x,z,i*.044,w-i*.025,.134,.041,tone(col,i%2?.84:1),BOARD);
 }
 function furnace(k,x,z,r,h,col){
+  k.oven?.(x,z,h);
   const {round,box,scale,d}=k;
   round(x,z,0,r,h*.55,col,r*.91);
   round(x,z,h*.55,r*.92,h*.45,tone(col,.86),r*.45,10,shade);

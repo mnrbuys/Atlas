@@ -189,6 +189,30 @@ try{
   renderer.fit();settle();renderer.restoreView(view);settle();
   assert.deepEqual(renderer.getView(),view);
   console.log("Pointer zoom in both projections, rotation, north and camera recovery OK");
+
+  const meadow=scene.meshes.find(m=>m.name.startsWith("meadow:"));
+  const birds=scene.getMeshByName("birds");
+  assert.ok(meadow?.isVisible&&!meadow.isPickable&&birds?.isEnabled()&&!birds.isPickable);
+  renderer.showNature(false);settle();
+  assert.ok(!meadow.isVisible&&!birds.isEnabled());
+  renderer.showNature(true);settle();
+  assert.ok(meadow.isVisible&&birds.isEnabled());
+  sites.push({id:7,type:"hovel-2x3",rotation:0,npcTown:"York",
+    ...buildingFootprint("hovel-2x3",100,100,0,false)});
+  buildings.dispatchEvent(new Event("appearancechange"));settle();
+  const smoke=scene.getMeshByName("smoke");
+  assert.equal(smoke.getTotalIndices(),60);
+  assert.ok(!smoke.isPickable);
+  renderer.setEnvironment(calendar,weather("clear"),"night");renderer.renderFrame();
+  assert.ok(!birds.isEnabled()&&smoke.isEnabled());
+  reduced.matches=true;renderer.renderFrame();
+  assert.ok(!smoke.isEnabled());
+  reduced.matches=false;
+  renderer.setEnvironment(calendar,weather("storm"));renderer.renderFrame();
+  assert.ok(!birds.isEnabled()&&smoke.isEnabled());
+  renderer.fit();settle();
+  assert.ok(!birds.isEnabled()&&smoke.isDisposed()&&meadow.isDisposed());
+  console.log("Meadow streaming, hearths, flocks, weather and motion controls OK");
 }finally{
   renderer.dispose();
   assert.equal(scene.meshes.length,0);

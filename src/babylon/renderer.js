@@ -1,3 +1,4 @@
+import { createNature } from "./nature.js";
 import { mapGesture, pinchView, wheelZoom, TILT, NORTH } from "./map-gesture.js";
 import { MAP_WIDTH, MAP_HEIGHT } from "../config.js";
 import { clamp } from "../math.js";
@@ -79,6 +80,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     const Index=indexType(data.positions.length/3);
     vd.indices=data.indices instanceof Index?data.indices:new Index(data.indices);
     if(data.uvs)vd.uvs=new Float32Array(data.uvs);
+    if(data.uvs2)vd.uvs2=new Float32Array(data.uvs2);
     if(data.colors)vd.colors=data.colors instanceof Float32Array?data.colors:new Float32Array(data.colors);
     if(data.normals)vd.normals=new Float32Array(data.normals);
     else if(material instanceof B.StandardMaterial){
@@ -96,6 +98,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   }
   const foliage=details.clone("Deciduous leaves");
   const atmosphere=createAtmosphere(B,scene,{sun,sky,shadows,earth,ground,details,architecture,foliage,water,ocean});
+  const nature=createNature(B,scene,terrain,world,mesh);
   const reducedMotion=globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
   const people=createPeople(B,scene,world,(u,v)=>meshHeightAt(sampler.ground,u,v,activeStep??.125));
   const signatures=new WeakMap();let districtLines=[],districtMesh=null,districtVisible=false,districtKey="";
@@ -106,6 +109,9 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   function rebuildDecoration(entry,enabled,h=cacheTerrainGrid(entry.bounds,sampler.ground)) {
     const c=entry.bounds;
     const leaves=new FoliageBatch(),structures=new BuildingBatch(),rotors=[];
+    entry.hearths=[];
+    const meadow=new Batch();meadow.uvs=[];
+    structures.hearth=(site,point,scale)=>entry.hearths.push({site,point,scale});
     const rotor=(site,centre,axis)=>{
       const data=new Batch();
       rotors.push({site,centre,axis,data});
@@ -118,8 +124,14 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
       entry.levels.set(site,level);
       return level;
     };
-    const {ground:roads,props}=buildDecorationLayers(terrain,c,viewWorld,h,{leaves,rotor,architecture:structures,lod});
+    const {ground:roads,props}=buildDecorationLayers(terrain,c,viewWorld,h,{leaves,meadow,rotor,architecture:structures,lod});
     const next=[];
+    entry.meadow=null;
+    if(meadow.indices.length){
+      entry.meadow=mesh("meadow:"+c.key,meadow,nature.meadow,false);
+      entry.meadow.isVisible=nature.enabled;
+      next.push(entry.meadow);
+    }
     if(roads.indices.length)next.push(mesh("ground:"+c.key,roads,ground,false));
     if(structures.indices.length){
       const buildings=mesh("buildings:"+c.key,structures,architecture,false);
@@ -149,7 +161,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     for(const m of next)m.setEnabled(enabled);
     for(const m of entry.decor)removeMesh(m);
     entry.decor=next;
-    entry.triangles=entry.baseTriangles+movingTriangles+(roads.indices.length+props.indices.length+leaves.indices.length+structures.indices.length)/3;
+    entry.triangles=entry.baseTriangles+movingTriangles+(meadow.indices.length+roads.indices.length+props.indices.length+leaves.indices.length+structures.indices.length)/3;
   }
   function buildChunk(c,enabled){
     const wetAt=cacheTerrainGrid(c,sampler.wetAt);
@@ -431,6 +443,8 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     if(renderNeeded){
       if(moved||atmosphere.sunMoved)positionShadows(B,sun,shadows,camera.target,halfHeight,aspect());
       atmosphere.draw(camera,halfHeight,flat,dt,reducedMotion?.matches);
+      nature.draw(atmosphere,chunks,u,v,halfHeight,aspect(),reducedMotion?.matches);
+      options.ambience?.update(u,v,halfHeight,atmosphere.state);
       if(!reducedMotion?.matches)for(const entry of chunks.values()){
         for(const rotor of entry.rotors){
           const {wheel,site,axis}=rotor,days=site.activeDays??0;
@@ -456,6 +470,11 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     restoreView(view){jump(view.u,view.v,view.halfHeight,Boolean(view.flat));bearing=view.bearing;},
     setDistricts(lines){districtLines=lines;rebuildDistricts();dirty=true;},
     showDistricts(value){districtVisible=value;rebuildDistricts();dirty=true;},
+    showNature(value){
+      nature.enabled=value;
+      for(const entry of chunks.values())if(entry.meadow)entry.meadow.isVisible=value;
+      overlayDirty=true;
+    },
     showContours(value){contoursVisible=value;rebuildContours();dirty=true;},
     setNavigation(routes){navigationRoutes=routes;rebuildNavigation();dirty=true;},
     showNavigation(value){navigationVisible=value;rebuildNavigation();dirty=true;},
@@ -472,7 +491,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     setPlacementActive(value){placementActive=value;},
     focusPlacement(){if(halfHeight>6){halfHeight=4.5;dirty=true;}},
     dispose(){
-      disposed=true;handlers.abort();engine.stopRenderLoop();scene.dispose();engine.dispose();
+      disposed=true;handlers.abort();options.ambience?.dispose();engine.stopRenderLoop();scene.dispose();engine.dispose();
       chunks.clear();refreshQueue.clear();missing.length=0;
     },
   };
