@@ -154,9 +154,16 @@ function ribbonSections(points,width,before,after) {
   return ends;
 }
 
+// A bend can squeeze the channel even on level land. Cap the boost
+// so a headwater taper cannot produce an arbitrarily fast wave.
+export function currentSpeed(drop,upstream,half){
+  const squeeze=Math.max(0,upstream/Math.max(.019,half)-1);
+  return .09+Math.min(.41,Math.max(0,drop)*2.8+Math.min(.17,squeeze*.65));
+}
+
 // Cross sections share the survey miters with the wet channel. Vary the
 // sediment on either side without changing the width used for navigation.
-function riverStrip(batch,banks,surface,sections,line,pigment) {
+function riverStrip(batch,banks,surface,sections,line,pigment,step) {
   let length=0;
   for(let j=0;j<sections.length;j++){
     const s=sections[j],prev=sections[j-1];
@@ -176,7 +183,7 @@ function riverStrip(batch,banks,surface,sections,line,pigment) {
       const margin=bank*(.047+half*.15)*(1+patch);
       const a=x+du*sign*margin/half,b=z+dv*sign*margin/half;
       const dry=pigment.map(c=>c*(.97+patch*.24));
-      return {water:toScene(x,z,y+.024),lip:toScene(x,z,y+.009),
+      return {x,z,water:toScene(x,z,y+.024),lip:toScene(x,z,y+.009),
         outer:banks?toScene(a,b,surface(a,b)+.009):null,
         dry,wet:dry.map(c=>c*.58),shoal:edge.map((c,k)=>mix(c,dry[k],.28*bank))};
     });
@@ -187,12 +194,30 @@ function riverStrip(batch,banks,surface,sections,line,pigment) {
         const quad=(items)=>side?items.reverse():items;
         if(banks&&(bank||previous.bank))banks.face(quad([a.outer,b.outer,b.lip,a.lip]),quad([a.dry,b.dry,b.wet,a.wet]));
         const dx=mid[0]-previous.mid[0],dz=mid[2]-previous.mid[2],length=Math.hypot(dx,dz)||1;
-        const speed=.09+Math.min(.41,Math.max(0,previous.mid[1]-mid[1])/length*2.8);
-        waterFace(batch,quad([a.water,b.water,mid,previous.mid]),quad([a.shoal,b.shoal,channel,channel]),
-          quad([[previous.phase,across-2],[phase,across-2],[phase,-2],[previous.phase,-2]]),[dx*speed/length,dz*speed/length]);
+        const drop=Math.max(0,previous.mid[1]-mid[1])/length;
+        const speed=currentSpeed(drop,previous.half,half);
+        // A wide bend can cross several DEM triangles. Sample intermediate
+        // points on both sections to stop hillside triangles piercing the bed.
+        const count=step<=.25?8:step<=.5?3:1;
+        const flow=[dx*speed/length,dz*speed/length];
+        let left=previous.mid,right=mid,lc=channel,rc=channel;
+        for(let k=1;k<=count;k++){
+          const f=k/count;
+          const cross=(x,z,end)=>{
+            if(k===count)return end.water;
+            const px=mix(x,end.x,f),pz=mix(z,end.z,f);
+            return toScene(px,pz,surface(px,pz)+.024);
+          };
+          const l=cross(previous.u,previous.v,a),r=cross(u,v,b);
+          const ca=channel.map((c,n)=>mix(c,a.shoal[n],f)),cb=channel.map((c,n)=>mix(c,b.shoal[n],f));
+          const outer=across*f-2,inner=across*(k-1)/count-2;
+          waterFace(batch,quad([l,r,right,left]),quad([ca,cb,rc,lc]),
+            quad([[previous.phase,outer],[phase,outer],[phase,inner],[previous.phase,inner]]),flow);
+          left=l;right=r;lc=ca;rc=cb;
+        }
       }
     }
-    previous={sides,mid,phase,bank};
+    previous={sides,mid,phase,bank,half,u,v};
   }
   return {channel,edge,phase:previous.phase};
 }
@@ -240,7 +265,7 @@ export function buildRivers(terrain,bounds,world={},height=(u,v)=>heightAt(terra
       const end=sections.at(-1),half=Math.max(.019,Math.hypot(q[0]-r[0],q[1]-r[1]));
       end.du*=half/end.half;end.dv*=half/end.half;end.half=half;
     }
-    const {channel,edge,phase}=riverStrip(batch,banks,surface,sections,line,pigment);
+    const {channel,edge,phase}=riverStrip(batch,banks,surface,sections,line,pigment,bounds.step);
     if(upstream===-1&&line?.[0]?.bank>.5){
       // Round off the headwater rather than ending it in a square cut.
       const {u,v,du,dv,half}=sections[0];
@@ -363,7 +388,16 @@ export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>hei
 
   if(bounds.step<=1){
     for(const site of buildings.buildings) {
-      const [u,v]=center(site);if(inside(bounds,u,v))buildArchitecture(layers?.architecture??props,site,height,bounds.step,layers?.rotor,layers?.lod?.(site));
+      const [u,v]=center(site);
+      if(!inside(bounds,u,v))continue;
+      const batch=layers?.architecture??props,first=batch.positions.length;
+      buildArchitecture(batch,site,height,bounds.step,layers?.rotor,layers?.lod?.(site));
+      if(layers?.silhouettes){
+        const y=height(u,v);
+        let top=y;
+        for(let k=first+1;k<batch.positions.length;k+=3)top=Math.max(top,batch.positions[k]);
+        if(top>y+.06)layers.silhouettes.push({u,v,y,h:top-y,rx:(site.u1-site.u0)/2,rz:(site.v1-site.v0)/2,type:255});
+      }
     }
     for(const field of fields.fields) {
       if(field.u1>=bounds.u0&&field.u0<=bounds.u1&&field.v1>=bounds.v0&&field.v0<=bounds.v1)fieldGeometry(ground,props,field,height,detail,bounds,world.growth?.get(field)??2);
@@ -410,7 +444,7 @@ export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>hei
       }
     }
   }
-  buildHabitat(terrain,bounds,world,height,props,leaves,layers?.meadow);
+  buildHabitat(terrain,bounds,world,height,props,leaves,layers?.meadow,layers?.silhouettes);
   return {ground,props};
 }
 

@@ -61,9 +61,10 @@ export function makeStandingSampler(terrain,shoreline) {
     const base=heightAt(terrain,u,v);
     if(w.edge<=0)return Math.min(base,w.y-.022-Math.min(.12,-w.edge*.05));
     if(w.edge<.45){
-      const rise=clamp(w.edge/.45,0,1);
-      const cliff=w.sea?(w.rock??0)*Math.min(1,w.edge/.09)*(1-rise):0;
-      return Math.max(w.y+.008,mix(w.y+.008,base,rise+cliff)+cliff*.137);
+      const d=clamp(w.edge/.45,0,1);
+      const rise=d*d*(3-2*d);
+      const cliff=w.sea?(w.rock??0)*Math.min(1,w.edge/.115)*(1-rise):0;
+      return Math.max(w.y+.008,mix(w.y+.008,base,rise+cliff)+cliff*(.164+.062*perlin(u*2,v*2,503)));
     }
     return base;
   };
@@ -76,7 +77,7 @@ function cut(a,b) {
   // marching squares. A common shared edge yields the same intersection.
   const wet=a.edge<=0?a:b;
   return {u:mix(a.u,b.u,t),v:mix(a.v,b.v,t),y:wet.y,edge:0,sea:wet.sea,
-    rock:mix(a.rock??0,b.rock??0,t),marsh:mix(a.marsh??0,b.marsh??0,t),tide:mix(a.tide??0,b.tide??0,t)};
+    width:mix(a.width??.6,b.width??.6,t),rock:mix(a.rock??0,b.rock??0,t),marsh:mix(a.marsh??0,b.marsh??0,t),tide:mix(a.tide??0,b.tide??0,t)};
 }
 
 export function clipWetTriangle(triangle) {
@@ -126,6 +127,32 @@ function waterColor({edge,sea,rock=0,marsh=0,tide=0}){
   });
 }
 
+// Stacked, tilted facets keep rocky shelves irregular at street zoom.
+function ledge(batch,p,y,r,seed){
+  const ring=[];
+  for(let j=0;j<7;j++){
+    const angle=j*Math.PI*2/7+seed*4;
+    const reach=r*(.74+hash(j,13,seed*100)*.69);
+    ring.push([Math.cos(angle)*reach,Math.sin(angle)*reach*.76]);
+  }
+  let lower=ring.map(([x,z])=>toScene(p.u+x,p.v+z,y-r*.84));
+  const height=r*(.38+.86*seed);
+  for(let k=0;k<3;k++){
+    const upper=ring.map(([x,z],j)=>{
+      const scale=1.09-k*.23+hash(j,k,seed*100)*.16;
+      return toScene(p.u+x*scale+r*k*.08,p.v+z*scale,
+        y+height*(k*.41-.12)+x*.23+r*.14*hash(j,27,seed*100));
+    });
+    const color=[[87,85,75],[129,121,105],[157,149,131]][k];
+    for(let j=0;j<7;j++){
+      const n=(j+1)%7;
+      batch.face([lower[j],lower[n],upper[n],upper[j]],color);
+    }
+    if(k===2)batch.face(upper,color);
+    lower=upper;
+  }
+}
+
 export function buildStandingWater(bounds,sampler,batch,terrainColors=null,shore=null) {
   if(bounds.step>2)return batch;
   const {u0,v0,u1,v1,step}=bounds;
@@ -150,7 +177,8 @@ export function buildStandingWater(bounds,sampler,batch,terrainColors=null,shore
         if(land.length>=3){
           const colors=land.map(p=>{
             const t=clamp(-p.edge/.48,0,1);
-            const sand=[154+t*53,134+t*48,100+t*34];
+            const strand=perlin(p.u*6,p.v*6,75)*21+Math.sin(t*16)*4;
+            const sand=[144+t*77+strand,124+t*72+strand,96+t*57+strand];
             const fade=clamp((-p.edge-.27)/.34,0,1);
             return sand.map((c,i)=>mix(mix(mix(c,[149,141,121][i],p.rock??0),[107,120,71][i],p.marsh??0),[127,139,83][i],fade));
           });
@@ -165,9 +193,11 @@ export function buildStandingWater(bounds,sampler,batch,terrainColors=null,shore
           });
         }
         const p=triangle[0];
-        if(ids[0]===a&&p.sea&&p.edge>=0&&p.edge<.19&&p.rock>.36&&hash(p.u*8,p.v*8,19)<.19){
+        if(ids[0]===a&&p.sea&&p.edge>=0&&p.edge<.31&&p.rock>.36&&hash(p.u*8,p.v*8,19)<.065+.28*p.rock){
           const seed=hash(p.u*8,p.v*8,81),r=.026+.071*seed;
-          shore.canopy(p.u,p.v,sampler.ground(p.u,p.v),r,r*.85,r*(.54+.53*p.rock),[144,138,119],seed*100,7,3);
+          const y=sampler.ground(p.u,p.v);
+          if(p.rock>.55)ledge(shore,p,y,r,seed);
+          else shore.canopy(p.u,p.v,y,r,r*.85,r*(.54+.53*p.rock),[144,138,119],seed*100,7,3);
         }
       }
       const points=clipWetTriangle(triangle);

@@ -15,6 +15,7 @@ import { placementGeometry } from "./placement-geometry.js";
 import { contourSegments,contourInterval } from "./map-overlays.js";
 import { createPeople } from "./people.js";
 import { constructionPhase } from "../systems/BuildingManager.js";
+import { createReflections } from "./reflections.js";
 import { createAtmosphere } from "./atmosphere.js";
 import { positionShadows } from "./lighting.js";
 import { frameMeter,streamSlice } from "./performance.js";
@@ -93,16 +94,19 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
       B.VertexData.ComputeNormals(data.positions,vd.indices,vd.normals);
     }
     vd.applyToMesh(m);
+    if(material===water)m.alphaIndex=-1;
     m.material=material;m.isPickable=pickable;m.receiveShadows=material===earth||material===ground||material===details||material===foliage||material===architecture;m.freezeWorldMatrix();
     return m;
   }
   function removeMesh(m){shadows?.removeShadowCaster(m);m.dispose();}
   function disposeChunk(id,entry) {
     for(const m of [...entry.base,...entry.decor])removeMesh(m);
+    reflections.invalidate();
     chunks.delete(id);refreshQueue.delete(id);
   }
   const foliage=details.clone("Deciduous leaves");
   const atmosphere=createAtmosphere(B,scene,{sun,sky,shadows,earth,ground,details,architecture,foliage,water,ocean});
+  const reflections=createReflections(B,scene,water);
   const nature=createNature(B,scene,terrain,world,mesh);
   const reducedMotion=globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
   const people=createPeople(B,scene,world,(u,v)=>meshHeightAt(sampler.ground,u,v,activeStep??.125),(u,v)=>viewWorld.nearRoad(u,v));
@@ -132,7 +136,10 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
       entry.levels.set(site,level);
       return level;
     };
-    const {ground:roads,props}=buildDecorationLayers(terrain,c,viewWorld,h,{leaves,meadow,rotor,architecture:structures,lod});
+    reflections.invalidate();
+    entry.silhouettes=c.step<=.25?[]:null;
+    const {ground:roads,props}=buildDecorationLayers(terrain,c,viewWorld,h,
+      {leaves,meadow,rotor,architecture:structures,lod,silhouettes:entry.silhouettes});
     const next=[];
     if(windows.indices.length)next.push(mesh("lamps:"+c.key,windows,lamps,false));
     entry.meadow=null;
@@ -187,7 +194,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     if(banks.indices.length)base.push(mesh("banks:"+c.key,banks,ground,false));
     if(rivers.indices.length)base.push(mesh("rivers:"+c.key,rivers,water,false));
     if(standing.indices.length)base.push(mesh("standing:"+c.key,standing,water,false));
-    const entry={bounds:c,step:c.step,base,decor:[],baseTriangles:(geo.indices.length+(shore?.indices.length??0)+banks.indices.length+rivers.indices.length+standing.indices.length)/3};
+    const entry={hasWater:!!(rivers.indices.length||standing.indices.length),bounds:c,step:c.step,base,decor:[],baseTriangles:(geo.indices.length+(shore?.indices.length??0)+banks.indices.length+rivers.indices.length+standing.indices.length)/3};
     for(const m of base)m.setEnabled(enabled);
     rebuildDecoration(entry,enabled,h);
     return entry;
@@ -463,6 +470,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     renderOverlay();
     if(renderNeeded){
       if(moved||atmosphere.sunMoved)positionShadows(B,sun,shadows,camera.target,halfHeight,aspect());
+      reflections.draw(chunks,camera.target,halfHeight,flat,queued);
       atmosphere.draw(camera,halfHeight,flat,dt,reducedMotion?.matches);
       lamps.setFloat("amount",atmosphere.state.lamps);
       nature.draw(atmosphere,chunks,u,v,halfHeight,aspect(),reducedMotion?.matches);

@@ -18,7 +18,17 @@ export const surfaceGLSL=`
   float top=smoothstep(.12,.9,normalW.y);
   float dryLand=1.;
   // Only the terrain atlas stores a land mask in its unused alpha.
-  if(atlasSky.w==1.)dryLand=baseColor.a;
+  if(atlasSky.w==1.){
+    dryLand=baseColor.a;
+    // Bedding follows elevation and fractures cut across the contours.
+    float stone=(1.-smoothstep(.71,.975,normalW.y))*dryLand;
+    float band=dot(vPositionW,vec3(2.4,61.,3.1));
+    float strata=sin(band+sin(vPositionW.z*5.)*.61);
+    float grain=sin(2.41*band+vPositionW.x*8.)*.037;
+    float contrast=1.-smoothstep(.3,2.1,fwidth(band));
+    vec3 cliff=vec3(.48,.46,.415)+contrast*(strata*.047+grain);
+    baseColor.rgb=mix(baseColor.rgb,cliff,.85*stone);
+  }
   if(atlasSky.w==2.){
     // Stagger colours between neighbouring crowns as they turn.
     float patchTone=sin(vPositionW.x*7.1+vPositionW.z*3.8)*.5+.5;

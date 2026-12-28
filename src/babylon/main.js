@@ -3,7 +3,7 @@ import { bindAmbience } from "./ambience.js";
 import { bindPanels,mapShortcuts } from "./interface.js";
 import { northAngle } from "./map-gesture.js";
 import { fieldPoly } from "../systems/field-shape.js";
-import { places } from "../world/geography.js";
+import { places as atlasPlaces } from "../world/geography.js";
 import { tileToGeo } from "../world/britain.js";
 import { unproject,project } from "../world/grid.js";
 import { BUILDINGS } from "../systems/BuildingManager.js";
@@ -28,6 +28,18 @@ import { Biome,MAP_HEIGHT } from "../config.js";
 const el=id=>document.getElementById(id);
 const status=el("loading"),canvas=el("scene"),select=el("places");
 const query=new URLSearchParams(location.search);
+// Close-up bookmarks use the game camera and surveyed terrain. Keep the
+// existing regional views and the 2D place catalogue unchanged.
+const places=atlasPlaces.concat([
+  ["dorset-shore","Dorset shore","Breaking surf",1714.08,5978.88,1.7],
+  ["avon-bend","Avon bend","Wooded banks",1773.8,5415.84,1.9],
+  ["avon-water","Avon Gorge","River surface",1774.005,5424.93,1.17],
+  ["highland-stream","Highland stream","Fast water",1894.99,1838.28,1.12],
+  ["dorset-wood","Dorset woodland","Tree canopy",1710,5974,.85]
+].map(([id,name,kind,u,v,span])=>{
+  const [x,y]=project(u,v);
+  return {id,name,kind,x,y,span};
+}));
 const names=Object.fromEntries(Object.entries(Biome).map(([name,id])=>[id,name.toLowerCase().replaceAll("_"," ")]));
 const sandbox=query.get("sandbox")==="1";
 document.body.classList.toggle("sandbox",sandbox);
@@ -139,7 +151,7 @@ async function start() {
     if(!place)return;
     const town=towns.find(t=>t.name===place.name);
     const [u,v]=town?[town.u,town.v]:unproject(place.x,place.y);
-    renderer.jump(u,v,place.region?115:place.viewpoint?18:4.5,false);
+    renderer.jump(u,v,place.span??(place.region?115:place.viewpoint?18:4.5),false);
     select.value=place.id;
     gameUI?.select(null,null);
     el("inspect-title").textContent=place.name;

@@ -6,7 +6,7 @@ import { sampleAt, toScene } from "./terrain-data.js";
 
 const scale=(color,factor)=>color.map(x=>Math.round(x*factor));
 
-function tree(props,leaves,u,v,y,biome,i,j,detail,patch) {
+function tree(props,leaves,u,v,y,biome,i,j,detail,patch,silhouettes) {
   const seed=Math.floor(hash(i,j,21)*100000);
   const pine=biome===Biome.PINEWOOD||biome===Biome.UPLAND_BIRCH&&hash(i,j,67)<.30;
   const birch=!pine&&(biome===Biome.UPLAND_BIRCH||hash(i,j,68)<.12);
@@ -18,6 +18,8 @@ function tree(props,leaves,u,v,y,biome,i,j,detail,patch) {
   const age=hash(i,j,15),h=(.14+age*.19)*(1+patch*.31);
   const trunk=.009+age*.018;
   props.box(u,v,y-.008,trunk,trunk,h*.67,birch?[177,169,143]:[88,65,44]);
+  const width=h*(pine?.35:birch?.35:.51+hash(i,j,76)*.13);
+  silhouettes?.push({u,v,y,h:h*1.23,rx:width,rz:width*.91,type:pine?76:153});
   if(pine){
     // Keep the needles out of the deciduous seasonal material.
     props.cone(u,v,y+h*.19,h*.35,h*.69,scale(base,.78),detail?8:5);
@@ -25,7 +27,6 @@ function tree(props,leaves,u,v,y,biome,i,j,detail,patch) {
     props.cone(u,v,y+h*.65,h*.21,h*.57,scale(base,1.18),detail?7:5);
     return;
   }
-  const width=h*(birch?.34:.47+hash(i,j,76)*.13);
   const angle=hash(i,j,72)*Math.PI*2;
   const dx=Math.cos(angle)*width,dz=Math.sin(angle)*width;
   leaves.canopy(u+dx*.1,v+dz*.1,y+h*.81,width,width*.91,h*(birch?.57:.44),base,seed,detail?8:5,detail?4:2,.32);
@@ -38,6 +39,28 @@ function tree(props,leaves,u,v,y,biome,i,j,detail,patch) {
     // Staggered side lobes break the identical orientation of adjacent crowns.
     leaves.canopy(u+dx*.56,v+dz*.56,y+h*.73,width*.66,width*.58,h*.33,scale(base,1.09),seed+1,6,3,.27);
     if(age>.33)leaves.canopy(u-dx*.52,v-dz*.52,y+h*.67,width*.64,width*.72,h*.31,scale(base,.89),seed+2,6,3,.29);
+  }
+}
+
+// Small deadfalls and shade plants share the parent tree's dry, clear
+// anchor. Keep them in the same batches so clearing land removes both.
+function forestFloor(props,leaves,u,v,y,i,j){
+  const seed=hash(i,j,612);
+  if(seed>.38)return;
+  const a=hash(i,j,613)*Math.PI*2;
+  const x=u+.06*Math.sin(a),z=v+.06*Math.cos(a);
+  if(seed<.08){
+    props.box(x,z,y-.005,.117,.018,.019,[89,65,44],a);
+    props.box(x,z,y+.009,.048,.009,.009,[104,76,51],a+.71);
+    props.box(x,z,y+.013,.068,.014,.005,[86,102,47],a);
+  }else{
+    const r=.023+seed*.071;
+    leaves.canopy(x,z,y+r*.54,r*1.36,r,r*.87,[80,112,52],i*31+j,5,2,.42);
+    for(let k=0;k<5;k++){
+      const dx=Math.cos(a+2.4*k),dz=Math.sin(a+2.4*k);
+      props.face([toScene(x,z,y),toScene(x+dx*r-dz*.014,z+dz*r+dx*.014,y+r),
+        toScene(x+dx*r*1.63,z+dz*r*1.63,y+r*1.65)],[[47,76,37],[97,132,59],[159,164,70]]);
+    }
   }
 }
 
@@ -74,7 +97,7 @@ function representative(i,j,skip){
   return [i,j];
 }
 
-export function buildHabitat(terrain,bounds,world,height,props,leaves,meadow) {
+export function buildHabitat(terrain,bounds,world,height,props,leaves,meadow,silhouettes) {
   const {buildings,fields,waterways}=world;
   const detail=bounds.step<=.25,skip=detail?1:bounds.step<=.5?2:bounds.step<=1?4:8;
   const cell=.25,stride=cell*skip,water={};
@@ -105,12 +128,15 @@ export function buildHabitat(terrain,bounds,world,height,props,leaves,meadow) {
       }else if(near&&terrain.channel[id])continue;
       if(!land||(!wood&&!grass))continue;
       const patch=perlin(u*.48,v*.48,37);
-      const gap=wood&&hash(i,j,3)<.23-patch*.84;
+      const gap=wood&&hash(i,j,3)<.19-patch*.78;
       if(gap&&(!detail||hash(i,j,12)>.37))continue;
       if(buildings.buildingAt(u,v)||fields.fieldAt(u,v)||world.nearRoad(u,v))continue;
       const y=height(u,v);
       if(tuftHere)tuft(meadow,u,v,y,i,j,patch,biome,bounds.step<=.125);
-      else if(wood&&!gap)tree(props,leaves,u,v,y,biome,i,j,detail,patch);
+      else if(wood&&!gap){
+        tree(props,leaves,u,v,y,biome,i,j,detail,patch,silhouettes);
+        if(bounds.step<=.125)forestFloor(props,leaves,u,v,y,i,j);
+      }
       else if(crag||(!wood&&hash(i,j,28)<.115)){
         const r=.019+hash(i,j,29)*(crag?.095:.032);
         props.canopy(u,v,y+.005,r,r*.79,r*.62,[137,132,112],i+j,6,3,.2);

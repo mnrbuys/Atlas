@@ -31,11 +31,44 @@ uniform vec4 atlasSky;
 uniform vec4 atlasMist;
 uniform vec4 atlasView;
 uniform vec4 waterLight;
+uniform vec2 spray;
+uniform sampler2D landscapeSampler;
+uniform vec4 landscape;
 ${atmosphereGLSL}
 uniform vec3 eye;
 uniform vec3 sunRay;
 uniform float sunset;
 ${surfaceNoise}
+// One expanding ring per jittered cell. Keep the ring inside its cell,
+// fade before the next impact and filter it away as it becomes subpixel.
+float rainRing(vec2 p){
+  vec2 cell=floor(p);
+  float seed=lattice(cell);
+  float age=fract(time*1.43+seed*13.);
+  vec2 offset=.26*(vec2(seed,lattice(cell+7.))-.5);
+  float r=length(fract(p)-.5-offset);
+  float d=abs(r-.34*age);
+  return (1.-smoothstep(.008,.047,d))*(1.-age)*step(seed,spray.x);
+}
+vec3 reflection(vec3 sky,vec3 ray){
+  vec2 uv=(vPosition.xz-landscape.xy)*landscape.z+.5;
+  float edge=max(abs(uv.x-.5),abs(uv.y-.5));
+  float weight=landscape.w*(1.-smoothstep(.36,.45,edge))*(1.-smoothstep(3.,6.,span));
+  if(weight<=0.)return sky;
+  for(int i=1;i<=10;i++){
+    float t=float(i)*(.036+.007*float(i));
+    vec4 sampleData=texture2D(landscapeSampler,uv+ray.xz*t*landscape.z);
+    float top=dot(sampleData.rg,vec2(256.,1.))*(255./2048.);
+    float rise=top-vPosition.y-ray.y*t;
+    if(rise>0.){
+      vec3 leaf=mix(vec3(.18,.32,.14),vec3(.63,.34,.09),atlasSky.z);
+      vec3 pigment=sampleData.b>.8?vec3(.48,.32,.20):
+        sampleData.b>.45?leaf:sampleData.b>.16?vec3(.11,.24,.18):vec3(.36,.39,.26);
+      return mix(sky,pigment*sampleData.a,weight*smoothstep(0.,.037,rise));
+    }
+  }
+  return sky;
+}
 float ripple(vec2 p){
   p+=vec2(.16,-.07)*(noise2d(p*4.)-.5);
   float a=p.x*24.+p.y*15.+sin(p.y*9.+p.x*3.)*2.;
@@ -47,50 +80,73 @@ void main(void){
   vec2 p=vPosition.xz;
   float detail=1.-smoothstep(5.,35.,span);
   // Vary the direction and spacing of wind ripples across the surface.
+  float wind=spray.y;
+  float rain=0.;
+  if(spray.x>0.&&span<4.){
+    rain=(rainRing(p*4.3)+.65*rainRing(p*6.7+17.))*(1.-smoothstep(1.8,4.,span));
+  }
   float swell=sin(dot(p,vec2(2.17,3.41))+time*.41)+sin(dot(p,vec2(4.9,-1.31))-time*.32);
-  float phase=p.x*15.+p.y*7.+sin(p.y*5.+p.x*2.+swell)*1.32+time*.85;
-  float fine=p.x*29.-p.y*11.+sin(p.x*7.+p.y*3.+swell)*2.1-time*1.2;
+  swell*=1.+wind*.46;
+  float phase=p.x*15.+p.y*7.+sin(p.y*5.+p.x*2.+swell)*1.32+time*(.85+.67*wind);
+  float fine=p.x*29.-p.y*11.+sin(p.x*7.+p.y*3.+swell)*2.1-time*(1.2+wind);
   float a=1.-smoothstep(.35,2.5,fwidth(phase));
   float b=1.-smoothstep(.35,2.5,fwidth(fine));
   float w=sin(phase)*a*.55+sin(fine)*b*.45;
+  w*=1.+.23*wind;
   float glint=pow(max(0.,w),6.)*.16*detail*smoothstep(-1.5,.9,swell);
   vec3 color=vColor.rgb*(1.01+detail*(w*.052+swell*.024))+vec3(.62,.79,.80)*glint;
-  vec2 current=vWater.y<0.?vFlow:vec2(.036,.021);
+  vec2 current=vWater.y<0.?vFlow:vec2(.036,.021)*(1.+wind*1.6);
   float t=fract(time*.41),s=fract(t+.5);
   float wavelet=mix(ripple(p-current*t*2.44),ripple(p-current*s*2.44),abs(2.*t-1.));
   float chop=noise2d(p*vec2(5.,12.)-time*.22)-.5;
   vec3 normal=normalize(vec3(.115*wavelet+.16*chop,1.,.14*chop+.053*sin(p.x*12.+wavelet*2.+time)));
+  normal=normalize(vec3(normal.xz*(1.+wind*.53)+vec2(rain*.14),1.).xzy);
   vec3 reflected=reflect(-eye,normal);
   float fresnel=.035+.6*pow(1.-max(0.,dot(eye,normal)),3.);
   vec3 sky=mix(vec3(.92,.88,.77),vec3(.44,.65,.84),clamp(reflected.y,0.,1.));
-  color=mix(color,sky,fresnel*detail)+vec3(.115,.108,.085)*pow(max(0.,dot(reflected,-sunRay)),45.)*detail*(.54+chop);
+  sky=reflection(sky,normalize(mix(reflect(-eye,vec3(0.,1.,0.)),reflected,.37)));
+  float mirror=(fresnel+.29*(1.-eye.y))*(1.-wind*.32);
+  color=mix(color,sky,mirror*detail)+vec3(.115,.108,.085)*pow(max(0.,dot(reflected,-sunRay)),45.)*detail*(.54+chop);
   color+=vec3(.17,.078,.033)*sunset*detail*smoothstep(.14,1.04,wavelet+chop);
-  color=mix(color,vec3(.85,.91,.86),.72*detail*smoothstep(.14,.39,length(current))*smoothstep(.24,.84,wavelet));
+  float shallows=0.;
   if(vWater.y<0.){
     // Long glints follow the centreline. Bow their fronts at the banks.
     float crossStream=vWater.y+2.;
+    float speed=length(current);
+    float rapid=smoothstep(.19,.48,speed);
+    shallows=smoothstep(.38,1.,abs(crossStream))*(1.-rapid*.58);
     float flow=6.2831853*vWater.x+crossStream*crossStream*2.8-time*2.4;
     float lanes=sin(crossStream*19.+sin(flow)*.6+swell+phase*.12);
-    float current=sin(flow+lanes+sin(phase*.22));
+    float crestFlow=sin(flow+lanes+sin(phase*.22));
     float visible=1.-smoothstep(.6,2.7,fwidth(flow)+fwidth(crossStream)*12.);
-    float flecks=pow(max(0.,current),5.)*smoothstep(.24,.96,lanes);
-    color+=detail*visible*(vec3(.54,.77,.79)*flecks*.24+vec3(.026)*current);
+    float flecks=pow(max(0.,crestFlow),5.)*smoothstep(.24,.96,lanes);
+    color+=detail*visible*(vec3(.54,.77,.79)*flecks*.24+vec3(.026)*crestFlow);
+    // Break the fast reaches into white tongues and trailing bubbles.
+    float froth=smoothstep(.16,.94,wavelet+.32*lanes+chop)*(.62+.38*noise2d(p*37.));
+    color=mix(color,vec3(.84,.93,.89),.83*rapid*visible*detail*froth);
   }else{
     // A broken wave front travels shoreward. Freshwater, tidal mudflats
     // and sheltered inlets receive little or no surf.
     float shore=vWater.x;
-    float wave=shore*32.+time*1.65+sin(phase*.18)*.65+sin(fine*.23)*.38;
-    float crest=smoothstep(.68,.99,sin(wave));
+    shallows=1.-smoothstep(.02,.44,shore);
+    float wave=shore*32.+time*(1.65+wind*.89)+sin(phase*.18)*.65+sin(fine*.23)*.38;
+    float crest=smoothstep(.68-.27*wind,.99,sin(wave));
+    float wash=noise2d(p*22.+swell*.25);
+    float backwash=smoothstep(.41,.78,wash)*smoothstep(-.35,.86,sin(wave-1.12));
     float lace=smoothstep(-.45,.57,w+sin(phase*.37)*.44);
     float line=1.-smoothstep(.005,.046,shore);
-    float foam=(line*.65+crest*.66)*(1.-smoothstep(.035,.33,shore));
+    float foam=(line*.79+crest*.84+backwash*.46)*(1.-smoothstep(.035,.39+.16*wind,shore));
     float visible=1.-smoothstep(.5,2.6,fwidth(wave));
     color=mix(color,vec3(.87,.94,.88),clamp(foam*(.22+lace*.78)*vWater.y*detail*visible,0.,1.));
   }
   // Cloud cover dulls the specular streaks while wind roughens the water.
   color*=waterLight.rgb;
   color+=detail*waterLight.w*(.029*sin(fine*1.7+time*2.4)*b-.015);
-  gl_FragColor=vec4(atlasAir(color,vPosition),1.);
+  color+=waterLight.rgb*rain*vec3(.34,.38,.36);
+  // Let the surveyed bed show through near banks. Deep and distant water
+  // remain opaque, and storms obscure the bottom with suspended sediment.
+  float alpha=1.-.34*shallows*detail*(1.-wind*.6);
+  gl_FragColor=vec4(atlasAir(color,vPosition),alpha);
 }`;
 
 export function createAtlasMaterials(B,scene,terrain) {
@@ -123,8 +179,10 @@ export function createAtlasMaterials(B,scene,terrain) {
   ocean.emissiveColor=B.Color3.FromArray(DEEP_SEA_RGB.map(x=>x/255));
   ocean.specularColor=B.Color3.Black();
   const water=new B.ShaderMaterial("Atlas moving water",scene,{vertexSource:waterVertex,fragmentSource:waterFragment},{
-    attributes:["position","color","uv","uv2"],uniforms:["worldViewProjection","sunRay","eye","sunset","time","span","atlasSky","atlasView","atlasMist","waterLight"]
+    attributes:["position","color","uv","uv2"],uniforms:["worldViewProjection","sunRay","eye","sunset","time","span","atlasSky","atlasView","atlasMist","waterLight","landscape","spray"],
+    samplers:["landscapeSampler"],needAlphaBlending:true
   });
+  water.forceDepthWrite=true;
   water.backFaceCulling=false;water.setFloat("time",0);water.setFloat("span",20);
   return {earth,props,ground,ocean,water,architecture};
 }

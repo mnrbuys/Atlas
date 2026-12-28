@@ -8,7 +8,8 @@ import { installWeatherMaterials } from "./weather-material.js";
 export function createAtmosphere(B,scene,{sun,sky,shadows,earth,ground,details,architecture,foliage,water,ocean}){
   const engine=scene.getEngine(),precipitation=createPrecipitation(B,scene);
   const air={sky:new B.Vector4(),view:new B.Vector4(),mist:new B.Vector4(),surface:new B.Vector4()};
-  const waterLight=new B.Vector4();
+  const waterLight=new B.Vector4(),spray=new B.Vector2();
+  water.setVector2("spray",spray);
   installWeatherMaterials(B,[[earth,1],[ground,0],[details,0],[foliage,2],[architecture,3]],air);
   water.setVector4("atlasSky",air.sky).setVector4("atlasView",air.view)
     .setVector4("atlasMist",air.mist).setVector4("waterLight",waterLight);
@@ -60,6 +61,8 @@ export function createAtmosphere(B,scene,{sun,sky,shadows,earth,ground,details,a
     earth.specularColor.setAll(.012+.055*state.wet);
     water.setVector3("sunRay",sun.direction);
     waterLight.set(...state.water,state.wet+state.storm*.45);
+    const rain=["rain","shower","storm"].includes(lastType)?strength:0;
+    spray.set(rain,Math.min(1,.48*rain+.75*state.storm+.33*state.snow));
     const oceanColor=state.water.map((c,i)=>c*DEEP_SEA_RGB[i]/255);
     ocean.emissiveColor.set(...oceanColor);
     scene.clearColor.set(...oceanColor,1);

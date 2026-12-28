@@ -16,6 +16,22 @@ Serve the repository root over HTTP using an existing browser-hosted preview. No
 
 The earlier no-clock placement environment remains available at `babylon.html?sandbox=1`; changes there are temporary and Undo last is intentionally confined to that mode. `?place=atlas` opens the national overview. `?speed=0` starts the clock paused. Existing location navigation remains available.
 
+## Step 10 — water and landscapes
+
+Use the location selector to visit five close views. Each link opens the sandbox. Choose **Map → Light & weather** to compare months, weather and time of day without advancing the settlement clock.
+
+| View | What to look for |
+| --- | --- |
+| [Dorset shore](../babylon.html?sandbox=1&place=dorset-shore&month=5&light=morning&weather=clear) | Breaking waves, bands of wet sand and layered rock ledges |
+| [Avon bend](../babylon.html?sandbox=1&place=avon-bend&month=7&weather=clear) | Translucent shallows and reflections along the wooded bank |
+| [Avon Gorge](../babylon.html?sandbox=1&place=avon-water&month=4&weather=shower) | Expanding rain rings and rougher water in a storm |
+| [Highland stream](../babylon.html?sandbox=1&place=highland-stream&month=7&weather=clear) | White water on steep reaches above the loch |
+| [Dorset woodland](../babylon.html?sandbox=1&place=dorset-wood&month=10&light=evening&weather=clear) | Autumn crowns, evergreen trees, shrubs and fallen branches |
+
+Water uses the existing animation clock, including pause and reduced motion. Reflections approximate terrain, tree crowns and roofs from a single 256 × 256 local height texture. It updates after streaming or scenery changes and when the camera crosses a four-tile boundary. Detail fades with distance and the overhead view skips local reflections. Moving actors are excluded.
+
+At close range, the river mesh samples the bed across its width. Current speed responds to slope and constrictions. The surf follows the coastline and weakens in sheltered tidal water. The changes affect presentation only. River navigation, construction rules, surveyed elevations and saves retain their existing data. Run `node --test tests/babylon-landscape.test.js` for the landscape checks.
+
 ## Step 9 — settlement life and logistics
 
 In a founded hamlet, open **Ledger → Deliveries** to see the worker, goods, quantity, origin and destination of each active workshop, storage, harvest or feed trip. **Show route** closes the ledger, selects the worker and centres the camera on the current leg. The progress bar covers that leg. “Up to” marks a quantity that can still change at collection or unloading.

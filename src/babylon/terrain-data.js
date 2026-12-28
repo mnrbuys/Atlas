@@ -17,7 +17,10 @@ export function sampleAt(terrain, u, v) {
 
 // Interpolate at the centres of the original DEM cells, in the original
 // atlas grid. Water is at sea level, inland lakes retain surveyed relief.
-export function elevationAt(terrain, u, v) {
+// Ease the slope near DEM knots without overshooting sampled summits
+// or changing the elevations reported by the inspector.
+const easeSlope=t=>t+.36*t*(1-t)*(2*t-1);
+export function elevationAt(terrain, u, v, soften=false) {
   const x = clamp(u / TERRAIN_TILE_SPAN - .5, 0, TERRAIN_WIDTH - 1);
   const y = clamp(v / TERRAIN_TILE_SPAN - .5, 0, TERRAIN_HEIGHT - 1);
   const a = Math.floor(x), b = Math.floor(y);
@@ -26,10 +29,11 @@ export function elevationAt(terrain, u, v) {
     const id = j * TERRAIN_WIDTH + i;
     return terrain.land[id] && !terrain.estuary[id] ? terrain.elevation[id] : 0;
   };
-  return mix(mix(at(a,b), at(c,b), x-a), mix(at(a,d), at(c,d), x-a), y-b);
+  const fx=soften?easeSlope(x-a):x-a,fy=soften?easeSlope(y-b):y-b;
+  return mix(mix(at(a,b),at(c,b),fx),mix(at(a,d),at(c,d),fx),fy);
 }
 
-export const heightAt = (terrain, u, v) => elevationAt(terrain, u, v) * RELIEF_PER_METRE;
+export const heightAt = (terrain, u, v) => elevationAt(terrain, u, v, true) * RELIEF_PER_METRE;
 
 // Orthographic views use at most 81 meshes. All neighbours in a view share
 // the same LOD, so their shared edges are sampled at exactly the same points.
@@ -152,7 +156,7 @@ export function makeAtlasPixels(terrain) {
   return pixels;
 }
 
-// Seamless two-scale grey detail map. Detail is a presentation texture,
+// Seamless granular detail with broken mineral veins. Detail is a presentation texture,
 // independent of biome IDs, terrain queries, and the construction lattice.
 export function makeDetailPixels(size=128) {
   const pixels=new Uint8Array(size*size*4);
@@ -163,7 +167,9 @@ export function makeDetailPixels(size=128) {
     return mix(mix(h(a,b),h(a+1,b),fx),mix(h(a,b+1),h(a+1,b+1),fx),fy);
   };
   for(let y=0;y<size;y++)for(let x=0;x<size;x++){
-    const tone=clamp(Math.round(128+(smoothNoise(x,y,8,7)-.5)*48
+    const seam=Math.abs(smoothNoise(x,y,5,4)-.5);
+    const mineral=(1-smooth(seam/.075))*smoothNoise(x,y,16,44);
+    const tone=clamp(Math.round(131-23*mineral+(smoothNoise(x,y,8,7)-.5)*48
       +(smoothNoise(x,y,31,17)-.5)*30+(hash(x,y,91)-.5)*20),0,255);
     const i=(y*size+x)*4;
     pixels[i]=tone;pixels[i+1]=pixels[i+2]=pixels[i+3]=128;
