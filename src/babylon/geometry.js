@@ -257,18 +257,6 @@ function fieldGeometry(batch,props,field,height,detail,bounds) {
       }
     }
   }
-  if(detail&&["cow-pasture","sheep-pasture"].includes(pasture)&&field.herd?.length){
-    const cells=fieldCells(field);
-    for(let i=0;i<Math.min(100,field.herd.length);i++){
-      const cell=cells[(i*13+field.id)%cells.length];if(!cell)continue;
-      const u=cell[0]+s*(.28+hash(i,field.id,41)*.4),v=cell[1]+s*(.28+hash(i,field.id,42)*.4);
-      if(!inside(bounds,u,v))continue;
-      const cow=pasture==="cow-pasture",y=height(u,v),color=cow?[117,86,66]:[226,217,190];
-      props.box(u,v,y+.017,cow?.052:.038,cow?.032:.025,cow?.035:.025,color);
-      props.box(u+(cow?.033:.024),v,y+.026,.017,.018,.019,cow?[101,77,57]:[78,73,61]);
-      for(const dx of [-1,1])for(const dz of [-1,1])props.box(u+dx*.016,v+dz*.011,y,.007,.007,.025,[87,73,59]);
-    }
-  }
   // Simple wooden paddock fencing, following the real plot outline.
   if(pasture&&detail) {
     const poly=fieldPoly(field);

@@ -81,7 +81,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   }
   const foliage=details.clone("Deciduous leaves");
   const reducedMotion=globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
-  const people=createPeople(B,scene,world,(u,v)=>sampler.ground(u,v));
+  const people=createPeople(B,scene,world,(u,v)=>meshHeightAt(sampler.ground,u,v,activeStep??.125));
   const signatures=new Map();let districtLines=[],districtMesh=null,districtVisible=false,districtKey="";
   let contoursVisible=false,contourMesh=null,contourKey="",navigationVisible=false,navigationRoutes=[],navigationMeshes=[],navigationKey="";
   let onPerson=()=>{};
@@ -254,7 +254,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
       signatures.set(b,key);
     }
     for(const f of world.fields.fields){
-      alive.add(f);const key=[f.stage,f.crop,f.pastureType,f.herd?.length].join("/");
+      alive.add(f);const key=[f.stage,f.crop,f.pastureType].join("/");
       if(signatures.has(f)&&signatures.get(f)!==key)invalidate(f);
       signatures.set(f,key);
     }
