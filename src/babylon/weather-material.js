@@ -1,3 +1,4 @@
+import { MAP_WIDTH, MAP_HEIGHT } from "../config.js";
 import { WINDOW_UV } from "./building-kit.js";
 import { RELIEF_PER_METRE } from "./terrain-data.js";
 
@@ -36,6 +37,17 @@ export const surfaceGLSL=`
     float heightSignal=.002*grit;
     vec3 soil=baseColor.rgb;
     if(atlasSky.w==1.){
+      #ifdef DIFFUSE
+        // Break up the atlas grid while preserving vertex shading and the
+        // exact shoreline mask. Never borrow a colour from the sea.
+        vec2 shift=((middle.gb-.5)*2.4+(driftMap.rg-.5)*1.6+(litter.ga-.5)*.66)
+          /vec2(${MAP_WIDTH}.,${MAP_HEIGHT}.);
+        vec4 nearby=texture2D(diffuseSampler,vDiffuseUV+shift);
+        vec4 original=texture2D(diffuseSampler,vDiffuseUV);
+        soil+=.80*(nearby.rgb-original.rgb)*smoothstep(.92,1.,min(nearby.a,original.a));
+      #endif
+      vec4 blades=texture2D(detailSampler,mat2(.96,-.28,.28,.96)*soilUV/.48+bend*.05);
+      float fibre=(blades.r-.5)*(.68+.46*middle.g);
       float elevation=vPositionW.y/${RELIEF_PER_METRE.toFixed(9)};
       float upland=smoothstep(270.,720.,elevation);
       float exposure=1.-normalW.y+upland*.048;
@@ -43,7 +55,7 @@ export const surfaceGLSL=`
       float meadow=smoothstep(.01,.10,soil.g-soil.r);
       float thatch=smoothstep(.08,.35,groundCover+.19*(litter.g-.5));
       float bare=smoothstep(.20,.44,groundCover+.48*(fine.a-.5));
-      vec3 turf=soil*(1.+groundCover*.39+.75*(fine.r-.5)+.46*(litter.r-.5)+.18*(middle.r-.5));
+      vec3 turf=soil*(1.+groundCover*.39+fibre+.75*(fine.r-.5)+.46*(litter.r-.5)+.18*(middle.r-.5));
       turf=mix(turf,vec3(.59,.54,.35),thatch*(.32-.17*meadow));
       float moss=smoothstep(.09,.32,-groundCover+.23*(litter.g-.5));
       turf=mix(turf,vec3(.16,.25,.16),moss*meadow*.29);
@@ -55,7 +67,7 @@ export const surfaceGLSL=`
       float relief=(joint-.43)*.83+(fine.b-.5)*.57+grit*.78;
       vec3 cliff=mix(vec3(.35,.34,.29),vec3(.56,.55,.52),mineral.g);
       soil=mix(turf,cliff*(1.+relief),rock);
-      heightSignal=mix(.0019*(fine.r-.5)+.0024*(litter.r-.5)+.004*(middle.g-.5),.032*relief,rock);
+      heightSignal=mix(.00092*fibre+.0019*(fine.r-.5)+.0024*(litter.r-.5)+.004*(middle.g-.5),.032*relief,rock);
     }else{
       soil*=1.+.29*groundCover+grit+.38*(litter.a-.5);
     }

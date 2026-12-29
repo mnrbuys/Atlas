@@ -206,9 +206,9 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
     const wetAt=cacheTerrainGrid(c,sampler.wetAt);
     const h=cacheTerrainGrid(c,c.step<=2?(u,v)=>sampler.ground(u,v,wetAt(u,v)):baseHeight);
     const geo=makeTerrainGeometry(terrain,c,h),banks=new Batch();
-    const rivers=buildRivers(terrain,c,viewWorld,h,banks);
+    const rivers=buildRivers(terrain,c,viewWorld,h,banks,wetAt);
     const shore=c.step<=.5?new Batch():null;
-    const standing=buildStandingWater(c,{wetAt,ground:h},new Batch(),geo.colors,shore);
+    const standing=buildStandingWater(c,{wetAt,ground:h,channelDistance:world.waterways?.channelDistance},new Batch(),geo.colors,shore);
     const base=[mesh("land:"+c.key,geo,earth,true)];
     if(shore?.indices.length){
       const coast=mesh("shore:"+c.key,shore,ground,false);

@@ -31,6 +31,12 @@ const query=new URLSearchParams(location.search);
 // Close-up bookmarks use the game camera and surveyed terrain. Keep the
 // existing regional views and the 2D place catalogue unchanged.
 const places=atlasPlaces.concat([
+  ["woodland-edge","Avon woodland","Forest margins",1773.8,5415.84,12],
+  ["hay-meadow","Hay meadow","Wildflowers",1399,4701,.82],
+  ["river-fork","River junction","Tributary",2699.03,3993.36,4.2],
+  ["lake-inlet","Lake inlet","Freshwater",1107,4851,1.4],
+  ["tidal-inlet","Tidal inlet","Estuary",2641,1981,2.12],
+  ["river-mouth","River mouth","Open coast",2453,6023,1.95],
   ["dorset-shore","Dorset shore","Breaking surf",1714.08,5978.88,1.7],
   ["avon-bend","Avon bend","Wooded banks",1773.8,5415.84,1.9],
   ["avon-water","Avon Gorge","River surface",1774.005,5424.93,1.17],

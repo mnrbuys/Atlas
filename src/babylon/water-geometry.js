@@ -1,5 +1,5 @@
 import { TERRAIN_WIDTH, TERRAIN_HEIGHT, TERRAIN_TILE_SPAN, MAP_WIDTH, MAP_HEIGHT } from "../config.js";
-import { clamp, mix, perlin, hash } from "../math.js";
+import { clamp, mix, perlin, hash, fade } from "../math.js";
 import { project } from "../world/grid.js";
 import { heightAt, toScene, RELIEF_PER_METRE, sampleAt } from "./terrain-data.js";
 
@@ -77,7 +77,7 @@ function cut(a,b) {
   // marching squares. A common shared edge yields the same intersection.
   const wet=a.edge<=0?a:b;
   return {u:mix(a.u,b.u,t),v:mix(a.v,b.v,t),y:wet.y,edge:0,sea:wet.sea,
-    width:mix(a.width??.6,b.width??.6,t),rock:mix(a.rock??0,b.rock??0,t),marsh:mix(a.marsh??0,b.marsh??0,t),tide:mix(a.tide??0,b.tide??0,t)};
+    mouth:mix(a.mouth??0,b.mouth??0,t),width:mix(a.width??.6,b.width??.6,t),rock:mix(a.rock??0,b.rock??0,t),marsh:mix(a.marsh??0,b.marsh??0,t),tide:mix(a.tide??0,b.tide??0,t)};
 }
 
 export function clipWetTriangle(triangle) {
@@ -98,6 +98,8 @@ export function waterFace(batch,points,colors,uv,flow=[0,0]) {
   batch.uvs2??=[];
   const perVertex=Array.isArray(flow[0]);
   for(let i=0;i<uv.length;i++){
+    // Strength of the channel current or basin shoreline, independent of opacity.
+    if(colors[i]?.length===4)batch.colors[batch.colors.length-4*(uv.length-i)+3]=colors[i][3];
     batch.uvs.push(...uv[i]);
     batch.uvs2.push(...(perVertex?flow[i]:flow));
   }
@@ -118,7 +120,7 @@ function tintBeach(colors,index,p) {
   }
 }
 
-function waterColor({edge,sea,rock=0,marsh=0,tide=0}){
+export function waterColor({edge,sea,rock=0,marsh=0,tide=0}){
   const shallow=sea?[114,162,146]:[99,137,113];
   const deep=sea?[41,83,100]:[49,95,101];
   const silt=Math.max(marsh,tide*.75);
@@ -163,6 +165,12 @@ export function buildStandingWater(bounds,sampler,batch,terrainColors=null,shore
   for(let j=0;j<=nz;j++)for(let i=0;i<=nx;i++){
     const u=Math.min(u0+i*step,u1),v=Math.min(v0+j*step,v1);
     const p={u,v,...sampler.wetAt(u,v)};
+    // A river opening interrupts the beach, rock ledges and breaking waves.
+    // Keep this mask on the same grid as the clipped standing-water mesh.
+    if(sampler.channelDistance&&Math.abs(p.edge)<.85){
+      const d=sampler.channelDistance(...project(u,v));
+      p.mouth=fade(clamp((9-d)/14,0,1))*(1-fade(clamp((Math.abs(p.edge)-.28)/.57,0,1)));
+    }
     if(terrainColors&&step<=.5)tintBeach(terrainColors,grid.length,p);
     grid.push(p);
     if(p.edge<=0)anyWet=true;
@@ -190,11 +198,11 @@ export function buildStandingWater(bounds,sampler,batch,terrainColors=null,shore
           land.forEach((p,k)=>{
             const noise=perlin(p.u*3,p.v*3,98);
             const reach=(p.width??.6)*(.87+.21*noise);
-            shore.colors[first+4*k+3]=clamp((reach+p.edge)/.29,0,1);
+            shore.colors[first+4*k+3]=clamp((reach+p.edge)/.29,0,1)*(1-(p.mouth??0));
           });
         }
         const p=triangle[0];
-        if(ids[0]===a&&p.sea&&p.edge>=0&&p.edge<.31&&p.rock>.36&&hash(p.u*8,p.v*8,19)<.065+.28*p.rock){
+        if(ids[0]===a&&!(p.mouth>0)&&p.sea&&p.edge>=0&&p.edge<.31&&p.rock>.36&&hash(p.u*8,p.v*8,19)<.065+.28*p.rock){
           const seed=hash(p.u*8,p.v*8,81),r=.026+.071*seed;
           const y=sampler.ground(p.u,p.v);
           if(p.rock>.55)ledge(shore,p,y,r,seed);
@@ -210,8 +218,8 @@ export function buildStandingWater(bounds,sampler,batch,terrainColors=null,shore
       const y=wet.y+.006;
       // Tint the shore shallower than the interior using the same signed
       // distance at shared vertices; this keeps the transition continuous.
-      const uv=points.map(p=>[-p.edge,p.sea?(1-(p.marsh??0))*(1-(p.tide??0)):0]);
-      waterFace(batch,points.map(p=>toScene(p.u,p.v,y)),points.map(waterColor),uv,[0,wet.sea?-4:-3]);
+      const uv=points.map(p=>[-p.edge,p.sea?(1-(p.marsh??0))*(1-(p.tide??0))*(1-(p.mouth??0)):0]);
+      waterFace(batch,points.map(p=>toScene(p.u,p.v,y)),points.map(p=>[...waterColor(p),1-(p.mouth??0)]),uv,[0,wet.sea?-4:-3]);
     }
   }
   return batch;

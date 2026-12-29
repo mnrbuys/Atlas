@@ -95,7 +95,8 @@ void main(void){
   w*=1.+.23*wind;
   float glint=pow(max(0.,w),6.)*.16*detail*smoothstep(-1.5,.9,swell);
   vec3 color=vColor.rgb*(1.01+detail*(w*.052+swell*.024))+vec3(.62,.79,.80)*glint;
-  vec2 current=vWater.y<0.?vFlow:vec2(.036,.021)*(1.+wind*1.6);
+  vec2 drift=vec2(.036,.021)*(1.+wind*1.6);
+  vec2 current=vWater.y<0.?mix(drift,vFlow,vColor.a):drift;
   float t=fract(time*.41),s=fract(t+.5);
   float wavelet=mix(ripple(p-current*t*2.44),ripple(p-current*s*2.44),abs(2.*t-1.));
   float chop=noise2d(p*vec2(5.,12.)-time*.22)-.5;
@@ -111,6 +112,7 @@ void main(void){
   float shallows=0.;
   if(vWater.y<0.){
     // Long glints follow the centreline. Bow their fronts at the banks.
+    vec3 still=color;
     float crossStream=vWater.y+2.;
     float speed=length(current);
     float rapid=smoothstep(.19,.48,speed);
@@ -129,11 +131,13 @@ void main(void){
     // Break the fast reaches into white tongues and trailing bubbles.
     float froth=smoothstep(.16,.94,wavelet+.32*lanes+chop)*(.62+.38*noise2d(p*37.));
     color=mix(color,vec3(.84,.93,.89),.83*rapid*visible*detail*froth);
+    color=mix(still,color,vColor.a);
+    shallows*=vColor.a;
   }else{
     // A broken wave front travels shoreward. Freshwater, tidal mudflats
     // and sheltered inlets receive little or no surf.
     float shore=vWater.x;
-    shallows=1.-smoothstep(.02,.44,shore);
+    shallows=(1.-smoothstep(.02,.44,shore))*vColor.a;
     float wave=shore*32.+time*(1.65+wind*.89)+sin(phase*.18)*.65+sin(fine*.23)*.38;
     float crest=smoothstep(.68-.27*wind,.99,sin(wave));
     float wash=noise2d(p*22.+swell*.25);
@@ -178,7 +182,7 @@ export function createAtlasMaterials(B,scene,terrain) {
   const architecture=createBuildingMaterial(B,scene);
   const ground=new B.StandardMaterial("Road and field geometry",scene);
   ground.diffuseColor=new B.Color3(1,1,1);ground.specularColor=new B.Color3(.008,.008,.008);
-  ground.backFaceCulling=false;
+  ground.backFaceCulling=false;ground.twoSidedLighting=true;
   // Reuse the terrain grain and mip chain for worn tracks and pastures.
   if(ground.detailMap){
     ground.detailMap.texture=detail;ground.detailMap.isEnabled=true;

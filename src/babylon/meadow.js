@@ -11,29 +11,57 @@ export function meadowCell(biome,i,j,step){
 // uv.x is the height above the root. uv.y is negative for grass, or
 // the flowering threshold shared by all petals on a stem.
 export function tuft(batch,u,v,y,i,j,patch,biome,close){
-  const straw=patch>.08,light=straw?[174,155,93]:[142,155,86];
-  const base=straw?[112,106,49]:[74,100,40];
-  const h=.026+.031*hash(i,j,325),angle=hash(i,j,326)*6.283;
-  const count=close?5:3;
+  const straw=patch>.08,light=straw?[179,167,111]:[152,166,97];
+  const base=straw?[109,100,56]:[68,87,43],mid=straw?[145,136,76]:[107,131,62];
+  const h=.023+.025*hash(i,j,325),angle=hash(i,j,326)*6.283;
+  const count=close?11:4;
   for(let k=0;k<count;k++){
     const a=angle+k*2.4,x=Math.cos(a),z=Math.sin(a);
-    const dx=u+x*.018,dz=v+z*.018,r=h*(.55+.45*hash(i,j,327+k));
-    batch.face([toScene(dx-z*.007,dz+x*.007,y-.005),toScene(dx+z*.007,dz-x*.007,y-.005),
-      toScene(dx+.024*x,dz+.024*z,y+r)],[base,base,light]);
-    batch.uvs.push(0,-1,0,-1,r,-1);
+    const spread=.012+.061*hash(i,j,551+k);
+    const dx=u+x*spread,dz=v+z*spread,r=h*(.54+.56*hash(i,j,571+k));
+    const w=close?.002+.0018*hash(i,j,590+k):.0046;
+    const point=(side,bend,rise)=>toScene(dx+x*bend-z*w*side,dz+z*bend+x*w*side,y+rise);
+    const tip=point(0,r*.54,r);
+    if(close){
+      const knee=r*.61;
+      const l=point( .62,r*.14,knee),q=point(-.62,r*.14,knee);
+      batch.face([point(1,0,-.004),point(-1,0,-.004),q,l],[base,base,mid,mid]);
+      batch.face([l,q,tip],[mid,mid,light]);
+      batch.uvs.push(0,-1,0,-1,knee,-1,knee,-1,knee,-1,knee,-1,r,-1);
+    }else{
+      batch.face([point(1,0,-.004),point(-1,0,-.004),tip],[base,base,light]);
+      batch.uvs.push(0,-1,0,-1,r,-1);
+    }
   }
   if(hash(i,j,333)>(biome===Biome.HAY_MEADOW?.57:.34)+patch*.48)return;
-  const petals=[[245,241,216],[210,175,70],[228,229,207],[172,157,180]];
-  const color=petals[Math.floor(hash(i,j,334)*petals.length)],threshold=hash(i,j,335);
-  const top=h+.012;
-  batch.face([toScene(u-.006,v,y),toScene(u+.006,v,y),toScene(u,v,y+top)],base);
-  batch.uvs.push(0,threshold,0,threshold,top,threshold);
-  // Upturned petals keep a visible profile at oblique and overhead angles.
-  const at=(a)=>toScene(u+Math.cos(a)*.017,v+Math.sin(a)*.017,y+top+.006);
-  for(let k=0;k<4;k++){
-    const a=angle+k*Math.PI/2;
-    batch.face([toScene(u,v,y+top),at(a),at(a+1.25)],[[176,136,62],color,color]);
-    batch.uvs.push(top,threshold,top+.006,threshold,top+.006,threshold);
+  const petals=[[245,241,216],[222,184,70],[228,229,207],[172,157,180]];
+  const species=Math.floor(hash(i,j,334)*petals.length),color=petals[species];
+  const threshold=hash(i,j,335),pollen=[202,146,49];
+  // A patch blooms together. Vary the height and rotation of each head.
+  const heads=close?1+Math.floor(hash(i,j,605)*3.6):1;
+  for(let n=0;n<heads;n++){
+    const turn=angle+n*2.4,d=n===0?0:.024+.063*hash(i,j,620+n);
+    const dx=u+d*Math.cos(turn),dz=v+d*Math.sin(turn);
+    const top=h+.007+.017*hash(i,j,610+n),radius=close?.008+.005*hash(i,j,614+n):.014;
+    const centre=toScene(dx,dz,y+top);
+    batch.face([toScene(dx-.0018,dz,y),toScene(dx+.0018,dz,y),centre],base);
+    batch.uvs.push(0,threshold,0,threshold,top,threshold);
+    const rim=top+radius*.42;
+    const at=(a,r,t)=>toScene(dx+Math.cos(a)*radius*r,dz+Math.sin(a)*radius*r,y+t);
+    const count=close?(species===0?7:5):4,arc=2*Math.PI/count;
+    for(let k=0;k<count;k++){
+      const a=turn+k*arc;
+      if(close){
+        const l=at(a,.31,top),q=at(a+arc,.31,top);
+        batch.face([centre,l,q],pollen);
+        batch.face([l,at(a+.12*arc,1,rim),at(a+.88*arc,1,rim),q],color);
+        batch.uvs.push(top,threshold,top,threshold,top,threshold,
+          top,threshold,rim,threshold,rim,threshold,top,threshold);
+      }else{
+        batch.face([centre,at(a,1,rim),at(a+arc*.83,1,rim)],[pollen,color,color]);
+        batch.uvs.push(top,threshold,rim,threshold,rim,threshold);
+      }
+    }
   }
 }
 
