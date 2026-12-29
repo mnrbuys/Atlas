@@ -157,6 +157,25 @@ try{
   assert.ok(previous.every(m=>m.isEnabled()&&!m.isDisposed()));
   console.log("Building detail swaps within one terrain window OK");
 
+  const pub={id:8,type:"tavern",rotation:0,...buildingFootprint("tavern",101,101,0,false)};
+  sites.push(pub);
+  const refresh=()=>{renderer.refreshSimulation();settle();return stallMesh().getTotalVertices();};
+  const roof=refresh();
+  renderer.setInterior(pub);settle();
+  assert.notEqual(stallMesh().getTotalVertices(),roof);
+  renderer.setInterior(null);settle();
+  assert.equal(stallMesh().getTotalVertices(),roof);
+  pub.construction={};
+  for(const p of [5,42,74]){
+    pub.completion=p;
+    const count=refresh();
+    pub.completion+=18;
+    assert.notEqual(refresh(),count);
+  }
+  pub.construction=null;
+  assert.equal(refresh(),roof);
+  assert.ok(previous.every(m=>m.isEnabled()&&!m.isDisposed()));
+  console.log("Cutaway and six construction stages reuse the loaded terrain");
   // Run the same production path as the game, then rebuild both mills
   // across a detail change. Their axles must retain independent work time.
   const mills=["windmill","water-mill"].map((type,i)=>({

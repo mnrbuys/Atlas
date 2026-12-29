@@ -1,3 +1,4 @@
+import {buildStage,hasInterior,milestones} from "./architecture.js";
 import {delivery,tripLabel} from "./logistics.js";
 import {bindHouseholds,showCard} from "./households.js";
 import {bindLedger} from "./ledger.js";
@@ -27,7 +28,7 @@ function toggle(label,checked,change){
 const inventory=buffer=>Object.entries(buffer??{}).map(([item,count])=>item+" "+Math.round(count*10)/10).join(" · ")||"Empty";
 const center=site=>[(site.u0+site.u1)/2,(site.v0+site.v1)/2];
 
-export function bindGameplayUI(world,session,renderer,placement,{inspect,showPanel,onChange=()=>{}}){
+export function bindGameplayUI(world,session,renderer,placement,{inspect,showPanel,cutaway,onChange=()=>{}}){
   const {calendar,population,buildings,fields,roadManager}=world;
   const actions=el("inspect-actions"),details=el("inspect-live"),villagePanel=el("village-panel");
   let selected=null,kind=null,person=null,peopleKey="",controlKey="",slot=null;
@@ -36,6 +37,7 @@ export function bindGameplayUI(world,session,renderer,placement,{inspect,showPan
   function select(nextKind,site){
     el("build-progress").hidden=true;
     if(!nextKind||nextKind==="person")if(!placement.active)renderer.setPreview(null);
+    cutaway?.update(nextKind==="building"?site:null);
     showCard(nextKind,site);
     kind=nextKind;selected=site;person=null;controlKey="";
     actions.replaceChildren();details.textContent="";update();
@@ -82,6 +84,7 @@ export function bindGameplayUI(world,session,renderer,placement,{inspect,showPan
     if(!selected)return;
     if(kind==="building"){
       const b=selected;if(!buildings.buildings.includes(b)){select(null,null);return;}
+      cutaway?.update(placement.active?null:b);
       const def=BUILDINGS[b.type],v=population.forSite(b);
       const progress=el("build-progress");
       progress.hidden=!b.construction;
@@ -89,7 +92,8 @@ export function bindGameplayUI(world,session,renderer,placement,{inspect,showPan
       const staff=v&&!b.construction&&def.workerCapacity?v.workers(b):[];
       const idle=v&&!b.construction&&def.workerCapacity&&b.workerCount<def.workerCapacity?
         v.residents.filter(p=>!isChild(p)&&!p.work&&!p.buildTask):[];
-      details.textContent=b.construction?Math.floor(b.completion)+"% · "+constructionStages(b.type)[constructionPhase(b)-1]+"\n"+([...b.construction.crew].map(t=>fullName(t.worker)+" · "+(t.action??"Travelling")).join("\n")||waitingReason(population,b)):
+      const stage=b.construction&&(hasInterior(b.type)?milestones[buildStage(b)-1]:constructionStages(b.type)[constructionPhase(b)-1]);
+      details.textContent=b.construction?Math.floor(b.completion)+"% · "+stage+"\n"+([...b.construction.crew].map(t=>fullName(t.worker)+" · "+(t.action??"Travelling")).join("\n")||waitingReason(population,b)):
         [b.npcTown?"Historic settlement":def.beds?(v?.occupants(b).length??0)+"/"+def.beds+" residents":def.seats?(v?.pupils(b).length??0)+"/"+def.seats+" pupils":def.workerCapacity?(b.workerCount??0)+"/"+def.workerCapacity+" workers":"Infrastructure",
         def.recipe||def.role==="Harbour"?productionStatus(b,buildings.productionSources(b)):b.type==="builders-workshop"?(b.workerCount?"Builders available · "+v?.workers(b).filter(p=>p.buildTask).length+" dispatched":"Assign an adult to build"):null,
         def.recipe?"Input: "+inventory(b.inventory?.input):null,def.recipe||Object.keys(b.inventory?.output??{}).length?"Output: "+inventory(b.inventory?.output):null,

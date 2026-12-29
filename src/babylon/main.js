@@ -1,3 +1,4 @@
+import {bindCutaway} from "./cutaway.js";
 import {bindSurvey} from "./survey.js";
 import { bindAmbience } from "./ambience.js";
 import { bindPanels,mapShortcuts } from "./interface.js";
@@ -86,8 +87,9 @@ async function start() {
       meter.textContent=idle?"Idle":fps+" FPS · "+worstMs+" ms max CPU · "+pending+" queued";
     };
   }
-  let lastBearing,lastProjection;
+  let lastBearing,lastProjection,cutaway;
   const renderer=createBabylonRenderer(B,canvas,terrain,world,({u,v,halfHeight,flat,bearing,chunks,triangles,step})=>{
+    cutaway?.view(halfHeight);
     if(lastBearing!==bearing||lastProjection!==flat){
       el("needle").style.transform="rotate("+northAngle(flat,bearing)+"rad)";
       const projection=flat?"Switch to isometric":"Switch to top-down";
@@ -120,6 +122,7 @@ async function start() {
       el("inspect-body").textContent="Original Atlas geography. Choose a settlement or zoom in to inspect the terrain.";
     }
   },{onPerformance,ambience:bindAmbience(el("ambience"),el("ambience-volume"),world)});
+  cutaway=bindCutaway(el("cutaway"),renderer,el("gallery-link"));
   mapUI=bindSurvey(world,session,renderer);
   const detail=el("visual-detail"),detailKey="marches-atlas.babylon.detail";
   try{
@@ -157,6 +160,7 @@ async function start() {
   };
   const placeAt=id=>{
     if(id==="atlas"){fitAtlas();return;}
+    cutaway.update(null);
     const place=places.find(p=>p.id===id);
     if(!place)return;
     const town=towns.find(t=>t.name===place.name);
@@ -168,6 +172,7 @@ async function start() {
     el("inspect-body").textContent=town?town.sites.length+" buildings in the original generated settlement. Select the terrain to inspect a site.":place.kind+" · Original Atlas terrain.";
   };
   const fitAtlas=()=>{
+    cutaway.update(null);
     renderer.fit();select.value="atlas";gameUI?.select(null,null);
     el("inspect-title").textContent="Great Britain";
     el("inspect-body").textContent="Original Atlas geography. Choose a settlement or zoom in to inspect the terrain.";
@@ -203,6 +208,7 @@ async function start() {
     el("inspect-title").textContent=site?BUILDINGS[site.type]?.name??site.type:field?field.name??"Field":section?(ROAD_SURFACES[section.road.surface]?.label??"Road")+" road":names[terrain.biome[id]]??"Terrain";
     const details=site?(sandbox&&site.construction?"Construction queued · "+Math.floor(site.completion)+"% complete. ":site.npcTown?"Original settlement building. ":"Building. "):field?(sandbox?field.stage+" · ":"")+(field.pastureType?"Pasture. ":"Field. "):section?"Road section. ":"";
     if(!placement.active)renderer.setPreview(site||field?{kind:"selection",closed:true,site,points:fieldPoly(site??field)}:null);
+    if(sandbox)cutaway.update(placement.active?null:site);
     gameUI?.select(site?"building":field?"field":section?"road":null,site??field??section);
     el("inspect-body").textContent=details+(districts?[REALMS[realmAtPosition(...project(u,v))]?.name,districts.find(...project(u,v))?.name].filter(Boolean).join(" · ")+" · ":"")+Math.round(elevationAt(terrain,u,v))+" m elevation · tile "+u.toFixed(2)+", "+v.toFixed(2)+" · "+lat.toFixed(4)+"°, "+lon.toFixed(4)+"°";
     if(open)panels.reveal("inspect-title");
@@ -210,6 +216,7 @@ async function start() {
   placement=bindPlacementPanel(world,renderer,{
     sandbox,onChange:updateCount,
     onStart:()=>{
+      cutaway.update(null);
       showPanel("build");
       if(select.value==="atlas"){
         if(session.village)el("home").click();
@@ -223,6 +230,7 @@ async function start() {
         :result.kind==="road"?"Road laid":result.kind==="undo"?"Last placement removed":"Plot assigned";
       notify(message);
       if(result.kind==="undo"){
+        cutaway.update(null);
         el("inspect-title").textContent="Placement removed";
         el("inspect-body").textContent="The last session change was undone.";
       }else if(result.kind==="road"){
@@ -234,6 +242,7 @@ async function start() {
   });
   function surveyView(title,details){
     if(!placement.active)renderer.setPreview(null);
+    cutaway.update(null);
     select.value="survey";gameUI?.select(null,null);
     el("inspect-title").textContent=title;el("inspect-body").textContent=details;
   }
@@ -359,7 +368,7 @@ async function start() {
   }
   for(const id of ["clock","founding-panel","save-panel","population-total","weather-label","district-overlay-label","contour-label","navigation-label"])el(id).hidden=false;
   syncFounding();
-  gameUI=bindGameplayUI(world,session,renderer,placement,{inspect,showPanel,onChange:()=>{surveyView(session.village?.name??"Loaded game","Restored Atlas settlement.");syncFounding();renderer.refreshSimulation();}});
+  gameUI=bindGameplayUI(world,session,renderer,placement,{inspect,showPanel,cutaway,onChange:()=>{surveyView(session.village?.name??"Loaded game","Restored Atlas settlement.");syncFounding();renderer.refreshSimulation();}});
   el("districts").addEventListener("change",()=>{
     const name=el("districts").value;if(!session.selectDistrict(name))return;
     foundingDraft=null;renderer.setPreview(null);renderer.jump(...unproject(...session.district.point),4.5,true);surveyView(session.district.name,"Survey open ground for the founding square.");syncFounding();

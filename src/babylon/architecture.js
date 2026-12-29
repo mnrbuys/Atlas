@@ -1,3 +1,4 @@
+import {furnish} from "./interiors.js";
 import {BUILDINGS,constructionPhase,buildingModelSize} from "../systems/BuildingManager.js";
 import {hash} from "../math.js";
 import {kit,WINDOW_PANE,OAK,oak,beam,shade,ash,straw,rock,mud,tone,REED,RUBBLE,DAUB,SHINGLE,BOARD,LINEN} from "./building-kit.js";
@@ -58,6 +59,19 @@ const plans={
   blacksmith:[.763,.405,.334,.233,-.216],
   bloomery:[.55,.34,.34,.20,-.24]
 };
+export function hasInterior(type){
+  return !!BUILDINGS[type]&&(BUILDINGS[type].architecture==="church"||Object.hasOwn(plans,type.replace("-stone","")));
+}
+
+// Split each of the three simulation phases into two visual milestones.
+// Open sites retain their own earthwork and decking sequences.
+export const milestones=["Setting out","Footings","Posts","Rafters","Roofing","Finishing"];
+export function buildStage(site){
+  const phase=constructionPhase(site);
+  if(!phase)return 0;
+  return 2*phase-1+Number(hasInterior(site.type)&&site.completion>=(phase-.5)*100/3);
+}
+
 const sheds=new Set(["market-stall","trade-house","logging-camp","firewood-yard","sawyer-yard","builders-workshop","mason","bloomery","blacksmith","tannery","carpenters-workshop"]);
 const canopy={madder:[173,73,51],woad:[63,99,139],moss:[103,126,67],ochre:[194,135,55]};
 function roof(k,x,z,y,w,d,rise,col,wall,tile,partial=false){
@@ -66,7 +80,7 @@ function roof(k,x,z,y,w,d,rise,col,wall,tile,partial=false){
   const a=(across?d:w)/2,b=(across?w:d)/2;
   const p=(s,t,h)=>across?[x+t,z-s,y+h]:[x+s,z+t,y+h];
   const e=a+.044,end=b+.034,peak=rise+.025;
-  const start=-end,finish=partial?end*.24:end;
+  const start=-end,finish=partial?end*(k.stage===6?.61:-.25):end;
   for(const side of [-1,1]){
     const panel=(s,t,h)=>p(side*s,t,h);
     const emit=(pts,color,texture)=>face(side===1?pts:pts.reverse(),color,texture);
@@ -97,7 +111,8 @@ function roof(k,x,z,y,w,d,rise,col,wall,tile,partial=false){
       const s=e*(1-f)+.004,h=peak*f;
       rail(panel(s,start,h),panel(s,finish,h),.009,tone(col,.76));
     }
-    if(partial)for(const t of [b*.42,b*.7,b]){
+    if(partial)for(const t of [0,b*.29,b*.56,b*.8,b]){
+      if(t<=finish)continue;
       // Exposed rafters sit under the eventual roof surface.
       rail(panel(e,t,-.023),panel(0,t,peak-.023),.023,ash);
       rail(panel(0,t,0),panel(e,t,0),.018,oak);
@@ -171,6 +186,7 @@ function hall(k,x,z,w,d,y,h,rise,options={}){
   }
   if(phase===2){
     for(const a of [left,right])rail([a,back,y],[a,front,top-.03],.03,ash);
+    if(k.stage===3)return;
     if(w*k.w>d*k.d)for(const a of [left,x,right]){
       for(const b of [back,front])rail([a,b,top],[a,z,top+rise],.024,oak);
     }else for(const b of [back,z,front])for(const a of [left,right])
@@ -218,7 +234,12 @@ function hall(k,x,z,w,d,y,h,rise,options={}){
           box(a,front+.01,y+h*.43,.085,.019,.099,oak);
           box(a,front+.022,y+h*.46,.063,.01,.073,shade,pane);
           windowLight(k,a,front+.031,y+h*.497);
-          if(fine)box(a+.056,front+.019,y+h*.43,.044,.018,.093,ash,BOARD);
+          if(fine){
+            box(a+side*.059,front+.019,y+h*.43,.044,.018,.093,ash,BOARD);
+            box(a,front+.035,y+h*.425,.112,.045,.013,beam);
+            box(a,front+.03,y+h*.455,.008,.008,.078,oak);
+            for(const f of [.446,.50])box(a+side*.059,front+.031,y+h*f,.043,.009,.008,beam);
+          }
         }
         for(const f of chapel?[.25,.5,.75]:w<.4?[]:[.31,.69]){
           const a=x+side*(w/2+.006),b=back+d*f;
@@ -227,6 +248,13 @@ function hall(k,x,z,w,d,y,h,rise,options={}){
           if(chapel)face([[a+side*.009,b-.026,y+h*.75],[a+side*.009,b+.026,y+h*.75],[a+side*.009,b,y+h*.81]],shade);
         }
       }
+    }
+  }
+  if(!phase&&fine&&!open&&!stone){
+    for(const s of [-1,1]){
+      const a=x+s*w*.47;
+      for(const b of [front+.015,back-.015])
+        rail([a,b,y+h*.61],[x+s*w*.267,b,top-.052],.017,beam);
     }
   }
   roof(k,x,z,top,w,d,rise,cover,finish,tile,phase===3);
@@ -262,13 +290,30 @@ function works(k){
       for(const other of [-1,1])box(sign*.4,other*.4,0,.03,.03,.145,beam);
     }
   }
+  if(k.stage===2){
+    const [w,d,,,z]=plans[k.site.type.replace("-stone","")]??[.67,.85,0,0,0];
+    for(const s of [-1,1]){
+      box(s*w/2,z,.007,.043,d,.054,rock,RUBBLE);
+      box(0,z+s*d/2,.007,w,.044,.055,rock,RUBBLE);
+      for(const n of [-1,1])box(s*w/2,z+n*d/2,.061,.053,.056,.08,oak);
+    }
+  }
   if(near)for(let i=0;i<4;i++)
     box(-.28,.31+i*.04,.01,.31,.035,.045,stone?rock:ash,stone?RUBBLE:BOARD);
   if(phase===3&&near){
+    for(const s of [-1,1]){
+      const x=.179+s*.047;
+      for(const dx of [-.009,.009])
+        k.rail([x+dx,.438,.005],[x+dx,.25,.526],.022,beam);
+      k.face([[x-.009,.438,.027],[x+.009,.438,.027],[x+.009,.25,.548],[x-.009,.25,.548]],ash);
+    }
+    for(let i=1;i<=7;i++)box(.179,.438-i*.0235,.065*i,.124,.024,.018,ash);
     for(const a of [-.42,.42]){
       for(const z of [-.33,.26])box(a,z,0,.022,.022,.51,ash);
       box(a,0,.305,.102,.75,.023,oak,BOARD);
       box(a,0,.46,.018,.75,.024,ash);
+      k.rail([a,-.33,.028],[a,.26,.29],.022,beam);
+      k.rail([a,.26,.028],[a,-.33,.29],.022,beam);
     }
   }
 }
@@ -276,6 +321,8 @@ export function buildArchitecture(batch,site,height,step,rotor=null,lod=step<=.1
   const def=BUILDINGS[site.type];if(!def)return;
   const k=kit(batch,site,height,lod),{box,seed,drop}=k;
   const type=site.type,stone=k.stone=type.includes("stone"),phase=k.phase=constructionPhase(site);
+  k.stage=buildStage(site);
+  const inside=batch.interior===site&&!phase&&lod>=2&&hasInterior(type);
   if(!phase&&def.role==="Housing"&&batch.occupied){
     k.vacant=!batch.occupied(site);
     if(!k.vacant)k.lamps=batch.lamps;
@@ -333,7 +380,11 @@ export function buildArchitecture(batch,site,height,step,rotor=null,lod=step<=.1
   if(phase)works(k);
   if(phase===1)return;
   if(openSite(k))return;
-  if(def.architecture==="church"){church(k);return;}
+  if(def.architecture==="church"){
+    if(inside)furnish(k,0,0,.67,.875,.006);
+    else church(k);
+    return;
+  }
   const [w,d,h,rise,z]=plans[type.replace("-stone","")]??[.72,.47,.35,.27,-.18];
   const grain=type.endsWith("granary"),wind=type==="windmill",stall=type==="market-stall";
   const y=grain?.137:wind?.288:.028;
@@ -366,6 +417,14 @@ export function buildArchitecture(batch,site,height,step,rotor=null,lod=step<=.1
     }
   }
   box(x,centre,y-.028,w+.021,d+.02,.034,grain||wind||stall?oak:rock,grain||wind||stall?BOARD:RUBBLE);
+  if(inside){
+    furnish(k,x,centre,w,d,y+.009,sheds.has(type));
+    if(wind||wheel)mill(k,rotor,batch,edge);
+    // Retain exterior equipment and stairs. The trading counters and
+    // wood piles of these three plans already occupy the furnished area.
+    if(!["trade-house","logging-camp","firewood-yard"].includes(type))workyard(k,()=>{});
+    return;
+  }
   const planked=grain||wind||def.appearance==="barn"||type==="smokehouse";
   hall(k,x,centre,w,d,y,h,rise,{
     open:sheds.has(type),wide:def.appearance==="barn",material:planked?BOARD:undefined,

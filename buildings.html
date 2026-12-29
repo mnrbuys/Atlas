@@ -22,6 +22,9 @@ nav{position:absolute;top:18px;left:50%;transform:translateX(-50%);width:min(94%
 button,select{cursor:pointer;border:1px solid #96876b;background:#1a3029;color:#ffedc9;border-radius:5px;padding:11px;font:inherit;min-height:44px}
 button:hover,select:hover{border-color:#ffdfab}
 button{font-size:20px;width:46px;padding:4px}
+#inside{font:inherit;width:auto;padding:9px 16px}
+#inside[aria-pressed=true]{background:#efd395;color:#1a3029}
+#inside:disabled,select:disabled{opacity:.56;cursor:default}
 #building{flex:1;min-width:0;font:22px Garamond;padding:7px 13px}
 aside{position:absolute;bottom:14px;width:100%;text-align:center;pointer-events:none;color:#fff8dc;text-shadow:0 1px 3px #000;font-size:13px}
 footer{justify-content:center;gap:24px}
@@ -37,7 +40,8 @@ label{display:flex;align-items:center;gap:9px;color:#dfceaa}
 <aside id="hint" aria-live="polite">Preparing the gallery…</aside>
 </main>
 <footer>
-<label>Construction<select id="phase"><option value="5">Foundations</option><option value="45">Frame</option><option value="80">Finishing</option><option value="100" selected>Complete</option></select></label>
+<button type="button" id="inside" aria-pressed="false">Look inside</button>
+<label>Construction<select id="phase"></select></label>
 <label>Detail level<select id="detail"><option value="-1">Auto</option><option value="3" selected>Close · 112 px+</option><option value="2">Street · 42–111 px</option><option value="1">Town · 14–41 px</option><option value="0">Distant · &lt;14 px</option></select></label>
 </footer>
 </body>

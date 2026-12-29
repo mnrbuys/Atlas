@@ -5,7 +5,7 @@ import { createNature } from "./nature.js";
 import { mapGesture, pinchView, wheelZoom, TILT, NORTH } from "./map-gesture.js";
 import { MAP_WIDTH, MAP_HEIGHT } from "../config.js";
 import { clamp } from "../math.js";
-import { buildingLOD } from "./architecture.js";
+import { buildingLOD,buildStage } from "./architecture.js";
 import { makeTerrainGeometry, terrainWindow, chunksInWindow, cacheTerrainGrid, heightAt, meshHeightAt, toScene, fromScene, DEEP_SEA_RGB } from "./terrain-data.js";
 import { Batch, BuildingBatch, FoliageBatch, indexType, buildRivers, buildDecorationLayers, snapshotRoads,joinedRibbon } from "./geometry.js";
 
@@ -15,7 +15,7 @@ import { affectedChunk,boundsForPoints,MAX_PLACEMENT_STEP } from "./placement.js
 import { placementGeometry } from "./placement-geometry.js";
 import { contourSegments,contourInterval } from "./map-overlays.js";
 import { createPeople } from "./people.js";
-import { constructionPhase } from "../systems/BuildingManager.js";
+
 import { createReflections } from "./reflections.js";
 import { createAtmosphere } from "./atmosphere.js";
 import { positionShadows } from "./lighting.js";
@@ -135,13 +135,14 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   const profiles={performance:.85,balanced:1.35,high:1.85};
   let quality="balanced";
   const pixelsPerTile=()=>profiles[quality]*engine.getRenderHeight()/(2*halfHeight);
-  let levels=new WeakMap();
+  let levels=new WeakMap(),interior=null;
   let lastScale;
   function rebuildDecoration(entry,enabled,h=cacheTerrainGrid(entry.bounds,sampler.ground)) {
     const c=entry.bounds;
     const leaves=new FoliageBatch(),structures=new BuildingBatch(),rotors=[];
     const windows=new Batch();windows.uvs=[];
     structures.lamps=windows;
+    structures.interior=interior;
     structures.occupied=site=>site.npcTown||inhabited.has(site);
     entry.hearths=[];
     const meadow=new Batch();meadow.uvs=[];
@@ -157,7 +158,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
       const level=buildingLOD(site,scale,levels.get(site));
       levels.set(site,level);
       entry.levels.set(site,level);
-      return level;
+      return site===interior?3:level;
     };
     reflections.invalidate();
     entry.silhouettes=c.step<=.25?[]:null;
@@ -349,7 +350,7 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
       scene.setRenderingAutoClearDepthStencil(1,false);navigationMeshes.push(m);
     }
   }
-  function buildingSignature(b){return [constructionPhase(b),b.stallCanopy,b.joins,inhabited.has(b)].join("/");}
+  function buildingSignature(b){return [buildStage(b),b.stallCanopy,b.joins,inhabited.has(b)].join("/");}
   function refreshSimulation(){
     inhabited.clear();
     for(const v of world.population?.villages??[])
@@ -519,6 +520,12 @@ export function createBabylonRenderer(B,canvas,terrain,world,onChange=()=>{},opt
   return {
     renderFrame,
     jump,fit,refreshSimulation,
+    setInterior(site){
+      if(interior===site)return;
+      if(interior)invalidate(interior);
+      interior=site;
+      if(site)invalidate(site);
+    },
     getView:()=>({u,v,halfHeight,flat,bearing}),
     restoreView(view){jump(view.u,view.v,view.halfHeight,Boolean(view.flat));bearing=view.bearing;},
     setDistricts(lines){districtLines=lines;rebuildDistricts();dirty=true;},

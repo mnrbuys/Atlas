@@ -310,6 +310,7 @@ summary{cursor:pointer;color:var(--gold);font-weight:600;font-size:13px}
 #matches button{display:flex;gap:8px;align-items:center;text-align:left}
 #matches canvas{width:62px}
 #inspect-title{scroll-margin-top:12px}
+#gallery-link{display:block;color:#e4c58f;padding:12px 0;font-size:13px;text-underline-offset:3px}
 #site-card{display:flex;gap:9px;align-items:center;background:#14231e;border:1px solid #756c50;border-radius:5px;margin:8px 0;padding:6px;font-size:13px}
 #site-card canvas{width:46%}
 #site-card small{display:block;color:#ccd9cb;line-height:1.5}

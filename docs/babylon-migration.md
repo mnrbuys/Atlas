@@ -16,6 +16,10 @@ Serve the repository root over HTTP using an existing browser-hosted preview. No
 
 The earlier no-clock placement environment remains available at `babylon.html?sandbox=1`; changes there are temporary and Undo last is intentionally confined to that mode. `?place=atlas` opens the national overview. `?speed=0` starts the clock paused. Existing location navigation remains available.
 
+## Step 11 — building interiors and construction
+
+Select a finished building and choose **Look inside**. Open the [gallery](../buildings.html?inside=1#hovel-3x3) to rotate a model or inspect the construction stages. See the [building guide](babylon-buildings.md) for the cutaway controls and rendering details.
+
 ## Step 10 — water and landscapes
 
 Use the location selector to visit five close views. Each link opens the sandbox. Choose **Map → Light & weather** to compare months, weather and time of day without advancing the settlement clock.
