@@ -167,11 +167,11 @@ export function workyard(k,roof){
   const {site,box,round,near,fine,face,rail}=k;
   const t=site.type;
   switch(t.replace("-stone","")){
-    case "hovel-2x2":if(near)pile(k,-.266,.383,.21,oak,2);break;
-    case "hovel-2x3":case "hovel-3x3":
-      for(const s of [-1,1])box(s*.138,.395,0,.025,.025,.26,beam);
-      roof(k,0,.298,.246,.266,.17,.097,k.thatch,ash,REED);
-      if(near&&t.startsWith("hovel-3x3"))fence(k,-.31,.344,.232,.196,.116);
+    // Hovel yards (woodpile, block, tub, sacks, ivy) are built with the
+    // hovel itself in architecture.js. The 3x3 plot keeps its small pen.
+    case "hovel-2x2":case "hovel-2x3":break;
+    case "hovel-3x3":
+      if(near)fence(k,-.31,.344,.232,.196,.116);
       break;
     case "small-farmhouse":case "farmhouse":
       fence(k,0,.32,.86,.272,.124);
