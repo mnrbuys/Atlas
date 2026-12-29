@@ -1,3 +1,4 @@
+import { trunkProfile } from "./wood.js";
 import { meadowCell, tuft } from "./meadow.js";
 import { Biome, MAP_WIDTH, MAP_HEIGHT, WOODLAND_BIOMES } from "../config.js";
 import { hash, perlin } from "../math.js";
@@ -6,7 +7,7 @@ import { sampleAt, toScene } from "./terrain-data.js";
 
 const scale=(color,factor)=>color.map(x=>Math.round(x*factor));
 
-function tree(props,leaves,u,v,y,biome,i,j,detail,patch,silhouettes,spread,accent,cluster,distant) {
+function tree(props,leaves,u,v,y,biome,i,j,detail,patch,silhouettes,spread,accent,cluster,distant,close=false) {
   const seed=Math.floor(hash(i,j,21)*100000);
   const pine=biome===Biome.PINEWOOD||biome===Biome.UPLAND_BIRCH&&hash(i,j,67)<.30;
   const birch=!pine&&(biome===Biome.UPLAND_BIRCH||hash(i,j,68)<.12);
@@ -25,7 +26,10 @@ function tree(props,leaves,u,v,y,biome,i,j,detail,patch,silhouettes,spread,accen
     else leaves.canopy(u,v,y-.004,radius,radius*.93,h*1.24,scale(base,.87),seed,5,2,.31,true);
     return;
   }
-  props.box(u,v,y-.008,trunk,trunk,h*.67,birch?[177,169,143]:[88,65,44]);
+  const species=pine?"pine":birch?"birch":willow?"willow":"oak";
+  const bark=birch?[177,169,149]:pine?[111,81,59]:willow?[105,91,69]:[104,79,59];
+  const stem=trunkProfile(u,v,y,h,trunk*.48,seed,species,close);
+  props.wood(stem.knots,bark,seed,close?9:detail?7:5,birch);
   const width=h*spread*(pine?.35:birch?.30:willow?.61:.40+hash(i,j,76)*.23);
   silhouettes?.push({u,v,y,h:h*1.23,rx:width,rz:width*.91,type:pine?76:153});
   if(pine){
@@ -55,14 +59,16 @@ function tree(props,leaves,u,v,y,biome,i,j,detail,patch,silhouettes,spread,accen
   }
   const angle=hash(i,j,72)*Math.PI*2;
   if(detail){
-    // Fork the trunk into spreading limbs below the canopy.
-    for(let k=0;k<3;k++){
-      const a=angle+2.4*k,dx=Math.cos(a),dz=Math.sin(a),w=trunk*.46;
-      const lo=y+h*(.29+.13*hash(seed,k)),hi=y+h*(.61+.13*hash(seed,k,2));
-      const tip=toScene(u+dx*width*.66,v+dz*width*.66,hi);
-      const bark=birch?[145,139,119]:[84,67,46];
-      props.face([toScene(u-dz*w,v+dx*w,lo),toScene(u+dz*w,v-dx*w,lo),tip],bark);
-      props.face([toScene(u,v,lo-w),toScene(u,v,lo+w),tip],bark);
+    // Tapered limbs emerge from the actual curved centreline. Three-dimensional
+    // cross sections cast rounded shadows and remain solid from every bearing.
+    for(let k=0;k<(close?3:2);k++){
+      const a=angle+2.4*k,dx=Math.cos(a),dz=Math.sin(a);
+      const t=.29+.13*hash(seed,k),hi=y+h*(.61+.13*hash(seed,k,2));
+      const [x,z,lo]=stem.centre(t),r=trunk*(.28+.10*hash(seed,k,44));
+      props.wood([[x,z,lo,r],
+        [x+dx*width*.32,z+dz*width*.32,lo+(hi-lo)*.64,r*.67],
+        [u+dx*width*.66,v+dz*width*.66,hi,r*.18]],
+        bark,seed+k+311,close?6:5,birch);
     }
   }
   const dx=Math.cos(angle)*width,dz=Math.sin(angle)*width;
@@ -97,9 +103,11 @@ function forestFloor(props,leaves,u,v,y,i,j){
   const a=hash(i,j,613)*Math.PI*2;
   const x=u+.06*Math.sin(a),z=v+.06*Math.cos(a);
   if(seed<.08){
-    props.box(x,z,y-.005,.117,.018,.019,[89,65,44],a);
-    props.box(x,z,y+.009,.048,.009,.009,[104,76,51],a+.71);
-    props.box(x,z,y+.013,.068,.014,.005,[86,102,47],a);
+    const dx=Math.cos(a),dz=Math.sin(a);
+    props.wood([[x-dx*.055,z-dz*.055,y+.008,.012],
+      [x+dx*.055,z+dz*.055,y+.009,.009]],[91,73,52],i*31+j,7,false,true);
+    props.wood([[x,z,y+.013,.004],[x+.026*Math.cos(a+.71),z+.026*Math.sin(a+.71),y+.019,.002]],
+      [108,86,60],i*31+j+5,5);
   }else{
     const r=.023+seed*.071;
     leaves.canopy(x,z,y+r*.54,r*1.36,r,r*.87,[80,112,52],i*31+j,5,2,.42);
@@ -195,7 +203,7 @@ export function buildHabitat(terrain,bounds,world,height,props,leaves,meadow,sil
       if(buildings.buildingAt(u,v)||fields.fieldAt(u,v)||world.nearRoad(u,v))continue;
       const y=height(u,v);
       if(copse){
-        tree(props,leaves,u,v,y,Biome.OAK_WOODLAND,i,j,detail,patch,silhouettes,.81,false,false,false);
+        tree(props,leaves,u,v,y,Biome.OAK_WOODLAND,i,j,detail,patch,silhouettes,.81,false,false,false,bounds.step<=.125);
       }else if(heath){
         if(patch<-.13)continue;
         const r=.038+hash(i,j,322)*.067;
@@ -207,7 +215,7 @@ export function buildHabitat(terrain,bounds,world,height,props,leaves,meadow,sil
       else if(wood&&!gap){
         const full=detail&&(!economy||bounds.step<=.125);
         const accent=full&&(rich||bounds.step<=.125)&&hash(i,j,15)>.38;
-        tree(props,leaves,u,v,y,biome,i,j,full,patch,silhouettes,spread,accent,cluster,bounds.step>=1);
+        tree(props,leaves,u,v,y,biome,i,j,full,patch,silhouettes,spread,accent,cluster,bounds.step>=1,bounds.step<=.125);
         if(bounds.step<=.125)forestFloor(props,leaves,u,v,y,i,j);
       }
       else if(crag||(!wood&&hash(i,j,28)<.115)){

@@ -1,3 +1,4 @@
+import { woodTube } from "./wood.js";
 import { shadeCrown, leafSprays } from "./foliage.js";
 import { buildHabitat } from "./habitat.js";
 import { MAP_HEIGHT, TERRAIN_WIDTH, TERRAIN_TILE_SPAN, TILE_HEIGHT } from "../config.js";
@@ -23,6 +24,9 @@ export class Batch {
       this.colors.push(c[0]/255,c[1]/255,c[2]/255,1);
     }
     for(let i=1;i<points.length-1;i++) this.indices.push(n,n+i+1,n+i);
+  }
+  wood(knots,col,seed,segments,birch=false,capBase=false){
+    woodTube(this,knots,col,seed,segments,birch,capBase);
   }
   box(u,v,y,w,d,h,col,angle=0) {
     const at=(x,z,dy)=>toScene(u+x*Math.cos(angle)-z*Math.sin(angle),v+x*Math.sin(angle)+z*Math.cos(angle),y+dy);
