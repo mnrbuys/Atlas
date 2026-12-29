@@ -52,7 +52,12 @@ test("forest thinning retains existing trunks, respects roads and keeps pines ev
     const terrain={land:new Uint8Array(TERRAIN_WIDTH*3).fill(1),lake:[],estuary:[],biome:new Uint8Array(TERRAIN_WIDTH*3).fill(biome)};
     const world={buildings:{buildingAt:()=>false},fields:{fieldAt:()=>false},nearRoad:()=>blocked};
     const trunks=[],leaves=new Batch(),props=new Batch();
-    props.box=(u,v)=>trunks.push([u,v].join(","));
+    const wood=props.wood.bind(props);
+    props.wood=(knots,...args)=>{
+      const [u,v,y]=knots[0];
+      if(y===-.009)trunks.push([u,v].join(","));
+      wood(knots,...args);
+    };
     buildHabitat(terrain,{...bounds,step},world,()=>0,props,leaves);
     return {trunks,leaves};
   }

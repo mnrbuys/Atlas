@@ -29,6 +29,8 @@ export const surfaceGLSL=`
     vec2 bend=(vec2(broad.g,driftMap.g)-.5)*.46;
     vec4 middle=texture2D(detailSampler,mat2(.8,.6,-.6,.8)*soilUV/7.3+bend);
     vec4 fine=detailColor;
+    // Interleave fine, differently oriented fibres with the larger cover patches.
+    vec4 litter=texture2D(detailSampler,mat2(.6,.8,-.8,.6)*soilUV/2.65+bend*.12);
     float groundCover=(broad.g-.5)*.68+(driftMap.g-.5)*.57+(middle.g-.5)*.46+(fine.g-.5)*.34;
     float grit=(fine.a-.5)*.47+(middle.a-.5)*.24;
     float heightSignal=.002*grit;
@@ -38,10 +40,13 @@ export const surfaceGLSL=`
       float upland=smoothstep(270.,720.,elevation);
       float exposure=1.-normalW.y+upland*.048;
       float rock=smoothstep(.044,.19,exposure+groundCover*.15+(middle.b-.5)*.085);
-      float thatch=smoothstep(.04,.33,groundCover);
+      float meadow=smoothstep(.01,.10,soil.g-soil.r);
+      float thatch=smoothstep(.08,.35,groundCover+.19*(litter.g-.5));
       float bare=smoothstep(.20,.44,groundCover+.48*(fine.a-.5));
-      vec3 turf=soil*(1.+groundCover*.56+.64*(fine.r-.5)+.24*(middle.r-.5));
-      turf=mix(turf,vec3(.65,.565,.35),thatch*.29);
+      vec3 turf=soil*(1.+groundCover*.39+.75*(fine.r-.5)+.46*(litter.r-.5)+.18*(middle.r-.5));
+      turf=mix(turf,vec3(.59,.54,.35),thatch*(.32-.17*meadow));
+      float moss=smoothstep(.09,.32,-groundCover+.23*(litter.g-.5));
+      turf=mix(turf,vec3(.16,.25,.16),moss*meadow*.29);
       turf=mix(turf,vec3(.42,.34,.24)*(1.+grit),bare*.58);
       // Oblique projection on steep ground, with broken seams in the rock.
       vec2 outcrop=soilUV+vPositionW.y*vec2(.58,-.41);
@@ -50,9 +55,9 @@ export const surfaceGLSL=`
       float relief=(joint-.43)*.83+(fine.b-.5)*.57+grit*.78;
       vec3 cliff=mix(vec3(.35,.34,.29),vec3(.56,.55,.52),mineral.g);
       soil=mix(turf,cliff*(1.+relief),rock);
-      heightSignal=mix(.0015*(fine.r-.5)+.004*(middle.g-.5),.032*relief,rock);
+      heightSignal=mix(.0019*(fine.r-.5)+.0024*(litter.r-.5)+.004*(middle.g-.5),.032*relief,rock);
     }else{
-      soil*=1.+.36*groundCover+grit;
+      soil*=1.+.29*groundCover+grit+.38*(litter.a-.5);
     }
     baseColor.rgb=mix(baseColor.rgb,soil,dryLand);
     // Perturb only the lighting normal. Screen derivatives naturally

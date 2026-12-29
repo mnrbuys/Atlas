@@ -19,7 +19,7 @@ export function lightingAt(month,progress,weather={},light="daylight"){
   const cover=clamp(.78*strength+.20*storm,0,1);
 
   // Angle buckets let static scenes reuse the shadow map between changes.
-  const elevation=night?36:evening?18-4*cold:morning?26-7*cold:42-19*cold;
+  const elevation=night?36:evening?18-4*cold:morning?26-7*cold:34-10*cold;
   const pitch=Math.round(elevation*2)*Math.PI/360;
   const bearing=(night?-53:evening?72:morning?-64:33)*Math.PI/180;
   const warmth=evening?1:morning?.5:.06+.22*autumn+.1*winter;
@@ -31,11 +31,11 @@ export function lightingAt(month,progress,weather={},light="daylight"){
   return {
     direction:[Math.sin(bearing)*Math.cos(pitch),-Math.sin(pitch),Math.cos(bearing)*Math.cos(pitch)],
     direct,sky,haze,water:water.map(c=>c*exposure),
-    sunPower:(night?.51:evening?1.16:1.02)*(1-.87*cover),
-    skyPower:(night?.58:evening?.63:.72)*(1-.19*cover-.12*storm)+.14*snow,
-    shadowLift:clamp((night?.38:.14)+.74*cover,0,1),
+    sunPower:(night?.51:evening?1.16:1.17)*(1-.87*cover),
+    skyPower:(night?.58:evening?.63:.69)*(1-.19*cover-.12*storm)+.14*snow,
+    shadowLift:clamp((night?.38:.095)+.74*cover,0,1),
     mist:(morning?.16:evening?.11:.055)+.17*strength+.13*snow+.08*storm,
-    cloud:(night?.035:.095)+.14*strength,
+    cloud:(night?.035:.064)+.14*strength,
     lamps:night?1:evening?.63:0,
     leaves:[1+.12*spring+.23*autumn,1+.09*spring-.085*autumn,1-.17*spring-.22*autumn],
     earth:[1+.05*spring-.07*winter,1-.14*autumn,1-.22*autumn-.09*spring],
