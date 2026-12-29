@@ -1,29 +1,37 @@
 import { trunkProfile } from "./wood.js";
 import { meadowCell, tuft } from "./meadow.js";
-import { Biome, MAP_WIDTH, MAP_HEIGHT, WOODLAND_BIOMES } from "../config.js";
+import { Biome, MAP_WIDTH, MAP_HEIGHT, TERRAIN_TILE_SPAN, WOODLAND_BIOMES } from "../config.js";
 import { hash, perlin } from "../math.js";
 import { project } from "../world/grid.js";
 import { sampleAt, toScene } from "./terrain-data.js";
 
 const scale=(color,factor)=>color.map(x=>Math.round(x*factor));
 
-function tree(props,leaves,u,v,y,biome,i,j,detail,patch,silhouettes,spread,accent,cluster,distant,close=false) {
+function tree(props,leaves,u,v,y,biome,i,j,patch,silhouettes,options) {
+  const {detail,spread,accent,cluster,distant,close,fringe,lobes}=options;
   const seed=Math.floor(hash(i,j,21)*100000);
   const pine=biome===Biome.PINEWOOD||biome===Biome.UPLAND_BIRCH&&hash(i,j,67)<.30;
   const birch=!pine&&(biome===Biome.UPLAND_BIRCH||hash(i,j,68)<.12);
   const willow=biome===Biome.WET_WOODLAND&&!birch;
-  const palette=pine?[47,74,64]:birch?[111,128,78]:willow?[76,102,69]:
-    biome===Biome.BEECH_WOODLAND?[109,116,60]:biome===Biome.ROYAL_FOREST?[56,85,51]:[71,95,55];
+  const palette=pine?[47,74,64]:birch?[103,124,78]:willow?[76,102,69]:
+    biome===Biome.BEECH_WOODLAND?[88,105,65]:biome===Biome.ROYAL_FOREST?[56,85,51]:[64,89,56];
   const warmth=hash(i,j,87),light=.78+.36*hash(i,j,88)+patch*.32;
-  const base=palette.map((c,k)=>Math.round(c*light+[16,10,0][k]*warmth));
-  const age=hash(i,j,15),h=(.14+age*.19)*(1+patch*.31);
-  const trunk=.009+age*.018;
+  const base=palette.map((c,k)=>Math.round(c*light+[12,9,3][k]*warmth));
+  const age=hash(i,j,15),h=(.14+age*.19)*(1+patch*.31)*(fringe?.53+.42*hash(i,j,463):1);
+  const trunk=(.009+age*.018)*(fringe?.72:1);
   if(cluster||distant){
-    // These trees are only a few pixels wide. Root a single low-poly
-    // crown in the ground, using the same species and autumn material.
-    const radius=h*.58*spread;
+    // Offset the smaller shoulder towards the light or shade. Each lobe
+    // uses just the visible upper fan at regional scales.
+    const radius=h*(distant?.72:.61)*spread;
     if(pine)props.cone(u,v,y-.005,radius*.74,h*1.23,base,5);
-    else leaves.canopy(u,v,y-.004,radius,radius*.93,h*1.24,scale(base,.87),seed,5,2,.31,true);
+    else{
+      leaves.canopy(u,v,y-.004,radius,radius*.9,h*1.24,scale(base,.86),seed,5,2,.31,true);
+      if(lobes){
+        const a=hash(i,j,72)*Math.PI*2;
+        leaves.canopy(u+radius*.59*Math.cos(a),v+radius*.59*Math.sin(a),y+h*.19,
+          radius*.64,radius*.57,h*.84,scale(base,.82+.23*hash(i,j,441)),seed+1,5,2,.34,true);
+      }
+    }
     return;
   }
   const species=pine?"pine":birch?"birch":willow?"willow":"oak";
@@ -82,7 +90,9 @@ function tree(props,leaves,u,v,y,biome,i,j,detail,patch,silhouettes,spread,accen
         radius,radius*.91,h*.20,scale(base,1.03+.10*hash(i,j,64+t)),seed+10+t,5,3,.24,false,2);
     }
   }
-  leaves.canopy(u+dx*.1,v+dz*.1,y+h*.81,width,width*.91,h*(birch?.62:willow?.37:.36+.17*hash(seed,93)),base,seed,detail?8:5,detail?4:2,.26,false,detail?(accent?10:7):0);
+  const sprays=detail?(accent?10:7)+(close?5:0):lobes?3:0;
+  leaves.canopy(u+dx*.1,v+dz*.1,y+h*.81,width,width*.91,h*(birch?.62:willow?.37:.36+.17*hash(seed,93)),
+    base,seed,detail?8:lobes?6:5,detail?4:lobes?3:2,.26,false,sprays);
   if(willow&&detail){
     for(let k=0;k<6;k++){
       const a=k*Math.PI/3;
@@ -137,6 +147,12 @@ function bankDetail(props,u,v,y,i,j,s) {
     const radius=.021+(.023+.09*stone)*hash(i,j,246)**2;
     const col=scale([119,119,103],.72+hash(i,j,241)*.47);
     props.canopy(u,v,y,radius,radius*.72,radius*.65,col,i*71+j,6,3,.36);
+    if(s.channel&&stone)for(let k=0;k<3;k++){
+      const a=6.283*hash(i,j,532+k),r=.008+.016*hash(i,j,535+k);
+      const d=radius+r+hash(i,j,538+k)*.044;
+      props.canopy(u+d*Math.cos(a),v+d*Math.sin(a),y,r,r*.78,r*.54,
+        scale([169,163,138],.81+.31*hash(i,j,541+k)),i+j+k,5,2,.25);
+    }
   }
 }
 
@@ -150,6 +166,17 @@ function representative(i,j,skip){
     if(choice&2)j+=skip;
   }
   return [i,j];
+}
+
+// Sample a warped neighbourhood at each persistent planting site. Uniform
+// jitter over one cell gives bilinear biome probabilities between centres.
+// A second, shorter offset breaks up the straight ends of isolated copses.
+export function coverAt(terrain,u,v,i,j,id){
+  const offset=(seed)=>TERRAIN_TILE_SPAN*(hash(i,j,seed)-.5+
+    .48*(hash(i,j,seed+1)-.5)+.93*perlin(u*.62,v*.62,seed+2)+.33*perlin(u*1.7,v*1.7,seed+3));
+  const other=sampleAt(terrain,u+offset(416),v+offset(420));
+  if(!terrain.land[other]||terrain.lake[other]||terrain.estuary[other])return terrain.biome[id];
+  return terrain.biome[other];
 }
 
 export function buildHabitat(terrain,bounds,world,height,props,leaves,meadow,silhouettes,quality="balanced") {
@@ -166,11 +193,13 @@ export function buildHabitat(terrain,bounds,world,height,props,leaves,meadow,sil
       const [i,j]=representative(col*spacing,row*spacing,spacing);
       const u=(i+.08+hash(i,j,1)*.84)*cell,v=(j+.08+hash(i,j,2)*.84)*cell;
       if(u<bounds.u0||v<bounds.v0||u>=bounds.u1||v>=bounds.v1||u<0||v<0||u>=MAP_WIDTH||v>=MAP_HEIGHT)continue;
-      const id=sampleAt(terrain,u,v),biome=terrain.biome[id],wood=WOODLAND_BIOMES.has(biome);
+      const id=sampleAt(terrain,u,v);
       const land=terrain.land[id]&&!terrain.lake[id]&&!terrain.estuary[id];
       if(!land&&(!detail||terrain.seaDepth?.[id]>15||terrain.lakeDistance?.[id]<-15))continue;
       const near=(terrain.streamDistance?.[id]??100)<35||(terrain.coast?.[id]??100)<35||
         (terrain.lakeDistance?.[id]??100)<35||terrain.pond?.[id];
+      const biome=land?coverAt(terrain,u,v,i,j,id):terrain.biome[id];
+      const wood=WOODLAND_BIOMES.has(biome),fringe=wood&&!WOODLAND_BIOMES.has(terrain.biome[id]);
       const tuftHere=meadow&&meadowCell(biome,i,j,bounds.step);
       const crag=biome===Biome.MOUNTAIN||biome===Biome.CRAG;
       const heath=biome===Biome.HEATHER_MOOR||biome===Biome.GORSE_HEATH;
@@ -183,7 +212,7 @@ export function buildHabitat(terrain,bounds,world,height,props,leaves,meadow,sil
       if(spacing!==skip){
         const [a,b]=representative(Math.floor(i/skip)*skip,Math.floor(j/skip)*skip,skip);
         cluster=a!==i||b!==j;
-        if(cluster&&!rich&&hash(i,j,15)<.34)continue;
+        if(cluster&&!rich&&hash(i,j,15)<.18)continue;
       }
       if(near&&waterways){
         const [x,y]=project(u,v);
@@ -198,12 +227,12 @@ export function buildHabitat(terrain,bounds,world,height,props,leaves,meadow,sil
       }else if(near&&terrain.channel[id])continue;
       if(!land||(!wood&&!grass))continue;
       const patch=perlin(u*.48,v*.48,37);
-      const gap=wood&&hash(i,j,3)<.19-patch*.78;
+      const gap=wood&&hash(i,j,3)<.14-patch*.65;
       if(gap&&(!detail||hash(i,j,12)>.37))continue;
       if(buildings.buildingAt(u,v)||fields.fieldAt(u,v)||world.nearRoad(u,v))continue;
       const y=height(u,v);
       if(copse){
-        tree(props,leaves,u,v,y,Biome.OAK_WOODLAND,i,j,detail,patch,silhouettes,.81,false,false,false,bounds.step<=.125);
+        tree(props,leaves,u,v,y,Biome.OAK_WOODLAND,i,j,patch,silhouettes,{detail,spread:.81,close:bounds.step<=.125});
       }else if(heath){
         if(patch<-.13)continue;
         const r=.038+hash(i,j,322)*.067;
@@ -214,9 +243,11 @@ export function buildHabitat(terrain,bounds,world,height,props,leaves,meadow,sil
       }else if(tuftHere)tuft(meadow,u,v,y,i,j,patch,biome,bounds.step<=.125);
       else if(wood&&!gap){
         const full=detail&&(!economy||bounds.step<=.125);
-        const accent=full&&(rich||bounds.step<=.125)&&hash(i,j,15)>.38;
-        tree(props,leaves,u,v,y,biome,i,j,full,patch,silhouettes,spread,accent,cluster,bounds.step>=1,bounds.step<=.125);
-        if(bounds.step<=.125)forestFloor(props,leaves,u,v,y,i,j);
+        const accent=full&&hash(i,j,15)>(rich?.17:bounds.step<=.125?.30:.76);
+        const lobes=!economy&&bounds.step<=2&&hash(i,j,464)<(rich?.92:bounds.step<=1?.63:.32);
+        tree(props,leaves,u,v,y,biome,i,j,patch,silhouettes,
+          {detail:full,spread,accent,cluster,distant:bounds.step>=1,close:bounds.step<=.125,fringe,lobes});
+        if(bounds.step<=.125||rich&&detail&&hash(i,j,481)<.38)forestFloor(props,leaves,u,v,y,i,j);
       }
       else if(crag||(!wood&&hash(i,j,28)<.115)){
         const r=.019+hash(i,j,29)*(crag?.095:.032);
