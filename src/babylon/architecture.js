@@ -2,6 +2,7 @@ import {BUILDINGS,constructionPhase,buildingModelSize} from "../systems/Building
 import {hash} from "../math.js";
 import {kit,WINDOW_PANE,OAK,oak,beam,shade,ash,straw,rock,mud,tone,REED,RUBBLE,DAUB,SHINGLE,BOARD,LINEN} from "./building-kit.js";
 import {workyard,openSite,mill} from "./workyards.js";
+import {crudeHovel,smokeHole,hovelYard,daub} from "./hovel.js";
 
 // Approximate projected long side in render pixels. Each site in the
 // same terrain chunk can have its own budget, even on a narrow screen.
@@ -20,9 +21,11 @@ export function buildingLOD(site,pixelsPerTile,previous){
 }
 const plans={
   // width, depth, eaves, rise, centre along the entrance axis
-  "hovel-2x2":[.69,.68,.31,.34,-.04],
-  "hovel-2x3":[.82,.58,.32,.32,-.075],
-  "hovel-3x3":[.82,.62,.34,.36,-.08],
+  // The 2x2 hovel is a narrow one-room hut: its ridge runs towards the
+  // entrance so the door sits in the gable end.
+  "hovel-2x2":[.6,.72,.29,.34,-.04],
+  "hovel-2x3":[.82,.58,.3,.32,-.075],
+  "hovel-3x3":[.82,.62,.32,.36,-.08],
   "small-farmhouse":[.84,.51,.33,.31,-.14],
   farmhouse:[.78,.54,.35,.33,-.14],
   barn:[.86,.68,.46,.40,-.045],
@@ -60,7 +63,7 @@ const plans={
 };
 const sheds=new Set(["market-stall","trade-house","logging-camp","firewood-yard","sawyer-yard","builders-workshop","mason","bloomery","blacksmith","tannery","carpenters-workshop"]);
 const canopy={madder:[173,73,51],woad:[63,99,139],moss:[103,126,67],ochre:[194,135,55]};
-function roof(k,x,z,y,w,d,rise,col,wall,tile,partial=false){
+function roof(k,x,z,y,w,d,rise,col,wall,tile,partial=false,gable=BOARD){
   const {face,box,rail,near,fine}=k;
   const across=w*k.w>d*k.d;
   const a=(across?d:w)/2,b=(across?w:d)/2;
@@ -106,7 +109,7 @@ function roof(k,x,z,y,w,d,rise,col,wall,tile,partial=false){
   if(tile!==LINEN){
     for(const side of [-1,1]){
       const t=side*b,q=[p(-a,t,-.015),p(a,t,-.015),p(0,t,rise)];
-      face(side===1?q.reverse():q,wall,BOARD);
+      face(side===1?q.reverse():q,wall,gable);
       if(near)rail(p(-a,t*1.01,-.03),p(a,t*1.01,-.03),.035,beam);
     }
   }
@@ -272,16 +275,23 @@ function works(k){
     }
   }
 }
+// Older, greyer thatch on the poorest houses.
+const weathered=c=>c.map((n,i)=>Math.round(n*.78+[128,116,96][i]*.22));
 export function buildArchitecture(batch,site,height,step,rotor=null,lod=step<=.125?3:step<=.25?2:step<=.5?1:0){
   const def=BUILDINGS[site.type];if(!def)return;
   const k=kit(batch,site,height,lod),{box,seed,drop}=k;
   const type=site.type,stone=k.stone=type.includes("stone"),phase=k.phase=constructionPhase(site);
+  const hovel=type.startsWith("hovel-");
   if(!phase&&def.role==="Housing"&&batch.occupied){
     k.vacant=!batch.occupied(site);
     if(!k.vacant)k.lamps=batch.lamps;
   }
   k.wall=tone(stone?[191,184,162]:[228,204,157],.92+hash(seed,7,4)*.12);
   k.thatch=tone([186,146,88],.81+hash(seed,5,3)*.28);
+  if(hovel&&!stone){
+    k.wall=tone(daub,.9+hash(seed,7,4)*.14);
+    k.thatch=weathered(k.thatch);
+  }
   // Sub-14px silhouettes need neither loose equipment nor animated meshes.
   if(!lod){
     if(phase){
@@ -365,26 +375,31 @@ export function buildArchitecture(batch,site,height,step,rotor=null,lod=step<=.1
       k.face([foot[i],rim[i],rim[j],foot[j]],[inner,outer,outer,inner]);
     }
   }
-  box(x,centre,y-.028,w+.021,d+.02,.034,grain||wind||stall?oak:rock,grain||wind||stall?BOARD:RUBBLE);
+  // Timber hovels stand on a low bank of rammed earth, not a stone sill.
+  const crude=hovel&&!stone&&!phase;
+  if(crude)box(x,centre,y-.03,w+.04,d+.04,.034,tone(mud,.8+hash(seed,4,5)*.1),DAUB);
+  else box(x,centre,y-.028,w+.021,d+.02,.034,grain||wind||stall?oak:rock,grain||wind||stall?BOARD:RUBBLE);
   const planked=grain||wind||def.appearance==="barn"||type==="smokehouse";
-  hall(k,x,centre,w,d,y,h,rise,{
+  if(crude){
+    crudeHovel(k,x,centre,w,d,y,h);
+    roof(k,x,centre,y+h,w,d,rise,k.thatch,k.wall,REED,false,DAUB);
+  }else hall(k,x,centre,w,d,y,h,rise,{
     open:sheds.has(type),wide:def.appearance==="barn",material:planked?BOARD:undefined,
     finish:planked?ash:undefined,cover:stall?canopy[site.stallCanopy]??canopy.madder:wind||stone?[142,120,91]:undefined,
     tile:stall?LINEN:wind||stone?SHINGLE:REED
   });
   if(phase)return;
+  const across=w*k.w>d*k.d;
   if(batch.hearth){
     const source=(a,b,c)=>batch.hearth(site,k.point(a,b,c),k.scale);
-    if(def.category==="housing"){
-      const across=w*k.w>d*k.d;
-      source(across?x-.11:x,across?centre:centre-.11,y+h+rise+.016);
-    }
+    if(def.category==="housing")source(across?x-.11:x,across?centre:centre-.11,y+h+rise+.016);
     if(["tavern","brew-house","smokehouse"].includes(type))source(0,z,y+h+rise+.092);
     k.oven=source;
   }
   if(lod>0){
     // The roof opening sits above the hearth or drying floor. No tall
     // domestic brick chimney stacks or glazed Tudor dormers.
+    if(hovel)smokeHole(k,across?x-.11:x,across?centre:centre-.11,y+h+rise+.025);
     if(["tavern","brew-house","smokehouse","malthouse","blacksmith"].includes(type)){
       const vent=type==="malthouse"?.315:.176,top=y+h+rise;
       box(0,z,top-.079,vent,.124,.129,beam,BOARD);
@@ -401,6 +416,7 @@ export function buildArchitecture(batch,site,height,step,rotor=null,lod=step<=.1
       for(const sign of [-1,1])box(bx+sign*.113,bz,0,.023,.025,.242,beam);
       roof(k,bx,bz,.236,.245,.14,.089,k.thatch,oak,REED);
     }
+    if(hovel)hovelYard(k,type,x,centre,w,d,y,h);
   }
   if(wind||wheel)mill(k,rotor,batch,edge);
   workyard(k,roof);
