@@ -20,21 +20,21 @@ export function skyState(calendar,local={},mode="auto",reduced=false){
   const height=Math.cos(angle)-horizon;
   const day=smooth(-.24,.29,height);
   const twilight=1-smooth(.02,.47,Math.abs(height));
-  const elevation=.37+.84*smooth(0,1.34,height);
+  const elevation=.37+.39*smooth(0,1.34,height);
   const strength=clamp(local.strength??0,0,1);
   const snow=clamp(winter*.35+(local.type==="snow"?strength*.82:0),0,1);
   const rain=["rain","shower","storm"].includes(local.type)?strength:0;
   const glow=1-smooth(-.2,.21,height);
   const label=height<-.24?"Night":height>.31?"Daylight":Math.sin(angle)<0?"Dawn":"Dusk";
   // East is +X. Keep the light above the horizon for a legible moonlit map.
-  const direction=[Math.sin(angle)*.97,-elevation,-.52];
+  const direction=[Math.sin(angle)*.97,-elevation,-.68];
   const sun=[mix(.52,1,day),mix(.68,.96-.09*autumn,day)-twilight*.24,
     mix(.91,.88-.18*autumn+.09*winter,day)-twilight*.51];
   const sky=[mix(.49,.86,day)+twilight*.22,mix(.66,.94,day)-twilight*.04,.91+.09*day-.16*twilight];
   const water=[mix(.34,1,day)+twilight*.47,mix(.48,1,day)-twilight*.09,mix(.68,1,day)-twilight*.27]
     .map(c=>c*(1-.23*strength));
   return {winter,spring,summer,autumn,day,twilight,glow,snow,rain,label,direction,sun,sky,water,
-    sunlight:(.29+day*.59+twilight*.29)*(1-.55*strength)*(1-.14*winter),
+    sunlight:(.29+day*.72+twilight*.29)*(1-.55*strength)*(1-.14*winter),
     skylight:(.54+.22*day)*(1-.16*strength)};
 }
 

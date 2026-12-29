@@ -4,7 +4,7 @@ import { MAP_HEIGHT, TERRAIN_WIDTH, TERRAIN_TILE_SPAN, TILE_HEIGHT } from "../co
 import { hash, mix, perlin } from "../math.js";
 import { riverHalfWidth } from "../world/channel-width.js";
 import { unproject, PLACEMENT_CELL_SIZE } from "../world/grid.js";
-import { fieldCells, fieldPoly } from "../systems/field-shape.js";
+import { fieldCells, fieldPoly, signedArea } from "../systems/field-shape.js";
 import { waterFace } from "./water-geometry.js";
 import { buildArchitecture } from "./architecture.js";
 import { toScene, heightAt, meshHeightAt } from "./terrain-data.js";
@@ -394,7 +394,32 @@ export function buildRivers(terrain,bounds,world={},height=(u,v)=>heightAt(terra
   return batch;
 }
 
-function fieldGeometry(batch,props,field,height,detail,bounds,growthStep) {
+// Run a broken hedge just inside each cultivated plot. Sampling the
+// complete edge before chunk clipping keeps gaps fixed as the camera moves.
+function fieldMargin(leaves,field,height,bounds){
+  const poly=fieldPoly(field),side=Math.sign(signedArea(poly));
+  for(let i=0;i<poly.length;i++){
+    const [x,z]=poly[i],[endX,endZ]=poly[(i+1)%poly.length];
+    const dx=endX-x,dz=endZ-z,length=Math.hypot(dx,dz);
+    if(length<.25)continue;
+    const n=Math.ceil(length/.09);
+    for(let j=0;j<n;j++){
+      const t=(j+.5)/n;
+      if(i===0&&Math.abs(t-.5)*length<.14)continue;
+      const u=x+t*dx-side*.04*dz/length,v=z+t*dz+side*.04*dx/length;
+      if(!inside(bounds,u,v))continue;
+      const a=Math.round(u*128),b=Math.round(v*128);
+      const patch=perlin(u*2.3,v*2.3,802);
+      if(hash(a,b,803)<.21-patch*.76)continue;
+      const r=.035+.037*hash(a,b,804),h=r*(.63+hash(a,b,805)*.63);
+      const tint=hash(a,b,806)<.33?[101,122,67]:[70,95,52];
+      leaves.canopy(u,v,height(u,v)+h*.59,r,r*.89,h,tint,a+31*b,5,bounds.step<=.25?3:2,.31);
+    }
+  }
+}
+
+function fieldGeometry(batch,props,leaves,field,height,detail,bounds,growthStep) {
+  if(bounds.step<=.5&&!field.pastureType&&Math.min(field.u1-field.u0,field.v1-field.v0)>=.5)fieldMargin(leaves,field,height,bounds);
   const pasture=field.pastureType,crop=field.crop,s=PLACEMENT_CELL_SIZE;
   const alongU=field.u1-field.u0>=field.v1-field.v0;
   const soil=(corners,color)=>batch.face(alongU?corners:corners.reverse(),color);
@@ -409,11 +434,11 @@ function fieldGeometry(batch,props,field,height,detail,bounds,growthStep) {
     const idle=stage==="Unplowed"||crop==="fallow";
     const growing=stage==="Growing",ripe=stage==="Ripe",stubble=stage==="Stubble";
     const garden=pasture==="garden";
-    const base=garden?[113,130,76]:pasture?[126,143,87]:idle?[132,129,92]:stubble?[163,134,86]:
-      growing?[112,130,67]:ripe?crop==="flax"?[126,144,90]:[168,139,77]:[135,108,76];
+    const base=garden?[113,130,76]:pasture?[104,131,82]:idle?[132,129,92]:stubble?[163,134,86]:
+      growing?[100,108,62]:ripe?crop==="flax"?[126,144,90]:[168,139,77]:[108,78,55];
     const seed=hash(Math.round(x*8),Math.round(z*8),42);
     // Correlated strips of pasture instead of unrelated square tiles.
-    const band=perlin(x*2.4,z*2.4,103)*.26+perlin(x*7,z*7,106)*.09;
+    const band=perlin(x*2.4,z*2.4,103)*.14+perlin(x*7,z*7,106)*.045;
     const color=base.map(c=>Math.round(c*(.98+band+seed*.045)));
     const point=(a,b,h)=>{
       const u=x+(alongU?a:b)*s,v=z+(alongU?b:a)*s;
@@ -424,7 +449,10 @@ function fieldGeometry(batch,props,field,height,detail,bounds,growthStep) {
     const rows=detail?3:1;
     for(let j=0;j<rows;j++){
       const r=(j+.5)/rows;
-      soil([point(0,r-.1,.012),point(1,r-.1,.012),point(1,r,.012),point(0,r,.012)],color.map(c=>c*.72));
+      // A shaded trench and a raised, sun-facing ridge between crop rows.
+      const trench=growing?[88,63,43]:color.map(c=>c*.68);
+      soil([point(0,r-.13,.011),point(1,r-.13,.011),point(1,r,.011),point(0,r,.011)],trench);
+      if(detail&&!stubble)soil([point(0,r,.011),point(1,r,.011),point(1,r+.105,.015),point(0,r+.105,.015)],color.map(c=>c*1.13));
       if(!detail)continue;
       if(!garden&&!growing&&!ripe&&!stubble){
         if(stage==="Sown")soil([point(.32,r,.014),point(.37,r,.014),point(.34,r+.04,.015)],[224,187,121]);
@@ -432,7 +460,7 @@ function fieldGeometry(batch,props,field,height,detail,bounds,growthStep) {
       }
       const growth=stubble?.12:garden?.48:ripe?1:.24+.72*growthStep/5;
       const tint=garden?[79,121,55]:stubble?[187,150,83]:ripe?
-        crop==="flax"?[146,159,77]:crop==="rye"?[185,154,77]:[222,182,81]:[134,162,66];
+        crop==="flax"?[146,159,77]:crop==="rye"?[185,154,77]:[222,182,81]:[120,151,72];
       for(let k=0;k<4;k++){
         const a=(k+.2+seed*.6)*.25,h=.014+growth*(.043+.024*hash(k,j,seed*211));
         const lean=.026+.062*hash(k,j,seed*477);
@@ -492,7 +520,7 @@ export function buildDecorationLayers(terrain,bounds,world,baseHeight=(u,v)=>hei
   }
   if(bounds.step<=1){
     for(const field of fields.fields) {
-      if(field.u1>=bounds.u0&&field.u0<=bounds.u1&&field.v1>=bounds.v0&&field.v0<=bounds.v1)fieldGeometry(ground,props,field,height,detail,bounds,world.growth?.get(field)??2);
+      if(field.u1>=bounds.u0&&field.u0<=bounds.u1&&field.v1>=bounds.v0&&field.v0<=bounds.v1)fieldGeometry(ground,props,leaves,field,height,detail,bounds,world.growth?.get(field)??2);
     }
     for(const segment of world.roadCandidates?.(bounds)??world.roadSegments) {
       const {a,b,color}=segment;if(!inside(bounds,(a[0]+b[0])/2,(a[1]+b[1])/2))continue;

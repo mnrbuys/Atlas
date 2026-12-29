@@ -130,14 +130,14 @@ export function meshHeightAt(height,u,v,step) {
 const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
 // Diffuse colours for lit surfaces. The classic map keeps its cartographic palette.
 const groundColour={
-  [Biome.SALT_MARSH]:[112,119,83], [Biome.MARSH]:[86,104,67],
-  [Biome.FEN]:[98,116,75], [Biome.GRASSLAND]:[106,128,76],
-  [Biome.HAY_MEADOW]:[142,145,87], [Biome.OAK_WOODLAND]:[81,100,61],
-  [Biome.BEECH_WOODLAND]:[90,105,65], [Biome.ROYAL_FOREST]:[71,88,57],
-  [Biome.CHALK_DOWNS]:[141,149,98], [Biome.GORSE_HEATH]:[122,117,68],
-  [Biome.HEATHER_MOOR]:[116,102,80], [Biome.BLANKET_BOG]:[95,89,65],
+  [Biome.SALT_MARSH]:[112,119,83], [Biome.MARSH]:[68,99,82],
+  [Biome.FEN]:[98,123,88], [Biome.GRASSLAND]:[92,120,82],
+  [Biome.HAY_MEADOW]:[126,144,96], [Biome.OAK_WOODLAND]:[65,83,52],
+  [Biome.BEECH_WOODLAND]:[100,103,64], [Biome.ROYAL_FOREST]:[71,88,57],
+  [Biome.CHALK_DOWNS]:[153,156,111], [Biome.GORSE_HEATH]:[133,121,66],
+  [Biome.HEATHER_MOOR]:[114,91,83], [Biome.BLANKET_BOG]:[78,74,54],
   [Biome.MOUNTAIN]:[118,116,100], [Biome.CRAG]:[110,109,103],
-  [Biome.LIMESTONE_PAVEMENT]:[147,145,127], [Biome.PINEWOOD]:[62,81,60],
+  [Biome.LIMESTONE_PAVEMENT]:[147,145,127], [Biome.PINEWOOD]:[50,73,64],
   [Biome.UPLAND_BIRCH]:[93,104,66], [Biome.MONTANE_GRASS]:[129,126,82],
   [Biome.WET_WOODLAND]:[73,91,60]
 };
@@ -156,7 +156,7 @@ export function makeAtlasPixels(terrain) {
     const relief=clamp(terrain.hillshade?.[i]??0,-.6,.6)*.15;
     const wet=smooth(((terrain.moisture?.[i]??.5)-.35)/.45);
     const waterDistance=Math.min(terrain.streamDistance?.[i]??100,terrain.lakeDistance?.[i]??100);
-    const damp=wet*.15+smooth(1-waterDistance/45)*.13;
+    const damp=wet*.23+smooth(1-waterDistance/45)*.22;
     for(let k=0;k<3;k++) {
       let value=base[k];
       if(sea) value=mix([102,145,137][k],DEEP_SEA_RGB[k],depth);
@@ -164,7 +164,7 @@ export function makeAtlasPixels(terrain) {
       else {
         // The sun supplies directional shading. Keep only a little relief
         // in the baked colour for distant views where the mesh is coarse.
-        value=mix(value,[56,80,59][k],damp)*(1+relief)+variation;
+        value=mix(value,[41,70,57][k],damp)*(1+relief)+variation;
         value=mix(value,[156,141,108][k],nearBank*.30);
       }
       pixels[i*4+k]=clamp(Math.round(value),0,255);

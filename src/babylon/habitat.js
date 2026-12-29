@@ -11,9 +11,9 @@ function tree(props,leaves,u,v,y,biome,i,j,detail,patch,silhouettes,spread,accen
   const pine=biome===Biome.PINEWOOD||biome===Biome.UPLAND_BIRCH&&hash(i,j,67)<.30;
   const birch=!pine&&(biome===Biome.UPLAND_BIRCH||hash(i,j,68)<.12);
   const willow=biome===Biome.WET_WOODLAND&&!birch;
-  const palette=pine?[57,78,58]:birch?[106,120,70]:biome===Biome.BEECH_WOODLAND?[100,115,64]:
-    biome===Biome.WET_WOODLAND?[66,91,62]:[78,99,55];
-  const warmth=hash(i,j,87),light=.84+.27*hash(i,j,88)+patch*.25;
+  const palette=pine?[47,74,64]:birch?[111,128,78]:willow?[76,102,69]:
+    biome===Biome.BEECH_WOODLAND?[109,116,60]:biome===Biome.ROYAL_FOREST?[56,85,51]:[71,95,55];
+  const warmth=hash(i,j,87),light=.78+.36*hash(i,j,88)+patch*.32;
   const base=palette.map((c,k)=>Math.round(c*light+[16,10,0][k]*warmth));
   const age=hash(i,j,15),h=(.14+age*.19)*(1+patch*.31);
   const trunk=.009+age*.018;
@@ -26,7 +26,7 @@ function tree(props,leaves,u,v,y,biome,i,j,detail,patch,silhouettes,spread,accen
     return;
   }
   props.box(u,v,y-.008,trunk,trunk,h*.67,birch?[177,169,143]:[88,65,44]);
-  const width=h*spread*(pine?.35:birch?.35:.51+hash(i,j,76)*.13);
+  const width=h*spread*(pine?.35:birch?.30:willow?.61:.40+hash(i,j,76)*.23);
   silhouettes?.push({u,v,y,h:h*1.23,rx:width,rz:width*.91,type:pine?76:153});
   if(pine){
     // Keep the needles out of the deciduous seasonal material.
@@ -76,7 +76,7 @@ function tree(props,leaves,u,v,y,biome,i,j,detail,patch,silhouettes,spread,accen
         radius,radius*.91,h*.20,scale(base,1.03+.10*hash(i,j,64+t)),seed+10+t,5,3,.24,false,2);
     }
   }
-  leaves.canopy(u+dx*.1,v+dz*.1,y+h*.81,width,width*.91,h*(birch?.57:.44),base,seed,detail?8:5,detail?4:2,.26,false,detail?(accent?10:7):0);
+  leaves.canopy(u+dx*.1,v+dz*.1,y+h*.81,width,width*.91,h*(birch?.62:willow?.37:.36+.17*hash(seed,93)),base,seed,detail?8:5,detail?4:2,.26,false,detail?(accent?10:7):0);
   if(willow&&detail){
     for(let k=0;k<6;k++){
       const a=k*Math.PI/3;
@@ -165,7 +165,11 @@ export function buildHabitat(terrain,bounds,world,height,props,leaves,meadow,sil
         (terrain.lakeDistance?.[id]??100)<35||terrain.pond?.[id];
       const tuftHere=meadow&&meadowCell(biome,i,j,bounds.step);
       const crag=biome===Biome.MOUNTAIN||biome===Biome.CRAG;
-      const grass=tuftHere||detail&&hash(i,j,5)>(crag?.86:.945);
+      const heath=biome===Biome.HEATHER_MOOR||biome===Biome.GORSE_HEATH;
+      const wetland=biome===Biome.FEN||biome===Biome.MARSH||biome===Biome.SALT_MARSH||biome===Biome.BLANKET_BOG;
+      const open=biome===Biome.GRASSLAND||biome===Biome.HAY_MEADOW||biome===Biome.CHALK_DOWNS;
+      const copse=open&&bounds.step<=.5&&hash(i,j,369)<.15&&perlin(u*.84,v*.84,371)>.24;
+      const grass=copse||tuftHere||detail&&hash(i,j,5)>(heath?.53:wetland?.65:crag?.86:.945);
       if(!(land&&(wood||grass))&&!(detail&&near&&waterways?.sampleSurface))continue;
       let cluster=false;
       if(spacing!==skip){
@@ -190,7 +194,16 @@ export function buildHabitat(terrain,bounds,world,height,props,leaves,meadow,sil
       if(gap&&(!detail||hash(i,j,12)>.37))continue;
       if(buildings.buildingAt(u,v)||fields.fieldAt(u,v)||world.nearRoad(u,v))continue;
       const y=height(u,v);
-      if(tuftHere)tuft(meadow,u,v,y,i,j,patch,biome,bounds.step<=.125);
+      if(copse){
+        tree(props,leaves,u,v,y,Biome.OAK_WOODLAND,i,j,detail,patch,silhouettes,.81,false,false,false);
+      }else if(heath){
+        if(patch<-.13)continue;
+        const r=.038+hash(i,j,322)*.067;
+        const tint=biome===Biome.GORSE_HEATH?[115,119,54]:[123,89,100];
+        props.canopy(u,v,y+r*.25,r,r*.79,r*.62,scale(tint,.77+hash(i,j,320)*.44),i+j,6,3,.42);
+      }else if(wetland){
+        bankDetail(props,u,v,y,i,j,{channel:true,reeds:true,gravel:false});
+      }else if(tuftHere)tuft(meadow,u,v,y,i,j,patch,biome,bounds.step<=.125);
       else if(wood&&!gap){
         const full=detail&&(!economy||bounds.step<=.125);
         const accent=full&&(rich||bounds.step<=.125)&&hash(i,j,15)>.38;

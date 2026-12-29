@@ -3,9 +3,9 @@ import { hash } from "../math.js";
 import { toScene } from "./terrain-data.js";
 
 export function meadowCell(biome,i,j,step){
-  const density=biome===Biome.HAY_MEADOW?.81:biome===Biome.GRASSLAND?.54:
+  const density=biome===Biome.HAY_MEADOW?.92:biome===Biome.GRASSLAND?.68:
     biome===Biome.CHALK_DOWNS?.38:biome===Biome.MONTANE_GRASS?.19:0;
-  return step<=.25&&hash(i,j,324)<density*(step<=.125?1:.43);
+  return step<=.25&&hash(i,j,324)<density*(step<=.125?1:.67);
 }
 
 // uv.x is the height above the root. uv.y is negative for grass, or
@@ -22,14 +22,14 @@ export function tuft(batch,u,v,y,i,j,patch,biome,close){
       toScene(dx+.024*x,dz+.024*z,y+r)],[base,base,light]);
     batch.uvs.push(0,-1,0,-1,r,-1);
   }
-  if(hash(i,j,333)>(biome===Biome.HAY_MEADOW?.41:.23)+patch*.24)return;
-  const petals=[[228,220,189],[202,168,75],[168,153,161],[183,135,89]];
+  if(hash(i,j,333)>(biome===Biome.HAY_MEADOW?.57:.34)+patch*.48)return;
+  const petals=[[245,241,216],[210,175,70],[228,229,207],[172,157,180]];
   const color=petals[Math.floor(hash(i,j,334)*petals.length)],threshold=hash(i,j,335);
   const top=h+.012;
   batch.face([toScene(u-.006,v,y),toScene(u+.006,v,y),toScene(u,v,y+top)],base);
   batch.uvs.push(0,threshold,0,threshold,top,threshold);
   // Upturned petals keep a visible profile at oblique and overhead angles.
-  const at=(a)=>toScene(u+Math.cos(a)*.012,v+Math.sin(a)*.012,y+top+.006);
+  const at=(a)=>toScene(u+Math.cos(a)*.017,v+Math.sin(a)*.017,y+top+.006);
   for(let k=0;k<4;k++){
     const a=angle+k*Math.PI/2;
     batch.face([toScene(u,v,y+top),at(a),at(a+1.25)],[[176,136,62],color,color]);
